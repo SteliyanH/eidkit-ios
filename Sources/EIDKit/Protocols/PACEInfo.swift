@@ -129,54 +129,59 @@ public final class PACEInfo: SecurityInfo {
         return try PACEInfo.toKeyLength(oid: oid) // Of the enc cipher. Either 128, 192, or 256.
     }
 
-    /// Caller is required to free the returned EVP_PKEY value
+    /// The OpenSSL names of the three RFC 5114 groups BSI TR-03110 Table 6
+    /// selects with standardised domain parameters 0, 1 and 2.
+    ///
+    /// The source reached these through `DH_get_1024_160()` and its siblings,
+    /// which OpenSSL 3 deprecates. These are the same groups by name; the
+    /// parity harness compares p, q and g against the values those calls
+    /// returned.
+    static let rfc5114GroupNames = ["dh_1024_160", "dh_2048_224", "dh_2048_256"]
+
+    /// Generates the ephemeral key the Generic Mapping step maps the nonce
+    /// with.
+    ///
+    /// MIGRATED to `EVP_PKEY_generate` over a named group. See
+    /// `OpenSSLUtils.generateKeyPair`.
+    ///
+    /// The finite-field branch asks for `DHX` rather than `DH` deliberately:
+    /// the RFC 5114 groups are X9.42 parameters with an explicit subgroup order
+    /// q, and `DHX` is the key type OpenSSL uses for them. It is also the base
+    /// identifier the pre-migration code produced, so every
+    /// `EVP_PKEY_DH || EVP_PKEY_DHX` branch downstream behaves exactly as
+    /// before.
+    ///
+    /// - Returns: a key pair the caller owns and must free.
     public func createMappingKey() throws -> OpaquePointer {
-        // Freed by the caller once the mapping agreement is done.
-        guard let mappingKey: OpaquePointer = EVP_PKEY_new() else {
-            throw CardError.paceFailed(step: .mapNonce, reason: "unable to allocate mapping key")
-        }
-        switch try getKeyAgreementAlgorithm() {
+        let parameterSpec = try getParameterSpec()
+        let algorithm = try getKeyAgreementAlgorithm()
+        let typeName: String
+        let groupName: String
+
+        switch algorithm {
         case "DH":
-            Logger.pace.debug("Generating DH mapping keys")
-            // The EVP_PKEY_CTX_set_dh_rfc5114() and EVP_PKEY_CTX_set_dhx_rfc5114() macros are synonymous. They set the DH parameters to the values defined in RFC5114. The rfc5114 parameter must be 1, 2 or 3 corresponding to RFC5114 sections 2.1, 2.2 and 2.3. or 0 to clear the stored value. This macro can be called during parameter generation. The ctx must have a key type of EVP_PKEY_DHX. The rfc5114 parameter and the nid parameter are mutually exclusive.
-            var dhKey: OpaquePointer?
-            switch try getParameterSpec() {
-            case 0:
-                Logger.pace.debug("Using DH_get_1024_160")
-                dhKey = DH_get_1024_160()
-            case 1:
-                Logger.pace.debug("Using DH_get_2048_224")
-                dhKey = DH_get_2048_224()
-            case 2:
-                Logger.pace.debug("Using DH_get_2048_256")
-                dhKey = DH_get_2048_256()
-            default:
-                // Error
-                break
+            guard parameterSpec >= 0, Int(parameterSpec) < Self.rfc5114GroupNames.count else {
+                throw CardError.unsupportedDomainParameters(parameterId ?? -1)
             }
-            guard dhKey != nil else {
-                throw CardError.paceFailed(step: .mapNonce, reason: "unable to create DH mapping key")
-            }
-            defer { DH_free(dhKey) }
-
-            DH_generate_key(dhKey)
-            EVP_PKEY_set1_DH(mappingKey, dhKey)
-
+            typeName = "DHX"
+            groupName = Self.rfc5114GroupNames[Int(parameterSpec)]
         case "ECDH":
-            let parameterSpec = try getParameterSpec()
-            Logger.pace.debug("Generating ECDH mapping keys from parameterSpec - \(parameterSpec)")
-            guard let ecKey = EC_KEY_new_by_curve_name(parameterSpec) else {
-                throw CardError.paceFailed(step: .mapNonce, reason: "unable to create EC mapping key")
+            // For elliptic curves `getParameterSpec()` returns the curve NID.
+            guard let shortName = OBJ_nid2sn(parameterSpec) else {
+                throw CardError.unsupportedDomainParameters(parameterId ?? -1)
             }
-            defer { EC_KEY_free(ecKey) }
-
-            EC_KEY_generate_key(ecKey)
-            EVP_PKEY_set1_EC_KEY(mappingKey, ecKey)
+            typeName = "EC"
+            groupName = String(cString: shortName)
         default:
             throw CardError.unsupportedKeyAgreementAlgorithm(oid)
         }
 
-        return mappingKey
+        Logger.pace.debug("Generating \(algorithm) mapping key in group \(groupName)")
+        guard let key = OpenSSLUtils.generateKeyPair(typeName: typeName, groupName: groupName) else {
+            throw CardError.paceFailed(step: .mapNonce,
+                                       reason: "unable to generate a mapping key in group \(groupName)")
+        }
+        return key
     }
 
     public static func getParameterSpec(stdDomainParam: Int) throws -> Int32 {

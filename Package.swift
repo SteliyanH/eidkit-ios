@@ -55,7 +55,19 @@ let package = Package(
         ),
         .testTarget(
             name: "EIDKitTests",
-            dependencies: ["EIDKit"],
+            // OpenSSL is a TEST dependency as well as a library one, and only
+            // for one file: OpenSSLTestKeys.swift, which builds EVP_PKEY values
+            // from FIXED scalars so that key-handling functions can be pinned to
+            // exact output bytes. Without it every OpenSSL vector would have to
+            // come from a randomly generated key and could only be checked for
+            // shape. This does not widen the library's dependency surface.
+            dependencies: [
+                "EIDKit",
+                .product(name: "OpenSSL", package: "OpenSSL-Package")
+            ],
+            resources: [
+                .copy("Fixtures")
+            ],
             swiftSettings: [
                 .swiftLanguageMode(.v5)
             ]

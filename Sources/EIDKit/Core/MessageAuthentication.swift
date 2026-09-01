@@ -6,11 +6,13 @@
 //
 //  Derived from github.com/AndyQ/NFCPassportReader (MIT). See NOTICE.
 //
-//  TRANSPLANTED, NOT REWRITTEN. `desMAC` is the ICAO 9303 retail MAC and its
-//  loop structure is the specification's. `aesMAC` routes to OpenSSL's
-//  deprecated CMAC_* family on purpose — the EVP_MAC substitution is wave 2's
-//  work, behind a known-answer harness, and rewriting it here would destroy the
-//  parity baseline that harness measures against.
+//  `desMAC` is TRANSPLANTED, NOT REWRITTEN: it is the ICAO 9303 retail MAC and
+//  its loop structure is the specification's.
+//
+//  `aesMAC` routes to OpenSSL, which has since been migrated from the
+//  deprecated CMAC_* family to EVP_MAC. Byte-for-byte identical, pinned by
+//  Tests/EIDKitTests/Fixtures/crypto-parity-vectors.json and independently by
+//  the RFC 4493 and NIST SP 800-38B known-answer vectors.
 //
 //  SPDX-License-Identifier: MIT
 //
