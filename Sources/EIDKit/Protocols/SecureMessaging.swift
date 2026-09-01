@@ -21,6 +21,11 @@
 //       process does not control, so each removed trap was a remote crash.
 //    3. Error cases are the typed `CardError` rather than the source's enum.
 //
+//  ONE EDIT DOES change behaviour, deliberately: the DO'8E' verification in
+//  `unprotect` truncated the CARD's checksum instead of the locally computed
+//  one, so under AES it compared a value to itself and never failed. It now
+//  verifies, in constant time. See the comment at the guard.
+//
 //  SPDX-License-Identifier: MIT
 //
 
@@ -157,23 +162,23 @@ public final class SecureMessaging {
             let CC = [UInt8](rapduBin[offset + 2..<offset + 2 + ccLength])
             let K = pad(paddedSSC + do87 + do99, blockSize: padLength)
             var CCb = mac(algorithm: algorithm, key: ksmac, msg: K)
-            if CCb.count > 8 {
-                // KNOWN DEFECT, CARRIED FORWARD DELIBERATELY.
-                //
-                // This truncates from CC — the checksum the CARD sent — not from
-                // CCb, the one just computed locally. Under AES secure messaging
-                // the CMAC is 16 bytes, so this branch always runs and the
-                // comparison below can never fail: response integrity is not
-                // actually verified.
-                //
-                // It is transplanted verbatim on purpose. Wave 2 owns the fix,
-                // behind the known-answer and byte-parity harness; "improving"
-                // it here would destroy the baseline that harness measures
-                // against and would silently change behaviour against a real
-                // card. It MUST NOT reach a tagged release unfixed.
-                CCb = [UInt8](CC[0..<8])
+            // WAS A SECURITY DEFECT. The transplanted source truncated the
+            // CARD's checksum, `CC`, and assigned the slice to `CCb` — so the
+            // comparison below tested `CC` against a copy of itself. Under AES
+            // the CMAC is 16 bytes, so that branch always ran and response
+            // integrity was never verified. Truncation belongs on the LOCALLY
+            // COMPUTED value; the card's checksum is evidence and is never
+            // rewritten.
+            //
+            // The `CC.count == 8` condition mirrors the Android implementation
+            // (CardSecureMessaging.checkMac), so a card returning a full
+            // 16-byte CMAC is checked against all 16 bytes on both platforms.
+            if CCb.count > 8 && CC.count == 8 {
+                CCb = [UInt8](CCb[0..<8])
             }
-            guard CC == CCb else {
+            // Constant time: `CC` is attacker-influenced and an early-exit
+            // comparison would leak the expected checksum one byte at a time.
+            guard constantTimeEquals(CC, CCb) else {
                 Logger.secureMessaging.error("response checksum mismatch")
                 throw CardError.secureMessagingChecksumMismatch
             }

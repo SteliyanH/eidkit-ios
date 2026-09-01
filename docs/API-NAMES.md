@@ -246,6 +246,26 @@ resolves against the operation context. **There is no expression language.**
 | `SecureMessagingSessionKeyGenerator.Mode` | enum — `encryption`, `mac`, `pace` |
 | `HashAlgorithm` | enum — `sha1`, `sha256`, `sha384`, `sha512` |
 
+`constantTimeEquals(_:_:)`: a free function on both platforms. Not decoration —
+it is the comparison `SecureMessaging` uses to verify DO'8E', and naming it
+identically is how a reviewer confirms both platforms verify the same way.
+
+### OPEN ITEM FOR THE ANDROID MISSION
+
+`CardSecureMessaging.checkMac` compares with `ByteArray.contentEquals`, which
+returns on the first differing byte. The checksum it compares is chosen by
+whoever controls the contactless link, so that comparison is a timing oracle:
+rejection latency leaks the expected checksum a byte at a time, reducing a
+forgery from 2^64 to roughly 8 x 256 trials. Android must grow the same
+`constantTimeEquals` (`MessageDigest.isEqual` is the JDK primitive) and use it
+there.
+
+Android's `checkMac` is otherwise CORRECT and was the reference for the iOS
+fix: it slices the COMPUTED checksum, where iOS sliced the card's. **This is a
+twelfth divergence, iOS-only, and is not in the eleven listed in
+`EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4.** Full write-up in
+`.war-council/architecture/wave2-crypto-relight.md`.
+
 `PACEHandler`: `init(cardAccess:channel:)`, `doPACE(password:keyReference:)`,
 `hashChallenge(_:)`.
 
