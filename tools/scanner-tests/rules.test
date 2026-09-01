@@ -1,0 +1,20 @@
+# Test rule set for the scanner engine.
+#
+# EVERY VALUE HERE IS INVENTED and corresponds to no real card. That is the
+# point: the engine can be exercised in every spelling without a single real
+# constant entering a fixture, a filename or this repository's history.
+#
+#   AB01      a two-byte identifier shape
+#   AB01C0DE  a four-byte path shape
+#   00FA5E11  a four-byte command header shape
+#   6F5E      a status word shape
+#   D7        a signing key reference shape
+#   E9        a PACE password reference shape
+
+sequence  testFileIds     AB01
+sequence  testFileIds     AB01C0DE
+citable   testCmdHeader   00FA5E11
+citable   testSwOverride  6F5E
+wording   testSwOverride  card[\s_\-]*is[\s_\-]*asleep
+byte      testSigningRef  D7  key[\s_\-]*ref|keyref|signing[\s_\-]*key
+byte      testPaceRef     E9  (?=.*(?:\bmrz|\bcan|\bpin|\bpuk))(?=.*(?:key[\s_\-]*ref|keyref))

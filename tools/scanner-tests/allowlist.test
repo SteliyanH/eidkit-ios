@@ -1,0 +1,2 @@
+# Test allowlist. Exercises exact-path, named-value exemption.
+testFileIds|tools/scanner-tests/pass/allowlisted-exact.txt|AB01|invented value, exemption is the case under test

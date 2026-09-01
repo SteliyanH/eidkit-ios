@@ -1,0 +1,1 @@
+let sw = StatusWord(sw1: 0x6F, sw2: 0x5E)

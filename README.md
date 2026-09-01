@@ -158,8 +158,15 @@ comments or commit messages. Every example value in the schema and the tests is
 invented.
 
 [`tools/no-card-constants.sh`](tools/no-card-constants.sh) enforces it over the
-working tree, the full `git log -p` and every commit message, in hexadecimal,
-byte-array and decimal spellings. It runs first in the gate order.
+working tree and over every commit and commit message reachable from any ref.
+It recognises a constant written as hexadecimal, bare or spaced or dashed hex,
+a quoted string, decimal, `UInt8(n)` / `n.toByte()`, octal, binary or a
+backslash escape — on one line or split across several.
+
+The scanner proves itself before it scans: on every run it executes a
+39-fixture corpus in `tools/scanner-tests/`, built entirely from invented
+values, and refuses to scan the repository if its matching engine fails any of
+them. It runs first in the gate order.
 
 There are no recorded transcripts here either: a transcript captured from a
 real card encodes exactly the constants that rule forbids. Recordings stay in

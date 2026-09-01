@@ -1,0 +1,4 @@
+let a: UInt8 = 0xAB
+let b: UInt8 = 0x01
+let c: UInt8 = 0xC0
+let d: UInt8 = 0xDE

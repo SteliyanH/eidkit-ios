@@ -1,0 +1,1 @@
+static let CAN_PACE_KEY_REFERENCE: UInt8 = 0xE9

@@ -1,0 +1,2 @@
+let keyLength = 256
+let blockSize = 16

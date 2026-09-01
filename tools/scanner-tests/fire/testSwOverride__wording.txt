@@ -1,0 +1,1 @@
+// 6F5E means the card is asleep on this product

@@ -1,0 +1,1 @@
+let p = "\xAB\x01\xC0\xDE"

@@ -1,0 +1,49 @@
+# REDACTED. This file once named the card constants it forbade, and it was excluded from the scan that should have caught that. The values were removed from every reachable commit; see NOTICE and the conventions in war-council.yaml.
+# card-constants.rules — the values tools/no-card-constants.sh forbids.
+#
+# Held as DATA, not baked into the scanner, for one reason: the scanner's
+# matching engine must be testable, and a test corpus cannot contain the real
+# constants. tools/scanner-tests/ drives the same engine with an invented rule
+# set over fixtures written in every spelling. That corpus is what would have
+# caught the decimal-spelling hole this file's predecessor shipped with.
+#
+# This file is excluded from every scan, as is the scanner itself.
+#
+# FORMAT — whitespace separated; the last field may contain spaces.
+#
+#   sequence  <rule>  <hex>            a byte sequence that must never appear.
+#                                      Unconditional: no citation exempts it.
+#   citable   <rule>  <hex>            same, but a `spec-cite` marker or an
+#                                      allowlist entry may exempt it, because
+#                                      the bytes are generic protocol.
+#   wording   <rule>  <perl regex>     a card-specific meaning written in prose.
+#   byte      <rule>  <hex>  <regex>   a single byte that matters only when the
+#                                      line also matches <regex>. Used where the
+#                                      value alone is meaningless — 0x[REDACTED] is also
+#                                      the success status word.
+#
+# Every sequence is matched in EVERY spelling: 0x-prefixed, bare hex, spaced or
+# dashed hex, quoted hex, decimal, UInt8(n)/n.toByte() wrappers, octal, binary
+# and backslash escapes, whether written on one line or split across several.
+
+# ── File and directory identifiers ────────────────────────────────────────
+# These identify one card and have no generic meaning, so nothing exempts them.
+sequence  fileIdentifiers  [REDACTED]
+
+# ── Full command headers ──────────────────────────────────────────────────
+# Generic ISO 7816 / TR-03110 protocol, so a specification citation is allowed.
+citable   commandHeaders   [REDACTED]
+
+# ── A status word given a card-specific meaning ───────────────────────────
+citable   statusWordOverride  [REDACTED]
+wording   statusWordOverride  card[\s_\-]*not[\s_\-]*activat
+
+# ── Signing key references ────────────────────────────────────────────────
+# 0x[REDACTED] is also the success status word and 0x[REDACTED] is unremarkable, so these fire
+# only on a line that is demonstrably binding a key reference.
+byte  signingKeyRef  [REDACTED]  key[\s_\-]*ref|keyref|signing[\s_\-]*key|cardkeytype|key[\s_\-]*reference
+
+# ── PACE password references ──────────────────────────────────────────────
+# Single low bytes, meaningless alone. Require BOTH a credential name and a
+# key-reference token on the line.
+byte  paceKeyRef  [REDACTED]  (?=.*(?:\bmrz|\bcan|\bpin|\bpuk|\bcuk))(?=.*(?:key[\s_\-]*ref|keyref|key[\s_\-]*reference|pace[\s_\-]*key))
