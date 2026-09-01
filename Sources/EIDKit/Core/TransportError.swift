@@ -32,6 +32,8 @@ public enum TransportError: Error, Hashable, Sendable {
     case readingUnavailable
     /// The card kept answering `61 xx` past the wrapper's chain limit.
     case getResponseChainTooLong(exchanges: Int)
+    /// A session is already open on this connection and a second was requested.
+    case sessionAlreadyInProgress
 }
 
 extension TransportError: LocalizedError {
@@ -59,6 +61,8 @@ extension TransportError: LocalizedError {
             return "The card kept requesting further reads after \(exchanges) exchanges."
         case .readingUnavailable:
             return "Contactless card reading is not available on this device."
+        case .sessionAlreadyInProgress:
+            return "A card session is already in progress on this connection."
         }
     }
 }

@@ -64,7 +64,12 @@ public struct OperationContext {
 ///
 /// This is the line between declaration and code. A profile says *that* PACE
 /// runs and *which* credential it runs with; it can never say *how*.
-public typealias NativeOperation = (
+/// `@Sendable` because the standard operations are `static let` constants shared
+/// across every session and therefore across isolation domains. They close over
+/// nothing mutable — each takes its session, its step and its context as
+/// arguments — so the annotation costs nothing and is what makes that sharing
+/// legal under Swift 6 rather than merely unchecked.
+public typealias NativeOperation = @Sendable (
     _ session: CardSession,
     _ step: ProfileStep,
     _ context: inout OperationContext

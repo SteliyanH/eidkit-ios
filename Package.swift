@@ -46,11 +46,14 @@ let package = Package(
             resources: [
                 .process("Resources")
             ],
-            // Swift 6 language mode is a separate migration with its own risk
-            // surface (CoreNFC types are non-Sendable, and the OpenSSL layer is
-            // OpaquePointer-based). Deliberately deferred; tracked for wave 2.
+            // Swift 6 language mode. The OpenSSL layer needed nothing: it is
+            // OpaquePointer-based but every pointer is created, used and freed
+            // inside one function. CoreNFC needed one audited transfer, in
+            // NFCCardConnection, where a non-Sendable tag is handed from the
+            // delegate's queue to the awaiting task; the comment there is the
+            // argument. Nothing else in the library is shared mutable state.
             swiftSettings: [
-                .swiftLanguageMode(.v5)
+                .swiftLanguageMode(.v6)
             ]
         ),
         .testTarget(
@@ -68,8 +71,11 @@ let package = Package(
             resources: [
                 .copy("Fixtures")
             ],
+            // The test target reached .v6 with NO changes to any test. That is
+            // the useful signal: the library's concurrency was made sound
+            // without moving the goalposts the tests measure it against.
             swiftSettings: [
-                .swiftLanguageMode(.v5)
+                .swiftLanguageMode(.v6)
             ]
         )
     ]

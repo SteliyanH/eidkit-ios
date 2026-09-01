@@ -37,7 +37,7 @@ rename across two repositories and every application that consumes them.
    names are wire format.** They appear in JSON that both platforms parse, so
    they are identical by definition, not by convention.
 5. **Where a platform difference is unavoidable it is recorded below**, with the
-   reason. There are exactly three.
+   reason. There are exactly four.
 
 ---
 
@@ -87,8 +87,30 @@ as the raw device interface underneath it. That is also what YubiKit does.
 | `CardConnection` | protocol / interface | `withTransport(_:)`, `report(_:)`. |
 | `CardSessionStatus` | enum / sealed class | `waitingForCard`, `connected`, `establishingSecureChannel`, `readingCard`, `writingCard`, `success`, `failed`. |
 | `DirectCardConnection` | class | Over an already-open transport. |
-| `NFCCardConnection` | class | **iOS only.** |
+| `NFCCardConnection` | class | **iOS only.** `StatusMessageProvider` is `@Sendable`; see below. |
 | `ChunkedReadPolicy` | struct / data class | `chunkSize`, `degradedChunkSize`, `degrade()`. |
+
+### `CardConnection` is deliberately NOT actor-isolated
+
+Both platforms keep it unisolated. `withTransport` takes a body that is not
+`Sendable` and returns a generic `T`; isolating the protocol to an actor or to
+the main actor would force every caller of the public API to move values across
+a boundary they cannot cross, and would put a threading model into a contract
+that is meant to describe names.
+
+Implementations synchronise themselves instead. `NFCCardConnection` guards its
+reader session and its pending connect with one lock, and funnels every path
+that can complete a connect through a single claim so the continuation is
+resumed exactly once. Android's counterpart faces the same shape — `IsoDep`
+callbacks arrive off the main thread — and should solve it the same way rather
+than by isolating the interface.
+
+`NFCCardConnection.StatusMessageProvider` is `@Sendable`. The closure is called
+both from `report(_:)`, on the card session's executor, and from inside CoreNFC
+delegate callbacks, on CoreNFC's queue. It always was; the annotation only makes
+the host aware of it. Kotlin has no equivalent annotation, so the Android
+counterpart carries the requirement in its documentation instead — **the fourth
+recorded platform difference**, and one of form only.
 
 `CardSession` commands, one per ISO instruction:
 
@@ -138,7 +160,17 @@ provider. Everything else is identical.
 `notConnected` · `connectionLost` · `communicationFailed` ·
 `moreThanOneCardFound` · `unsupportedCard` · `commandTooLong(length:maximum:)` ·
 `truncatedResponse(byteCount:)` · `malformedCommand(reason:)` · `cancelled` ·
-`readingUnavailable`
+`readingUnavailable` · `getResponseChainTooLong(exchanges:)` ·
+`sessionAlreadyInProgress`
+
+`getResponseChainTooLong(exchanges:)` was missing from this list and is not new;
+it is raised by the `61 xx` chain bound in `GetResponseWrapper`.
+
+`sessionAlreadyInProgress` IS new. A connection may hold one reader session at a
+time, and a second concurrent `withTransport` now says so instead of orphaning
+the first caller on a continuation that will never be resumed. Android's
+counterpart must raise the same case for the same reason: `IsoDep` is equally
+single-session.
 
 ### `ProfileError`
 
