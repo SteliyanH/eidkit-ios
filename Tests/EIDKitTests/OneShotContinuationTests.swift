@@ -14,11 +14,15 @@ import XCTest
 /// The reader connection cannot be exercised here: `NFCTagReaderSession` cannot
 /// be constructed on a simulator, so its delegate methods cannot be called and
 /// the racing callbacks that make this hard cannot be staged. What CAN be
-/// staged is the object those callbacks all funnel through. `NFCCardConnection`
-/// contains no `resume` that is not `pending.claim()?.resume(...)` — four in
-/// `didDetect`, one in `didInvalidateWithError`, two in `connect()` — so the
-/// number of times a connect is resumed is the number of times `claim()`
-/// returns non-nil, and that is what these tests measure.
+/// staged is the object those callbacks all funnel through.
+///
+/// `NFCCardConnection` has seven `resume` sites. SIX are
+/// `pending.claim()?.resume(...)` — four in `didDetect`, one in
+/// `didInvalidateWithError`, one in `connect()` — so the number of times a
+/// connect is resumed is the number of times `claim()` returns non-nil, and
+/// that is what these tests measure. The SEVENTH is the one case where
+/// `install(_:)` came back refused and the caller therefore still owns its
+/// own continuation; the test named for that case covers exactly it.
 ///
 /// A `CheckedContinuation` resumed twice traps and takes the process with it.
 /// These tests race real continuations, not mocks, so a regression here does

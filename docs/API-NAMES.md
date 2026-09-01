@@ -366,11 +366,17 @@ Base64 conveniences `signatureBase64`, `certificateBase64`,
 |---|---|---|
 | `X509Wrapper` | class | `fields()`, `pemString()`, `fingerprint`, `issuerName`, `subjectName`, `serialNumber`, `signatureAlgorithm`, `publicKeyAlgorithm`, `notBefore`, `notAfter`. |
 | `CertificateField` | enum | `fingerprint`, `issuerName`, `subjectName`, `serialNumber`, `signatureAlgorithm`, `publicKeyAlgorithm`, `notBefore`, `notAfter`. |
-| `ASN1Item` | class | |
-| `SimpleASN1DumpParser` | struct / class | |
 | `OpenSSLUtils` | namespace / object | **iOS only**; Android's counterpart is BouncyCastle-backed and is not part of the shared surface. |
 | `OpenSSLError` | enum | **iOS only.** |
 | `OSSLParameter` | enum | **iOS only.** OSSL_PARAM lifetime management; meaningless on Android. |
+
+`ASN1Item` and `SimpleASN1DumpParser` were REMOVED from this manifest and from
+the library. They were a tree of nodes scraped out of the text that OpenSSL's
+`ASN1_parse_dump` prints for human readers, and they parsed EF.CardAccess —
+meaning an OpenSSL release that reformatted a line could have changed which
+curve PACE negotiated. EF.CardAccess is now decoded as DER with `swift-asn1`,
+and the two names never need to exist on Android. Android's counterpart should
+decode with BouncyCastle's ASN.1 layer and must NOT grow an equivalent.
 
 ### The parity fixture is a SHARED artefact
 

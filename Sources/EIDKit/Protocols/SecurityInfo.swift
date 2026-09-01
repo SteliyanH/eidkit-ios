@@ -15,6 +15,7 @@
 //
 
 import Foundation
+import SwiftASN1
 
 /// A TR-03110 SecurityInfo:
 /// ```
@@ -80,18 +81,45 @@ public class SecurityInfo {
         oid
     }
 
-    /// Builds a `SecurityInfo` from a parsed ASN.1 node, or nil for protocols
-    /// this library does not implement.
-    static func getInstance(object: ASN1Item, body: [UInt8]) -> SecurityInfo? {
-        let oid = object.getChild(0)?.value ?? ""
-        guard let requiredData = object.getChild(1) else { return nil }
-        let optionalData: ASN1Item? = object.getNumberOfChildren() == 3 ? object.getChild(2) : nil
+    /// Builds a `SecurityInfo` from one decoded `SecurityInfo` node, or nil for
+    /// anything this library does not implement.
+    ///
+    /// ```
+    /// PACEInfo ::= SEQUENCE {
+    ///     protocol     OBJECT IDENTIFIER(id-PACE-DH-GM | id-PACE-ECDH-GM | ...),
+    ///     version      INTEGER,       -- MUST be 2
+    ///     parameterId  INTEGER OPTIONAL }
+    /// ```
+    ///
+    /// nil, not a throw, for every shape this does not recognise. That is the
+    /// contract EF.CardAccess needs: a card may advertise Chip Authentication,
+    /// Terminal Authentication or a protocol written after this library, and
+    /// none of those is an error — they are simply not PACE. A card that
+    /// advertises no PACE at all fails later, at `paceNotSupported`, which says
+    /// what actually went wrong.
+    static func getInstance(_ node: ASN1Node) -> SecurityInfo? {
+        guard node.identifier == .sequence,
+              case .constructed(let children) = node.content else { return nil }
+        var child = children.makeIterator()
 
+        guard let protocolNode = child.next(),
+              let identifier = try? ASN1ObjectIdentifier(derEncoded: protocolNode) else { return nil }
+        let oid = identifier.description
+        guard let requiredData = child.next() else { return nil }
         guard PACEInfo.checkRequiredIdentifier(oid) else { return nil }
-        let version = Int(requiredData.value) ?? -1
+
+        // -1 for a version that is not a readable INTEGER, matching what the
+        // text-scraping path produced when its scrape came back unparseable.
+        // Nothing in this library branches on the version; it is reported.
+        let version = (try? Int(derEncoded: requiredData)) ?? -1
+
+        // parameterId is present only when the SEQUENCE has exactly three
+        // elements. Two means the card left the domain parameters to the
+        // protocol default; four or more is a shape from some other
+        // specification and its third element is not a parameter identifier.
         var parameterId: Int?
-        if let optionalData {
-            parameterId = Int(optionalData.value, radix: 16)
+        if let optionalData = child.next(), child.next() == nil {
+            parameterId = try? Int(derEncoded: optionalData)
         }
         return PACEInfo(oid: oid, version: version, parameterId: parameterId)
     }

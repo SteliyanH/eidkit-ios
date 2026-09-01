@@ -1,43 +1,51 @@
 //
-//  SimpleASN1DumpParser.swift
-//  EIDKit
+//  LegacyASN1DumpOracle.swift
+//  EIDKitTests
 //
 //  Derived from github.com/AndyQ/NFCPassportReader (MIT). See NOTICE.
 //
-//  This parses EF.CardAccess by asking OpenSSL to DUMP the structure to text
-//  and then scraping that text back into a tree. It is the least defensible
-//  thing in this library and it is transplanted because EF.CardAccess parsing
-//  feeds the PACE parameters — changing it changes which curve and cipher get
-//  negotiated. Replacing it with SwiftASN1, which is already a dependency, is
-//  a wave 2 candidate with an obvious test: parse the same fixtures both ways
-//  and compare the resulting SecurityInfo set.
+//  THE PRE-MIGRATION EF.CardAccess PARSER, FROZEN AS A TEST ORACLE.
 //
-//  Every force-unwrap has been removed. The source dereferenced `currentParent`
-//  unconditionally in four places and indexed `items[0]` without checking, on
-//  text derived from card-supplied bytes.
+//  This is the implementation `CardAccess` used to have, moved here verbatim
+//  when it was deleted from the library: it asks OpenSSL's `ASN1_parse_dump` to
+//  render a structure as human-readable text and then scrapes that text back
+//  into a tree with a `Scanner` and `components(separatedBy: ":")`. That is why
+//  it was replaced. It is why it is not the answer — it is the QUESTION the new
+//  parser has to keep answering the same way.
+//
+//  It is kept, rather than deleted outright, because "prove equivalence" is not
+//  a thing you do once. `CardAccessParityTests` runs both implementations over
+//  every fixture on every test run, and this file is the half that cannot
+//  change. NOTHING IN THE SHIPPING LIBRARY REFERENCES IT, and nothing may: it
+//  reaches the caller only through an XCTest target.
+//
+//  Do not fix bugs in this file. Its bugs are part of the specification of what
+//  the new parser must reproduce, and where the new parser deliberately does
+//  NOT reproduce one, `CardAccessParityTests` names the divergence and says why.
 //
 //  SPDX-License-Identifier: MIT
 //
 
 import Foundation
 import OpenSSL
+@testable import EIDKit
 
 /// One node of a dumped ASN.1 structure.
-public final class ASN1Item: CustomDebugStringConvertible {
-    public private(set) var pos: Int = -1
-    public private(set) var depth: Int = -1
-    public private(set) var headerLen: Int = -1
-    public private(set) var length: Int = -1
+final class LegacyASN1Item: CustomDebugStringConvertible {
+    private(set) var pos: Int = -1
+    private(set) var depth: Int = -1
+    private(set) var headerLen: Int = -1
+    private(set) var length: Int = -1
     /// `prim` or `cons` — primitive or constructed.
-    public private(set) var itemType: String = ""
+    private(set) var itemType: String = ""
     /// The concrete type name, e.g. `OBJECT`, `SET`.
-    public private(set) var type: String = ""
-    public private(set) var value: String = ""
-    public private(set) var line: String = ""
-    public private(set) weak var parent: ASN1Item?
-    private var children = [ASN1Item]()
+    private(set) var type: String = ""
+    private(set) var value: String = ""
+    private(set) var line: String = ""
+    private(set) weak var parent: LegacyASN1Item?
+    private var children = [LegacyASN1Item]()
 
-    public init(line: String) {
+    init(line: String) {
         self.line = line
         let scanner = Scanner(string: line)
         let space = CharacterSet(charactersIn: " =:")
@@ -68,20 +76,20 @@ public final class ASN1Item: CustomDebugStringConvertible {
         }
     }
 
-    func addChild(_ child: ASN1Item) {
+    func addChild(_ child: LegacyASN1Item) {
         child.parent = self
         children.append(child)
     }
 
-    public func getChild(_ index: Int) -> ASN1Item? {
+    func getChild(_ index: Int) -> LegacyASN1Item? {
         index >= 0 && index < children.count ? children[index] : nil
     }
 
-    public func getNumberOfChildren() -> Int {
+    func getNumberOfChildren() -> Int {
         children.count
     }
 
-    public var debugDescription: String {
+    var debugDescription: String {
         var ret = "pos:\(pos), d=\(depth), hl=\(headerLen), l=\(length): \(itemType): \(type) \(value)\n"
         children.forEach { ret += $0.debugDescription }
         return ret
@@ -89,10 +97,8 @@ public final class ASN1Item: CustomDebugStringConvertible {
 }
 
 /// Dumps an ASN.1 structure through OpenSSL and rebuilds it as a depth-nested tree.
-public struct SimpleASN1DumpParser {
-    public init() {}
-
-    public func parse(data: Data) throws -> ASN1Item {
+struct LegacySimpleASN1DumpParser {
+    func parse(data: Data) throws -> LegacyASN1Item {
         var parsed = ""
         try data.withUnsafeBytes { ptr in
             guard let out = BIO_new(BIO_s_mem()) else {
@@ -112,11 +118,11 @@ public struct SimpleASN1DumpParser {
         return top
     }
 
-    func parseLines(lines: [String]) -> ASN1Item? {
-        var topItem: ASN1Item?
-        var currentParent: ASN1Item?
+    func parseLines(lines: [String]) -> LegacyASN1Item? {
+        var topItem: LegacyASN1Item?
+        var currentParent: LegacyASN1Item?
         for line in lines where !line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let item = ASN1Item(line: line)
+            let item = LegacyASN1Item(line: line)
             guard let parent = currentParent else {
                 // The first non-blank line establishes the root. A dump whose
                 // first item is not at depth zero is malformed; the source
@@ -134,7 +140,7 @@ public struct SimpleASN1DumpParser {
             } else if item.depth > parent.depth {
                 parent.addChild(item)
             } else {
-                var walker: ASN1Item? = parent
+                var walker: LegacyASN1Item? = parent
                 while let candidate = walker, candidate.depth > item.depth - 1, candidate.depth != 0 {
                     walker = candidate.parent
                 }
@@ -145,5 +151,45 @@ public struct SimpleASN1DumpParser {
             currentParent = item
         }
         return topItem
+    }
+}
+
+/// The pre-migration `CardAccess.init` and `SecurityInfo.getInstance`, verbatim.
+///
+/// Returns the `(oid, version, parameterId)` triples the old path would have
+/// produced. Triples rather than `PACEInfo` values because `PACEInfo` has no
+/// equatable conformance and adding one to the library to serve a test would be
+/// the test changing the thing it measures.
+enum LegacyCardAccess {
+
+    struct DecodedPACEInfo: Hashable, CustomStringConvertible {
+        let oid: String
+        let version: Int
+        let parameterId: Int?
+
+        var description: String {
+            "PACEInfo(oid: \(oid), version: \(version), parameterId: \(parameterId.map(String.init) ?? "nil"))"
+        }
+    }
+
+    static func securityInfos(from data: [UInt8]) throws -> [DecodedPACEInfo] {
+        let parser = LegacySimpleASN1DumpParser()
+        let asn1 = try parser.parse(data: Data(data))
+        var result: [DecodedPACEInfo] = []
+        for index in 0..<asn1.getNumberOfChildren() {
+            guard let object = asn1.getChild(index) else { continue }
+            // SecurityInfo.getInstance, exactly as it was.
+            let oid = object.getChild(0)?.value ?? ""
+            guard let requiredData = object.getChild(1) else { continue }
+            let optionalData: LegacyASN1Item? = object.getNumberOfChildren() == 3 ? object.getChild(2) : nil
+            guard PACEInfo.checkRequiredIdentifier(oid) else { continue }
+            let version = Int(requiredData.value) ?? -1
+            var parameterId: Int?
+            if let optionalData {
+                parameterId = Int(optionalData.value, radix: 16)
+            }
+            result.append(DecodedPACEInfo(oid: oid, version: version, parameterId: parameterId))
+        }
+        return result
     }
 }

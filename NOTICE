@@ -58,7 +58,6 @@ and how far it has diverged.
     Sources/EIDKit/Core/MessageAuthentication.swift
     Sources/EIDKit/Core/SymmetricCrypto.swift
     Sources/EIDKit/OpenSSL/OpenSSLUtils.swift
-    Sources/EIDKit/OpenSSL/SimpleASN1DumpParser.swift
     Sources/EIDKit/OpenSSL/X509Wrapper.swift
     Sources/EIDKit/Protocols/CardAccess.swift
     Sources/EIDKit/Protocols/PACEHandler.swift
@@ -67,6 +66,12 @@ and how far it has diverged.
     Sources/EIDKit/Protocols/SecureMessagingSessionKeyGenerator.swift
     Sources/EIDKit/Protocols/SecurityInfo.swift
     Sources/EIDKit/Transport/APDU.swift
+    Tests/EIDKitTests/LegacyASN1DumpOracle.swift
+
+`Tests/EIDKitTests/LegacyASN1DumpOracle.swift` is the former
+`Sources/EIDKit/OpenSSL/SimpleASN1DumpParser.swift`. It was removed from the
+library when EF.CardAccess moved to real DER decoding and is retained only as a
+frozen oracle the parity tests compare the new parser against.
 
 Files derived from upstream code that this extraction DELETED, and which
 therefore appear in this repository's history but not in its working tree:
