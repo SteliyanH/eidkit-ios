@@ -171,8 +171,14 @@ are checked against published vectors and against the previous implementation's 
 meaningful, but it is not the same as a successful session with physical hardware. Treat this as
 unproven until that happens.
 
-**Finite-field PACE stops partway.** The key-exchange step is elliptic-curve only. A card offering
-only finite-field PACE will not complete; the error says so rather than failing obscurely.
+**Finite-field PACE is out of scope.** The key-exchange step is elliptic-curve only, and that is a
+decision rather than a gap. BSI TR-03110 makes Brainpool elliptic curves the default for eID, every
+card this library is aimed at offers them, and carrying a second key-agreement path that no target
+card exercises would be untested code on the most security-sensitive page of the ceremony. A card
+offering only finite-field Diffie-Hellman is rejected at the key-exchange step with an error naming
+that reason — not "failed to generate EC key", which is what the predecessor said and which sent
+whoever hit it looking for a fault that was not there. It is not on a roadmap; if a real card ever
+needs it, it is new work with its own known-answer vectors.
 
 **There is no Chip Authentication, Terminal Authentication, or Passive Authentication.** The SOD
 verification machinery was deleted deliberately. If your threat model requires verifying that the

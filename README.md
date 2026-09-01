@@ -17,8 +17,9 @@ in the consuming application's own repository.
 
 ## What it does
 
-- **PACE** (BSI TR-03110), Generic Mapping, DH and ECDH, over NIST and
-  Brainpool curves, with the parameters read from `EF.CardAccess` at runtime.
+- **PACE** (BSI TR-03110), Generic Mapping, **elliptic-curve key exchange**
+  over NIST and Brainpool curves, with the parameters read from `EF.CardAccess`
+  at runtime.
 - **Secure messaging** (ICAO Doc 9303): DO'87', DO'97', DO'8E' and the send
   sequence counter, installed once when PACE succeeds and applied to every
   command after that.
@@ -30,6 +31,10 @@ in the consuming application's own repository.
 - No passport data groups, no document security object, no passive
   authentication. That machinery was removed on extraction; it was
   approximately half the code and none of it was reachable.
+- **No finite-field PACE.** The key exchange is elliptic-curve only. This is a
+  declared scope boundary, not an unfinished branch: a card offering only
+  finite-field Diffie-Hellman is rejected with an error that says exactly that,
+  and there is no plan to implement it.
 - No Chip Authentication, Terminal Authentication or Integrated Mapping.
 - No USB CCID. CoreNFC is the only card transport iOS offers, and removability
   and length limits are advertised through `CardTransportCapabilities` rather
@@ -41,7 +46,17 @@ in the consuming application's own repository.
 .package(url: "https://github.com/<owner>/eidkit-ios.git", from: "0.1.0")
 ```
 
-iOS 16.4 or later. Pulls OpenSSL (binary, for Brainpool curves) and swift-asn1.
+iOS 16.4 or later. Pulls **OpenSSL** (binary, for Brainpool curves) and
+**swift-asn1**. That is the whole runtime dependency surface.
+
+swift-certificates is a **test-only** dependency and is not linked into the
+shipped library. It was evaluated as the certificate reader and rejected: it
+cannot parse a Brainpool certificate at all, and Brainpool is the BSI TR-03110
+default for eID. Pairing it with OpenSSL as a fallback would have meant two
+renderings of a card holder's name in one library, chosen by which curve their
+key uses — so there is one reader and one rendering. It stays in the tests as an
+independent oracle, because disagreeing with it is what found three real bugs.
+See [`docs/API-NAMES.md`](docs/API-NAMES.md) §7.1.
 
 This package declares version **ranges**. Pin in your application's
 `Package.resolved`, not here.

@@ -73,7 +73,7 @@ public final class PACEHandler {
 
     /// - Throws: `CardError.paceNotSupported` when EF.CardAccess advertised no
     ///   PACE security info.
-    public init(cardAccess: CardAccess, channel: PACEChannel) throws {
+    public init(cardAccess: CardAccess, channel: PACEChannel) throws(CardError) {
         guard let paceInfo = cardAccess.paceInfo else {
             throw CardError.paceNotSupported
         }
@@ -218,7 +218,7 @@ public final class PACEHandler {
     /// survives.
     ///
     /// - Returns: a key pair the caller owns and must free.
-    func generateEphemeralKeyPair(over ephemeralParams: OpaquePointer) throws -> OpaquePointer {
+    func generateEphemeralKeyPair(over ephemeralParams: OpaquePointer) throws(CardError) -> OpaquePointer {
         // RETAINED DEPRECATION. EVP_PKEY_keygen over `ephemeralParams` was tried
         // and MEASURED WRONG: it re-materialises the group from its curve NAME
         // and silently restores the curve's STANDARD generator, discarding the
@@ -234,15 +234,24 @@ public final class PACEHandler {
         // all, which is exactly what is needed and what no EVP-level API
         // offers. GenericMappingTests.testTheEphemeralKeyIsGeneratedOverThe-
         // MappedGenerator is the assertion that caught this and now guards it.
-        // ECDH ONLY, and it always has been. The finite-field branch of the
-        // ceremony stops here: step 2 will happily map a Diffie-Hellman nonce,
-        // and then this function has no path for the resulting parameters. The
-        // source reported that as "failed to generate EC key", which sent
-        // whoever hit it looking for a key generation fault. Say what is
-        // actually true instead.
+        // ECDH ONLY, AND THAT IS A DECLARED SCOPE BOUNDARY, not an
+        // unfinished branch. Finite-field PACE is documented as out of scope in
+        // README.md and docs/POSITIONING.md; it is not on a roadmap here.
+        //
+        // The ceremony genuinely does get this far: step 2 will happily map a
+        // Diffie-Hellman nonce, and only then does this function find it has no
+        // path for the resulting parameters. The source reported that as
+        // "failed to generate EC key", which sent whoever hit it looking for a
+        // key generation fault that did not exist. The message below names the
+        // actual reason — the key exchange is implemented for elliptic curves
+        // only — so that a card offering finite-field PACE is diagnosed in one
+        // reading rather than debugged.
         guard agreementAlg != "DH" else {
-            throw CardError.paceFailed(step: .keyExchange,
-                                       reason: "finite-field PACE key exchange is not implemented")
+            throw CardError.paceFailed(
+                step: .keyExchange,
+                reason: "PACE key exchange is implemented for elliptic curves only; " +
+                        "this card offers finite-field Diffie-Hellman, which is out of scope"
+            )
         }
         guard let ephEcKey = EC_KEY_new() else {
             throw CardError.paceFailed(step: .keyExchange, reason: "failed to create EC key")
@@ -351,7 +360,7 @@ public final class PACEHandler {
 
     /// Establishes secure messaging with the derived keys and a zeroed send
     /// sequence counter.
-    func paceCompleted(ksEnc: [UInt8], ksMac: [UInt8]) throws {
+    func paceCompleted(ksEnc: [UInt8], ksMac: [UInt8]) throws(CardError) {
         let ssc = withUnsafeBytes(of: UInt64(0).bigEndian, Array.init)
         if cipherAlg.hasPrefix("DESede") {
             Logger.pace.info("Restarting secure messaging with 3DES")
@@ -375,7 +384,7 @@ public final class PACEHandler {
     /// Architecture §2.4 item 4: the two platform implementations derived this
     /// digest in two different places from the same rule. This is the single
     /// home for it on iOS.
-    public func hashChallenge(_ challenge: String) throws -> [UInt8] {
+    public func hashChallenge(_ challenge: String) throws(CardError) -> [UInt8] {
         guard let data = challenge.data(using: .utf8) else {
             throw CardError.malformedResponse(reason: "challenge is not valid UTF-8")
         }
