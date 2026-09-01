@@ -1,0 +1,128 @@
+# SwiftLint configuration for EIDKit
+#
+# Tuned for a low-level smart-card library. Two domain realities shape this
+# file, and neither is an excuse for sloppiness:
+#
+#   1. ISO 7816-4 names things in two characters. `p1`, `p2`, `lc`, `le`,
+#      `sw`, `iv`, `ssc`, `dg` are the terms the specification itself uses.
+#      Renaming them to satisfy a linter would make the code HARDER to check
+#      against the spec, so identifier_name is configured, not disabled.
+#   2. Cryptographic ceremonies (PACE is four round-trips) are legitimately
+#      long. Limits below are generous but finite — they exist to catch a
+#      function that has grown a second responsibility, not to force the
+#      PACE handler to be shredded into unreadable fragments.
+
+excluded:
+  - .build
+  - .swiftpm
+  - DerivedData
+  - Tests/Fixtures
+
+opt_in_rules:
+  - array_init
+  - closure_end_indentation
+  - closure_spacing
+  - collection_alignment
+  - contains_over_filter_count
+  - contains_over_first_not_nil
+  - empty_collection_literal
+  - empty_count
+  - empty_string
+  - explicit_init
+  - fatal_error_message          # a crash in a crypto path must say why
+  - first_where
+  - force_unwrapping             # see note below — this one matters here
+  - implicitly_unwrapped_optional
+  - last_where
+  - literal_expression_end_indentation
+  - modifier_order
+  - operator_usage_whitespace
+  - overridden_super_call
+  - prefer_self_type_over_type_of_self
+  - redundant_nil_coalescing
+  - sorted_first_last
+  - toggle_bool
+  - unavailable_function
+  - unneeded_parentheses_in_closure_argument
+  - yoda_condition
+
+disabled_rules:
+  - todo                         # TODOs are tracked in the ledger, not the linter
+
+# `force_unwrapping` and `implicitly_unwrapped_optional` are opt-in ABOVE on
+# purpose. This library parses attacker-adjacent input: every byte comes off a
+# card we do not control. A force-unwrap on a malformed response is a remote
+# crash. If one is genuinely unavoidable, silence it inline with a comment
+# explaining why the value cannot be nil — never by removing these rules.
+
+identifier_name:
+  min_length:
+    warning: 1                   # p1, p2, lc, le, sw, iv — ISO 7816-4 vocabulary
+  max_length:
+    warning: 50
+    error: 60
+  allowed_symbols: ["_"]
+  excluded:
+    # BSI TR-03110 / ICAO 9303 name these scalars with single capitals in the
+    # PACE and secure-messaging derivations. Lowercasing them to satisfy Swift
+    # convention would sever the correspondence to the specification text that
+    # a reviewer checks this code against. They stay.
+    - M
+    - N
+    - K
+  # NOTE: validates_start_with_lowercase is deliberately LEFT ON. The 40-odd
+  # UpperCamelCase enum cases in EIDReaderErrors (CommunicationFailed,
+  # WrongPINOneAttemptLeft, …) are NOT spec vocabulary — they are simply
+  # non-idiomatic Swift inherited from the source. They get renamed as part of
+  # the typed-error rework, not configured away.
+
+inclusive_language:
+  override_allowed_terms:
+    # "Master File (MF, 3F00)" is the ISO 7816-4 name for the card's root DF,
+    # and "CSCA Master List" is the ICAO Doc 9303 name for the trust anchor
+    # bundle. Both are proper nouns from binding specifications. Renaming them
+    # would make this library harder to check against the standards it implements.
+    - master
+
+type_name:
+  min_length: 3
+  max_length:
+    warning: 45
+    error: 55
+
+line_length:
+  warning: 120
+  error: 160
+  ignores_comments: true
+  ignores_urls: true
+
+function_body_length:
+  warning: 80
+  error: 140
+
+type_body_length:
+  warning: 350
+  error: 500
+
+file_length:
+  warning: 600
+  error: 900
+  # NOTE: file_length does not support `ignores_comments` (only line_length
+  # does). Setting it emits a config warning and is silently ignored.
+
+cyclomatic_complexity:
+  warning: 15
+  error: 25
+
+function_parameter_count:
+  warning: 7
+  error: 9
+
+nesting:
+  type_level: 2
+
+large_tuple:
+  warning: 3
+  error: 4
+
+reporter: "xcode"
