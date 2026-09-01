@@ -338,6 +338,27 @@ Base64 conveniences `signatureBase64`, `certificateBase64`,
 | `SimpleASN1DumpParser` | struct / class | |
 | `OpenSSLUtils` | namespace / object | **iOS only**; Android's counterpart is BouncyCastle-backed and is not part of the shared surface. |
 | `OpenSSLError` | enum | **iOS only.** |
+| `OSSLParameter` | enum | **iOS only.** OSSL_PARAM lifetime management; meaningless on Android. |
+
+### The parity fixture is a SHARED artefact
+
+`Tests/EIDKitTests/Fixtures/crypto-parity-vectors.json` is not iOS-only.
+It holds AES-CMAC outputs, elliptic-curve public key encodings, ECDH and DH
+shared secrets, the three RFC 5114 group parameters and the DER encodings of the
+PACE object identifiers, captured from the pre-migration implementation.
+
+**eidkit-android should run the same file through BouncyCastle.** Two libraries
+that agree on it are translations of each other in the only sense that matters,
+and a divergence in any row is a divergence a real card would eventually find.
+
+Two rows carry deliberate divergences and are marked in the file:
+
+1. `dh_1024_160-SHORT-SECRET` has both a `baselineSecretHex` and a
+   `trueSecretHex`. The baseline is the wave-1 iOS bug; the true value is the
+   fixed-length left-zero-padded integer TR-03110 calls Z, which is what
+   BouncyCastle already produces. **Android is the correct one here** and needs
+   no change.
+2. The DO'8E' verification, described below.
 
 `X509Wrapper` deliberately offers **no** country- or issuer-specific accessor.
 The predecessor had one that split the subject on a hard-coded national

@@ -5,17 +5,22 @@
 //  Derived from github.com/AndyQ/NFCPassportReader (MIT), file
 //  Sources/NFCPassportReader/Utils/OpenSSLUtils.swift. See NOTICE.
 //
-//  TRANSPLANTED, NOT MIGRATED. Every OpenSSL call below is the source's call,
-//  unchanged, including the ones OpenSSL 3.x marks deprecated (the CMAC_*,
-//  DH_*, EC_KEY_* and EVP_PKEY_get1_* families). Migrating them is wave 2's
-//  work and must happen behind known-answer vectors and a byte-parity harness;
-//  a substitution made here would silently move the baseline that harness
-//  measures against. In particular DH_compute_key strips leading zero bytes
-//  where EVP_PKEY_derive does not — a roughly one-in-256 interop failure that
-//  only short-shared-secret test vectors will catch.
+//  MIGRATED TO OPENSSL 3, behind the byte-parity harness in
+//  Tests/EIDKitTests/Fixtures/crypto-parity-vectors.json. The CMAC_*, DH_*,
+//  EC_KEY_* and EVP_PKEY_get1_* families are gone from this file: MAC through
+//  EVP_MAC, key handling through EVP_PKEY_fromdata and the OSSL_PARAM
+//  interface, key agreement through EVP_PKEY_derive.
 //
-//  EC_POINT_* and EC_GROUP_* are NOT deprecated in OpenSSL 3.x and have no
-//  EVP-level equivalent for PACE Generic Mapping's point arithmetic. They stay.
+//  ONE DELIBERATE DIVERGENCE from the pre-migration bytes, and it is a bug fix:
+//  the Diffie-Hellman shared secret is now the fixed-length, left-zero-padded
+//  value TR-03110 calls Z. See computeSharedSecret.
+//
+//  ONE RETAINED DEPRECATION, as a fallback only: a legacy DH key read in
+//  getPublicKeyData. The reason is at the call site.
+//
+//  EC_POINT_* and EC_GROUP_* are NOT deprecated in OpenSSL 3 and have no
+//  EVP-level equivalent for PACE Generic Mapping's point arithmetic. They stay,
+//  and the rest of them live in PACEMapping.swift.
 //
 //  What WAS removed: the passive-authentication surface — PKCS#7 and CMS
 //  parsing, master-list trust-chain verification, SOD digest checking, RSA

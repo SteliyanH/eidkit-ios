@@ -38,11 +38,27 @@ import CryptoTokenKit
 
 extension PACEHandler {
 
-    /// Diffie-Hellman Generic Mapping: G' = G^s · H.
+    /// Diffie-Hellman Generic Mapping: g' = g^s · H mod p.
     ///
-    /// Uses DH_compute_key, which OpenSSL 3.x deprecates. See the note in
-    /// OpenSSLUtils.computeSharedSecret: the substitution is not
-    /// behaviour-preserving and is wave 2's, behind known-answer vectors.
+    /// RETAINED DEPRECATIONS, and the reason for each.
+    ///
+    /// `DH_compute_key` — considered `EVP_PKEY_derive`, and rejected. H is
+    /// wanted as a BIGNUM for the modular arithmetic below, not as a padded
+    /// octet string, and building a full peer EVP_PKEY to get it would be more
+    /// machinery for less clarity. The length it returns IS used here; see the
+    /// comment at the call.
+    ///
+    /// `DHparams_dup`, `DH_get0_pqg`, `DH_set0_pqg`, `EVP_PKEY_set1_DH` —
+    /// considered `EVP_PKEY_fromdata` with `OSSL_PKEY_PARAM_FFC_P`, `_Q` and
+    /// `_G`, and rejected. Those parameters describe a group, but OpenSSL 3
+    /// accepts a caller-supplied generator only for groups it can also name,
+    /// and this generator is by construction not one of them. There is no
+    /// OSSL_PARAM route to "the RFC 5114 group, but with a different g". The
+    /// only carrier is a `DH` structure.
+    ///
+    /// The arithmetic itself is `BN_mod_exp` and `BN_mod_mul`, which are not
+    /// deprecated. DHGenericMappingTests recomputes g' from TR-03110 §3.4.1
+    /// and compares, including a deliberately short H.
     func doDHMappingAgreement(mappingKey: OpaquePointer,
                               cardPublicKeyData: [UInt8],
                               nonce: OpaquePointer) throws -> OpaquePointer {
@@ -117,8 +133,23 @@ extension PACEHandler {
 
     /// Elliptic-curve Generic Mapping: G' = s·G + H.
     ///
-    /// EC_POINT_* and EC_GROUP_* are NOT deprecated in OpenSSL 3.x and there is
-    /// no EVP-level equivalent for this point arithmetic. They stay.
+    /// `EC_POINT_*` and `EC_GROUP_*` are NOT deprecated in OpenSSL 3 and there
+    /// is no EVP-level equivalent for this point arithmetic. They stay, and so
+    /// does `EC_GROUP_set_generator`, which is the whole point of the step.
+    ///
+    /// RETAINED DEPRECATIONS: `EVP_PKEY_get1_EC_KEY`, `EC_KEY_dup`,
+    /// `EC_KEY_set_group` and `EVP_PKEY_set1_EC_KEY` — considered
+    /// `EVP_PKEY_fromdata` with explicit curve parameters
+    /// (`OSSL_PKEY_PARAM_EC_P`, `_A`, `_B`, `_GENERATOR`, …) and rejected: that
+    /// path builds only `EC_GROUP_new_curve_GFp` groups and drops the
+    /// named-curve encoding, which TR-03110 makes the default for Brainpool.
+    /// The only carrier for a group whose generator was replaced is an
+    /// `EC_KEY`. Substituting here would mangle the algorithm to escape a
+    /// deprecation, which the war council forbids.
+    ///
+    /// GenericMappingTests recomputes G' = s·G + H from the specification and
+    /// asserts both that it is installed and that it is NOT the curve's
+    /// standard generator.
     func doECDHMappingAgreement(mappingKey: OpaquePointer,
                                 cardPublicKeyData: [UInt8],
                                 nonce: OpaquePointer) throws -> OpaquePointer {
