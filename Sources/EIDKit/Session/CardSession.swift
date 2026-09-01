@@ -93,7 +93,13 @@ public final class CardSession {
             return response
         }
         // Step-local meanings win over the profile table, which wins over ISO.
-        let stepTable = StatusWordTable(profileEntries: overrides)
+        // `includeISODefaults: false` matters here: this table exists only to
+        // check the step's OWN overrides. Merging the full ISO table in (the
+        // default, appropriate for `profile.statusWords` below) would make
+        // every status word the step does not mention resolve against the
+        // generic ISO meaning before the profile's own table ever gets a say,
+        // inverting the precedence this comment states.
+        let stepTable = StatusWordTable(profileEntries: overrides, includeISODefaults: false)
         if !overrides.isEmpty, let error = stepTable.error(for: statusWord),
            case .unexpectedStatusWord = error {
             // No step-local match; fall through to the profile table.

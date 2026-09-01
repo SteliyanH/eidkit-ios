@@ -87,12 +87,23 @@ public struct StatusWordTable: Sendable {
         ("6A82", .known(.fileNotFound))
     ]
 
-    init(profileEntries: [(StatusWordPattern, StatusWordMapping)]) {
+    /// - Parameter includeISODefaults: merge in the generic ISO 7816-4 table
+    ///   below for every pattern `profileEntries` does not itself cover.
+    ///   `false` builds a table that knows ONLY what `profileEntries` says —
+    ///   used for the step-local override table `CardSession.transmit`
+    ///   builds ad hoc, which must not silently reintroduce the full ISO
+    ///   table (and so pre-empt the PROFILE's own table, which is supposed to
+    ///   outrank ISO) for every status word the step happens not to mention.
+    init(profileEntries: [(StatusWordPattern, StatusWordMapping)], includeISODefaults: Bool = true) {
         var all = profileEntries
-        let overridden = Set(profileEntries.map { $0.0.description })
-        for (pattern, mapping) in Self.isoDefaults {
-            guard let parsed = StatusWordPattern(pattern), !overridden.contains(parsed.description) else { continue }
-            all.append((parsed, mapping))
+        if includeISODefaults {
+            let overridden = Set(profileEntries.map { $0.0.description })
+            for (pattern, mapping) in Self.isoDefaults {
+                guard let parsed = StatusWordPattern(pattern), !overridden.contains(parsed.description) else {
+                    continue
+                }
+                all.append((parsed, mapping))
+            }
         }
         // Most specific first, so an exact entry beats a wildcard one and a
         // profile entry beats the ISO default it replaces.
