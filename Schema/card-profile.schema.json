@@ -1,0 +1,302 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/eidkit/eidkit-ios/main/Schema/card-profile.schema.json",
+  "title": "EIDKit card profile",
+  "description": "Describes one smart card to the EIDKit engine. THE LIBRARY SHIPS NO REAL PROFILE AND NEVER FETCHES ONE: a profile lives in the consuming application's own repository and is handed to the library at initialisation. Every example value in this file is INVENTED and corresponds to no real card. Treat a profile as code for review purposes — one that redirects which file a certificate is read from is security-relevant.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "profileVersion",
+    "card",
+    "files",
+    "fileGroups",
+    "credentials",
+    "keys",
+    "statusWords",
+    "operations"
+  ],
+  "properties": {
+    "$schema": { "type": "string" },
+
+    "schemaVersion": {
+      "description": "The contract between this profile and the library. The library declares the major versions it accepts and rejects anything else AT LOAD.",
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)*$",
+      "examples": ["1.0"]
+    },
+
+    "profileVersion": {
+      "description": "The revision of this card description. Versioned independently of the library and of the schema.",
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)*$",
+      "examples": ["0.0.0"]
+    },
+
+    "card": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "examples": ["example-card-2099"] },
+        "name": { "type": "string", "minLength": 1, "examples": ["Example national identity card"] }
+      }
+    },
+
+    "files": {
+      "description": "Named files the profile can reach. MAY BE EMPTY: an empty object is a structurally valid profile that simply describes no files. See the note on the template at the foot of this schema.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["select"],
+        "properties": {
+          "select": {
+            "description": "MF selects the master file. FID selects by file identifier. DF selects a dedicated file. PATH selects by path from the master file.",
+            "enum": ["MF", "FID", "DF", "PATH"]
+          },
+          "id": {
+            "description": "File or directory identifier, hexadecimal. Required for FID and DF. Optional for MF, which defaults to the ISO 7816-4 reserved master file identifier.",
+            "type": "string",
+            "pattern": "^([0-9A-Fa-f]{2})+$",
+            "examples": ["FA11"]
+          },
+          "path": {
+            "description": "Path from the master file, hexadecimal. Required for PATH.",
+            "type": "string",
+            "pattern": "^([0-9A-Fa-f]{2})+$",
+            "examples": ["FA117E57"]
+          },
+          "under": {
+            "description": "Another file in this profile that must be selected first.",
+            "type": "string"
+          }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "select": { "enum": ["FID", "DF"] } }, "required": ["select"] },
+            "then": { "required": ["id"] }
+          },
+          {
+            "if": { "properties": { "select": { "const": "PATH" } }, "required": ["select"] },
+            "then": { "required": ["path"] }
+          }
+        ]
+      }
+    },
+
+    "fileGroups": {
+      "description": "Ordered groups of file names, for things read as a set such as a certificate chain. Every member must name an entry in `files`; a dangling name is a load failure.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": { "type": "string" }
+      }
+    },
+
+    "credentials": {
+      "description": "The passwords the card accepts.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "keyRef"],
+        "properties": {
+          "type": {
+            "description": "Only PACE passwords are modelled in schema version 1.",
+            "enum": ["PACE"]
+          },
+          "keyRef": {
+            "description": "The card's password reference byte, hexadecimal. This is card knowledge and is why it is here rather than compiled into the library.",
+            "type": "string",
+            "pattern": "^[0-9A-Fa-f]{2}$",
+            "examples": ["F0"]
+          },
+          "length": {
+            "description": "Expected length in characters, when the card fixes one. Checked before the value is sent.",
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+
+    "keys": {
+      "description": "Named key slots, one entry per supported key type.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "rsa": { "$ref": "#/$defs/keySlot" },
+          "ec": { "$ref": "#/$defs/keySlot" }
+        }
+      }
+    },
+
+    "statusWords": {
+      "description": "Card-specific meanings for status words. An entry here OVERRIDES the library's generic ISO 7816-4 table for the same pattern. This is the mechanism by which a card that reads a standard status word more narrowly than the standard does says so, without the library learning anything about that card.",
+      "type": "object",
+      "propertyNames": {
+        "description": "Four characters, hexadecimal digits or '?' as a wildcard nibble.",
+        "pattern": "^[0-9A-Fa-f?]{4}$"
+      },
+      "additionalProperties": { "$ref": "#/$defs/statusWordMapping" }
+    },
+
+    "operations": {
+      "description": "Named step lists. MAY BE EMPTY. The library looks for establishSession, signChallenge, changePin, unblockCard and readCertificateChain, and a host can assert at start-up that the ones it needs are present.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["steps"],
+        "properties": {
+          "requires": {
+            "description": "Credentials that must be established before the steps may run.",
+            "type": "array",
+            "items": { "type": "string", "pattern": "^pace:.+$" }
+          },
+          "steps": { "type": "array", "items": { "$ref": "#/$defs/step" } }
+        }
+      }
+    }
+  },
+
+  "$defs": {
+    "keySlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "signatureLength"],
+      "properties": {
+        "ref": {
+          "description": "The card's key reference byte, hexadecimal.",
+          "type": "string",
+          "pattern": "^[0-9A-Fa-f]{2}$",
+          "examples": ["E1"]
+        },
+        "signatureLength": {
+          "description": "Expected signature length in bytes.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+
+    "statusWordMapping": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["error"],
+      "properties": {
+        "error": {
+          "description": "One of the library's typed errors, or 'custom' for a meaning only this card has. 'wrongPin' takes its retry counter from the pattern's wildcard nibble.",
+          "enum": [
+            "wrongPin",
+            "authenticationMethodBlocked",
+            "conditionsOfUseNotSatisfied",
+            "securityStatusNotSatisfied",
+            "fileNotFound",
+            "verificationFailed",
+            "custom"
+          ]
+        },
+        "name": {
+          "description": "Required when error is 'custom', forbidden otherwise. Surfaces as CardError.profileDefined(name:statusWord:).",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "error": { "const": "custom" } }, "required": ["error"] },
+          "then": { "required": ["name"] },
+          "else": { "not": { "required": ["name"] } }
+        }
+      ]
+    },
+
+    "value": {
+      "description": "A literal or a reference. A literal is a hexadecimal byte string or an integer. A reference is '$' followed by a NAME, optionally dotted: '$keys.<name>.ref', '$keys.<name>.signatureLength', '$credentials.<name>.keyRef', '$credentials.<name>.length', or a context variable. THERE IS NO EXPRESSION LANGUAGE AND THERE WILL NOT BE ONE. A step that needs arithmetic or a branch names a native operation instead.",
+      "oneOf": [
+        { "type": "string", "pattern": "^(\\$[A-Za-z_][A-Za-z0-9_.]*|([0-9A-Fa-f]{2})+)$" },
+        { "type": "integer" }
+      ]
+    },
+
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op"],
+      "properties": {
+        "op": {
+          "description": "The step vocabulary. Seven card operations plus 'native', which dispatches to code registered under a name. Nothing further will be added: every addition that would need a loop or an evaluator belongs in a native operation.",
+          "enum": [
+            "select",
+            "readBinary",
+            "mse",
+            "generalAuthenticate",
+            "verify",
+            "changeReferenceData",
+            "pso",
+            "native"
+          ]
+        },
+        "file": {
+          "description": "For select and readBinary: a name from `files`, or from `fileGroups` for readBinary.",
+          "type": "string"
+        },
+        "wholeFile": {
+          "description": "For readBinary: read the file in one extended-length command instead of in chunks.",
+          "type": "boolean"
+        },
+        "into": {
+          "description": "The context variable to store this step's output under.",
+          "type": "string"
+        },
+        "p1": { "type": "string", "pattern": "^[0-9A-Fa-f]{2}$" },
+        "p2": { "type": "string", "pattern": "^[0-9A-Fa-f]{2}$" },
+        "keyRef": { "$ref": "#/$defs/value" },
+        "data": { "$ref": "#/$defs/value" },
+        "le": { "$ref": "#/$defs/value" },
+        "credential": {
+          "description": "For verify, and for the pace native operation: a name from `credentials`.",
+          "type": "string"
+        },
+        "native": {
+          "description": "For op 'native': the registered operation to run. The library registers parseCardAccess, pace and hashChallenge.",
+          "type": "string"
+        },
+        "expectSw": {
+          "description": "Status words to accept as success in addition to 9000.",
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[0-9A-Fa-f?]{4}$" }
+        },
+        "onSw": {
+          "description": "Step-local status word meanings, consulted before the profile-wide table.",
+          "type": "object",
+          "propertyNames": { "pattern": "^[0-9A-Fa-f?]{4}$" },
+          "additionalProperties": { "$ref": "#/$defs/statusWordMapping" }
+        }
+      },
+      "allOf": [
+        { "if": { "properties": { "op": { "const": "select" } }, "required": ["op"] },
+          "then": { "required": ["file"] } },
+        { "if": { "properties": { "op": { "const": "readBinary" } }, "required": ["op"] },
+          "then": { "required": ["file", "into"] } },
+        { "if": { "properties": { "op": { "const": "mse" } }, "required": ["op"] },
+          "then": { "required": ["p1", "p2", "keyRef"] } },
+        { "if": { "properties": { "op": { "const": "generalAuthenticate" } }, "required": ["op"] },
+          "then": { "required": ["data"] } },
+        { "if": { "properties": { "op": { "const": "verify" } }, "required": ["op"] },
+          "then": { "required": ["credential"] } },
+        { "if": { "properties": { "op": { "const": "changeReferenceData" } }, "required": ["op"] },
+          "then": { "required": ["p1", "p2", "data"] } },
+        { "if": { "properties": { "op": { "const": "pso" } }, "required": ["op"] },
+          "then": { "required": ["p1", "p2", "data"] } },
+        { "if": { "properties": { "op": { "const": "native" } }, "required": ["op"] },
+          "then": { "required": ["native"] } }
+      ]
+    }
+  }
+}
