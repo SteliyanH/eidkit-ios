@@ -58,7 +58,8 @@ and how far it has diverged.
     Sources/EIDKit/Core/MessageAuthentication.swift
     Sources/EIDKit/Core/SymmetricCrypto.swift
     Sources/EIDKit/OpenSSL/OpenSSLUtils.swift
-    Sources/EIDKit/OpenSSL/X509Wrapper.swift
+    Sources/EIDKit/OpenSSL/OpenSSLCertificateReader.swift
+    Sources/EIDKit/Certificates/CardCertificate.swift
     Sources/EIDKit/Protocols/CardAccess.swift
     Sources/EIDKit/Protocols/PACEHandler.swift
     Sources/EIDKit/Protocols/PACEInfo.swift
@@ -67,11 +68,22 @@ and how far it has diverged.
     Sources/EIDKit/Protocols/SecurityInfo.swift
     Sources/EIDKit/Transport/APDU.swift
     Tests/EIDKitTests/LegacyASN1DumpOracle.swift
+    Tests/EIDKitTests/LegacyX509Oracle.swift
 
 `Tests/EIDKitTests/LegacyASN1DumpOracle.swift` is the former
 `Sources/EIDKit/OpenSSL/SimpleASN1DumpParser.swift`. It was removed from the
 library when EF.CardAccess moved to real DER decoding and is retained only as a
 frozen oracle the parity tests compare the new parser against.
+
+`Sources/EIDKit/OpenSSL/X509Wrapper.swift` no longer exists. Its field
+extraction moved, substantially unchanged, into
+`Sources/EIDKit/OpenSSL/OpenSSLCertificateReader.swift`, and the public type it
+used to be became `Sources/EIDKit/Certificates/CardCertificate.swift`; both
+carry the attribution. The three renderings that did NOT survive — the
+`X509_digest` fingerprint, the `ASN1_INTEGER_get` serial number and the
+`ASN1_STRFLGS_ESC_MSB` distinguished name — are frozen in
+`Tests/EIDKitTests/LegacyX509Oracle.swift` as a test oracle, on the same footing
+as the ASN.1 dump parser above.
 
 Files derived from upstream code that this extraction DELETED, and which
 therefore appear in this repository's history but not in its working tree:

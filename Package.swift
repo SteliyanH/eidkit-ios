@@ -32,10 +32,27 @@ let package = Package(
         // off the card, and the decoding of EF.CardAccess — which used to be
         // done by scraping the text OpenSSL's `ASN1_parse_dump` prints for
         // humans, and is now real DER parsing.
+        .package(url: "https://github.com/apple/swift-asn1.git", from: "1.0.0"),
+        // swift-certificates is a TEST-ONLY dependency. It is NOT linked into the
+        // shipped library — see the target list below.
         //
-        // swift-certificates was evaluated and NOT taken: nothing in this library
-        // needs certificate validation, only certificate transport and display.
-        .package(url: "https://github.com/apple/swift-asn1.git", from: "1.0.0")
+        // It was evaluated as the certificate reader and REJECTED on a measured
+        // fact: `Certificate(derEncoded:)` decodes the subject public key
+        // eagerly and throws for any key that is not P-256/384/521, RSA or
+        // Ed25519, so a Brainpool certificate does not parse AT ALL. BSI
+        // TR-03110 makes Brainpool the default for eID, so its OpenSSL fallback
+        // would have been the primary path for every real card — and the two
+        // readers render distinguished names differently. A library that renders
+        // a card holder's name one way or another depending on which curve their
+        // key happens to use is the exact shape of divergence this project
+        // exists to eliminate. One reader, one rendering.
+        //
+        // It stays in the TEST target because it is what FOUND three real bugs.
+        // An independent implementation disagreeing with ours is the signal;
+        // CertificateParityTests runs it as an oracle against every input it can
+        // parse, and asserts the Brainpool refusal so that a future release
+        // fixing it will be noticed.
+        .package(url: "https://github.com/apple/swift-certificates.git", from: "1.0.0")
     ],
     targets: [
         .target(
@@ -67,7 +84,10 @@ let package = Package(
             // shape. This does not widen the library's dependency surface.
             dependencies: [
                 "EIDKit",
-                .product(name: "OpenSSL", package: "OpenSSL-Package")
+                .product(name: "OpenSSL", package: "OpenSSL-Package"),
+                // The certificate oracle. Test-only, deliberately: see the
+                // dependency note above.
+                .product(name: "X509", package: "swift-certificates")
             ],
             resources: [
                 .copy("Fixtures")

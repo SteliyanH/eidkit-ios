@@ -18,6 +18,9 @@
 //  ONE RETAINED DEPRECATION, as a fallback only: a legacy DH key read in
 //  getPublicKeyData. The reason is at the call site.
 //
+//  X509 READING IS NO LONGER HERE. `CardCertificate` owns it, over
+//  swift-certificates with `OpenSSLCertificateReader` as the fallback.
+//
 //  EC_POINT_* and EC_GROUP_* are NOT deprecated in OpenSSL 3 and have no
 //  EVP-level equivalent for PACE Generic Mapping's point arithmetic. They stay,
 //  and the rest of them live in PACEMapping.swift.
@@ -62,55 +65,26 @@ public enum OpenSSLUtils {
 
     // MARK: - PEM
 
-    static func x509ToPEM(x509: OpaquePointer) throws -> String {
-        guard let out = BIO_new(BIO_s_mem()) else {
-            throw OpenSSLError.unableToAllocate("PEM output buffer")
-        }
-        defer { BIO_free(out) }
-        PEM_write_bio_X509(out, x509)
-        return bioToString(bio: out)
-    }
+    // x509ToPEM is GONE, and with it PEM_write_bio_X509. PEM is base64 with a
+    // header, a footer and a line length; it needs no certificate parser.
+    // `CardCertificate.pemString` builds it from the DER bytes with swift-asn1's
+    // PEMDocument, so a certificate OpenSSL declines to parse can still be
+    // exported for someone else to look at.
 
-    static func publicKeyToPEM(pubKey: OpaquePointer) throws -> String {
-        guard let out = BIO_new(BIO_s_mem()) else {
-            throw OpenSSLError.unableToAllocate("PEM output buffer")
-        }
-        defer { BIO_free(out) }
-        PEM_write_bio_PUBKEY(out, pubKey)
-        return bioToString(bio: out)
-    }
+    // publicKeyToPEM is GONE too, and with it PEM_write_bio_PUBKEY. It had no
+    // caller anywhere in the library or the tests: it was part of the
+    // passive-authentication surface that displayed a signing key alongside a
+    // certificate, and that surface was removed on extraction. Nothing replaced
+    // it because nothing asked for it.
 
     // MARK: - Certificates
 
-    /// Parses the DER bytes read out of a card certificate file.
-    public static func certificate(fromCardBytes certBytes: [UInt8]) throws -> X509Wrapper {
-        let pemDocument = PEMDocument(type: "CERTIFICATE", derBytes: certBytes)
-        guard let pemData = pemDocument.pemString.data(using: .ascii) else {
-            throw OpenSSLError.unableToReadCertificateFromCard("certificate is not ASCII-encodable as PEM")
-        }
-        do {
-            return try certificate(fromPEM: pemData)
-        } catch {
-            throw OpenSSLError.unableToReadCertificateFromCard("unable to parse certificate from card bytes")
-        }
-    }
-
-    /// Parses a PEM-encoded certificate.
-    public static func certificate(fromPEM pemData: Data) throws -> X509Wrapper {
-        let x509: OpaquePointer = try pemData.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in
-            let bytesPtr = buffer.bindMemory(to: UInt8.self).baseAddress
-            let certBio = BIO_new_mem_buf(bytesPtr, Int32(buffer.count))
-            defer { BIO_free(certBio) }
-            guard let rawX509 = PEM_read_bio_X509(certBio, nil, nil, nil) else {
-                throw OpenSSLError.unableToReadCertificateFromPEM("unable to parse PEM data")
-            }
-            return rawX509
-        }
-        guard let wrapper = X509Wrapper(with: x509) else {
-            throw OpenSSLError.unableToReadCertificateFromPEM("unable to duplicate certificate")
-        }
-        return wrapper
-    }
+    // Certificate reading moved to `CardCertificate`, which prefers
+    // swift-certificates and keeps `OpenSSLCertificateReader` as the fallback
+    // for the certificates swift-certificates refuses. PEM_read_bio_X509 went
+    // with it: the DER bytes arrive from the card already, and round-tripping
+    // them through PEM only to have OpenSSL parse the PEM back was two encodings
+    // in the path of one parse. `d2i_X509` reads the card's bytes directly.
 
     // MARK: - MAC
 
