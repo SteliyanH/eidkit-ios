@@ -1,0 +1,86 @@
+//
+//  SecurityInfo.swift
+//  EIDKit
+//
+//  BSI TR-03110 SecurityInfos, as read from EF.CardAccess.
+//
+//  Derived from github.com/AndyQ/NFCPassportReader (MIT). See NOTICE.
+//
+//  Trimmed to the PACE branch. The Chip Authentication, Chip Authentication
+//  Public Key and Active Authentication branches were reachable only from the
+//  passport data-group path and are gone, along with the `d2i_PUBKEY` call and
+//  the force-unwrapped child lookups that surrounded them.
+//
+//  SPDX-License-Identifier: MIT
+//
+
+import Foundation
+
+/// A TR-03110 SecurityInfo:
+/// ```
+/// SecurityInfo ::= SEQUENCE {
+///     protocol      OBJECT IDENTIFIER,
+///     requiredData  ANY DEFINED BY protocol,
+///     optionalData  ANY DEFINED BY protocol OPTIONAL }
+/// ```
+public class SecurityInfo {
+
+    // BSI TR-03110 PACE object identifiers.
+    static let idBSI = "0.4.0.127.0.7"
+    static let idPACE = idBSI + ".2.2.4"
+
+    static let idPACEDHGM = idPACE + ".1"
+    static let idPACEDHGM3DESCBCCBC = idPACEDHGM + ".1"
+    static let idPACEDHGMAESCBCCMAC128 = idPACEDHGM + ".2"
+    static let idPACEDHGMAESCBCCMAC192 = idPACEDHGM + ".3"
+    static let idPACEDHGMAESCBCCMAC256 = idPACEDHGM + ".4"
+
+    static let idPACEECDHGM = idPACE + ".2"
+    static let idPACEECDHGM3DESCBCCBC = idPACEECDHGM + ".1"
+    static let idPACEECDHGMAESCBCCMAC128 = idPACEECDHGM + ".2"
+    static let idPACEECDHGMAESCBCCMAC192 = idPACEECDHGM + ".3"
+    static let idPACEECDHGMAESCBCCMAC256 = idPACEECDHGM + ".4"
+
+    static let idPACEDHIM = idPACE + ".3"
+    static let idPACEDHIM3DESCBCCBC = idPACEDHIM + ".1"
+    static let idPACEDHIMAESCBCCMAC128 = idPACEDHIM + ".2"
+    static let idPACEDHIMAESCBCCMAC192 = idPACEDHIM + ".3"
+    static let idPACEDHIMAESCBCCMAC256 = idPACEDHIM + ".4"
+
+    static let idPACEECDHIM = idPACE + ".4"
+    static let idPACEECDHIM3DESCBCCBC = idPACEECDHIM + ".1"
+    static let idPACEECDHIMAESCBCCMAC128 = idPACEECDHIM + ".2"
+    static let idPACEECDHIMAESCBCCMAC192 = idPACEECDHIM + ".3"
+    static let idPACEECDHIMAESCBCCMAC256 = idPACEECDHIM + ".4"
+
+    static let idPACEECDHCAM = idPACE + ".6"
+    static let idPACEECDHCAMAESCBCCMAC128 = idPACEECDHCAM + ".2"
+    static let idPACEECDHCAMAESCBCCMAC192 = idPACEECDHCAM + ".3"
+    static let idPACEECDHCAMAESCBCCMAC256 = idPACEECDHCAM + ".4"
+
+    /// The raw object identifier this security info declares.
+    public func getObjectIdentifier() -> String {
+        preconditionFailure("SecurityInfo.getObjectIdentifier must be overridden")
+    }
+
+    /// The specification's readable name for the protocol, for logging.
+    public func getProtocolOIDString() -> String {
+        preconditionFailure("SecurityInfo.getProtocolOIDString must be overridden")
+    }
+
+    /// Builds a `SecurityInfo` from a parsed ASN.1 node, or nil for protocols
+    /// this library does not implement.
+    static func getInstance(object: ASN1Item, body: [UInt8]) -> SecurityInfo? {
+        let oid = object.getChild(0)?.value ?? ""
+        guard let requiredData = object.getChild(1) else { return nil }
+        let optionalData: ASN1Item? = object.getNumberOfChildren() == 3 ? object.getChild(2) : nil
+
+        guard PACEInfo.checkRequiredIdentifier(oid) else { return nil }
+        let version = Int(requiredData.value) ?? -1
+        var parameterId: Int?
+        if let optionalData {
+            parameterId = Int(optionalData.value, radix: 16)
+        }
+        return PACEInfo(oid: oid, version: version, parameterId: parameterId)
+    }
+}

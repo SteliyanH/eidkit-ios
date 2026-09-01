@@ -1,0 +1,332 @@
+//
+//  CardSession.swift
+//  EIDKit
+//
+//  SPDX-License-Identifier: MIT
+//
+
+import Foundation
+import OSLog
+import CryptoTokenKit
+
+/// How much of a file to ask for in one READ BINARY, and how to back off.
+///
+/// Architecture §2.4 item 2: iOS asked for 0xE7 bytes and degraded to 0xA0 when
+/// a card complained; Android asked for 256 and had no fallback at all, so it
+/// failed where iOS recovered. The policy lives here, once, driven by what the
+/// transport advertises.
+public struct ChunkedReadPolicy: Sendable {
+    /// The size to try first.
+    public private(set) var chunkSize: Int
+    /// The size to fall back to after a length complaint.
+    public let degradedChunkSize: Int
+
+    /// 0xE7 rather than 256: not every card answers an arbitrary-length read,
+    /// and 0xE7 is the value the source implementation found reliable in the
+    /// field. 0xA0 is its fallback.
+    public init(chunkSize: Int = 0xE7, degradedChunkSize: Int = 0xA0) {
+        self.chunkSize = chunkSize
+        self.degradedChunkSize = degradedChunkSize
+    }
+
+    /// Backs off one step. Returns false when there is nowhere further to go.
+    public mutating func degrade() -> Bool {
+        guard chunkSize > degradedChunkSize else { return false }
+        chunkSize = degradedChunkSize
+        return true
+    }
+
+    public mutating func override(chunkSize: Int) {
+        self.chunkSize = chunkSize
+    }
+}
+
+/// Layer 2: the card, as described by a profile.
+///
+/// Resolves the profile's logical names to concrete commands, and maps every
+/// status word to a typed error. This is the layer that knows a card exists;
+/// it is also the layer that contains no card constants of its own.
+public final class CardSession {
+    public let profile: CardProfile
+    private let chain: CardTransportChain
+    private var readPolicy = ChunkedReadPolicy()
+
+    /// The credentials PACE has established, in the order it established them.
+    public private(set) var establishedCredentials: [String] = []
+
+    /// The PACE engine, once EF.CardAccess has been parsed. Session state: it
+    /// carries the negotiated parameters that later steps, such as challenge
+    /// hashing, are derived from.
+    var paceHandler: PACEHandler?
+
+    public init(profile: CardProfile, chain: CardTransportChain) {
+        self.profile = profile
+        self.chain = chain
+    }
+
+    public convenience init(profile: CardProfile, transport: CardTransport, recording: Bool = false) {
+        self.init(profile: profile, chain: CardTransportChain(raw: transport, recording: recording))
+    }
+
+    /// The captured transcript, when the session was built with recording on.
+    public var transcript: [TranscriptEntry] { chain.recorder?.transcript ?? [] }
+
+    /// Overrides the read chunk size. For diagnostics; not for production use.
+    public func overrideReadChunkSize(_ size: Int) {
+        readPolicy.override(chunkSize: size)
+    }
+
+    // MARK: - Transmission
+
+    /// Sends a command and maps its status word to a typed error.
+    ///
+    /// `accepting` names status words this caller treats as success in addition
+    /// to `9000`. `overrides` are step-local reinterpretations, consulted
+    /// before the profile's table.
+    @discardableResult
+    public func transmit(_ command: CommandAPDU,
+                         accepting: [StatusWordPattern] = [],
+                         overrides: [(StatusWordPattern, StatusWordMapping)] = []) async throws -> ResponseAPDU {
+        let response = try await chain.transport.transceive(command)
+        let statusWord = response.statusWord
+        if statusWord.isSuccess || accepting.contains(where: { $0.matches(statusWord) }) {
+            return response
+        }
+        // Step-local meanings win over the profile table, which wins over ISO.
+        let stepTable = StatusWordTable(profileEntries: overrides)
+        if !overrides.isEmpty, let error = stepTable.error(for: statusWord),
+           case .unexpectedStatusWord = error {
+            // No step-local match; fall through to the profile table.
+        } else if !overrides.isEmpty, let error = stepTable.error(for: statusWord) {
+            throw error
+        }
+        if let error = profile.statusWords.error(for: statusWord) {
+            throw error
+        }
+        return response
+    }
+
+    // MARK: - Commands
+    //
+    // Instruction bytes below are ISO 7816-4 and ISO 7816-8, generic to every
+    // card that speaks them. Everything card-specific — which file, which key
+    // reference, which P1/P2 a particular applet wants — arrives from the
+    // profile.
+
+    /// SELECT, ISO 7816-4 §7.1.1.
+    @discardableResult
+    public func select(file: ProfileFile,
+                       accepting: [StatusWordPattern] = [],
+                       overrides: [(StatusWordPattern, StatusWordMapping)] = []) async throws -> ResponseAPDU {
+        if let under = file.under {
+            _ = try await select(file: try profile.file(named: under))
+        }
+        let p1: UInt8
+        let p2: UInt8
+        let body: [UInt8]
+        switch file.mode {
+        case .masterFile:
+            // ISO 7816-4 §6.11.3: select the master file by supplying its
+            // reserved identifier 3F00 in the data field. The bare
+            // "select MF, empty data field" form of ICAO 9303 part 10 returns
+            // 9000 on some cards without actually selecting anything.
+            p1 = 0x00
+            p2 = 0x0C
+            body = file.identifier.isEmpty ? [0x3F, 0x00] : file.identifier
+        case .fileIdentifier, .path:
+            p1 = 0x08
+            p2 = 0x00
+            body = file.identifier
+        case .dedicatedFile:
+            p1 = 0x00
+            p2 = 0x00
+            body = file.identifier
+        }
+        let command = CommandAPDU(cla: 0x00, ins: 0xA4, p1: p1, p2: p2, data: body, le: nil)
+        return try await transmit(command, accepting: accepting, overrides: overrides)
+    }
+
+    /// READ BINARY, ISO 7816-4 §7.2.3, in chunks sized by the read policy.
+    ///
+    /// Reads the first four bytes to learn the structure's length from its
+    /// BER header, then reads the remainder. Transplanted from the source; the
+    /// only change is that a response too short to contain a header now throws
+    /// instead of trapping on a force-tried slice.
+    public func readBinary() async throws -> [UInt8] {
+        let headerCommand = try CommandAPDU(rawEncoding: [0x00, 0xB0, 0x00, 0x00, 0x00, 0x00, 0x04])
+        var response = try await transmit(headerCommand)
+        guard response.data.count >= 4 else {
+            throw CardError.malformedResponse(reason: "READ BINARY header is shorter than four bytes")
+        }
+
+        // Header is <tag><length><nextTag>; the total is the decoded length
+        // plus the bytes the header itself occupied.
+        let (len, offset) = try asn1Length([UInt8](response.data[1..<4]))
+        var remaining = len
+        var amountRead = offset + 1
+        var data = [UInt8](response.data[..<amountRead])
+
+        while remaining > 0 {
+            var readAmount = readPolicy.chunkSize
+            if readPolicy.chunkSize != 256 && remaining < readPolicy.chunkSize {
+                readAmount = remaining
+            }
+            let position = intToBin(amountRead, pad: 4)
+            guard position.count >= 2 else {
+                throw CardError.malformedResponse(reason: "read offset exceeds two bytes")
+            }
+            let command = CommandAPDU(cla: 0x00,
+                                      ins: 0xB0,
+                                      p1: position[0],
+                                      p2: position[1],
+                                      data: nil,
+                                      le: readAmount)
+            response = try await transmit(command)
+            guard !response.data.isEmpty else {
+                throw CardError.malformedResponse(reason: "READ BINARY returned no data with \(remaining) remaining")
+            }
+            data += response.data
+            remaining -= response.data.count
+            amountRead += response.data.count
+        }
+        return data
+    }
+
+    /// READ BINARY for the whole file in a single extended-length command.
+    public func readBinaryWholeFile() async throws -> [UInt8] {
+        let command = try CommandAPDU(rawEncoding: [0x00, 0xB0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+        let response = try await transmit(command)
+        return response.data.trimEnd()
+    }
+
+    /// Backs the read chunk size off one step. Returns false when exhausted.
+    @discardableResult
+    public func reduceReadChunkSize() -> Bool {
+        readPolicy.degrade()
+    }
+
+    /// MANAGE SECURITY ENVIRONMENT, ISO 7816-4 §7.5.11.
+    @discardableResult
+    public func manageSecurityEnvironment(p1: UInt8,
+                                          p2: UInt8,
+                                          keyReference: [UInt8]) async throws -> ResponseAPDU {
+        // Tag 0x84 is the key reference data object of a control reference
+        // template, ISO 7816-4 table 55.
+        let body = [UInt8](TKBERTLVRecord(tag: 0x84, value: Data(keyReference)).data)
+        let command = CommandAPDU(cla: 0x00, ins: 0x22, p1: p1, p2: p2, data: body, le: nil)
+        return try await transmit(command)
+    }
+
+    /// VERIFY, ISO 7816-4 §7.5.6.
+    @discardableResult
+    public func verify(credential: ProfileCredential, value: [UInt8]) async throws -> ResponseAPDU {
+        let command = CommandAPDU(cla: 0x00,
+                                  ins: 0x20,
+                                  p1: 0x00,
+                                  p2: credential.keyReference,
+                                  data: value,
+                                  le: nil)
+        return try await transmit(command)
+    }
+
+    /// CHANGE REFERENCE DATA, ISO 7816-8 §5.4.
+    @discardableResult
+    public func changeReferenceData(p1: UInt8, p2: UInt8, data: [UInt8]) async throws -> ResponseAPDU {
+        let command = CommandAPDU(cla: 0x00, ins: 0x24, p1: p1, p2: p2, data: data, le: nil)
+        return try await transmit(command)
+    }
+
+    /// PERFORM SECURITY OPERATION, ISO 7816-8 §5.2.
+    @discardableResult
+    public func performSecurityOperation(p1: UInt8,
+                                         p2: UInt8,
+                                         data: [UInt8],
+                                         le: Int?) async throws -> ResponseAPDU {
+        let command = CommandAPDU(cla: 0x00, ins: 0x2A, p1: p1, p2: p2, data: data, le: le)
+        return try await transmit(command)
+    }
+
+    // MARK: - Credential bookkeeping
+
+    func markCredentialEstablished(_ name: String) {
+        establishedCredentials.append(name)
+    }
+
+    func requireCredentials(_ requirements: [String], operation: String) throws {
+        for requirement in requirements {
+            let credential = String(requirement.dropFirst("pace:".count))
+            guard establishedCredentials.contains(credential) else {
+                throw ProfileError.requiredCapabilityMissing(
+                    "operation '\(operation)' requires \(requirement), which has not been established"
+                )
+            }
+        }
+    }
+}
+
+// MARK: - PACEChannel
+
+extension CardSession: PACEChannel {
+
+    /// MSE:Set AT for PACE, BSI TR-03110 part 3 §B.11.1.
+    ///
+    /// P1/P2 = C1/A4 selects "set, for authentication" and is fixed by
+    /// TR-03110 for every PACE-capable card; it is protocol, not card
+    /// configuration, and so is not profile-driven. The data objects are
+    /// 0x80 (protocol OID), 0x83 (password reference) and 0x84 (domain
+    /// parameter identifier). Only the password reference VALUE is card
+    /// knowledge, and it arrives as a parameter.
+    public func setAuthenticationTemplate(oid: String,
+                                          keyReference: UInt8,
+                                          domainId: UInt8) async throws -> ResponseAPDU {
+        let oidBytes = oidToBytes(oid: oid, replaceTag: true)
+        let keyTypeBytes = wrapDO(b: 0x83, arr: [keyReference])
+        let domainBytes: [UInt8] = [0x84, 0x01, domainId]
+        let body = oidBytes + keyTypeBytes + domainBytes
+        // spec-cite BSI TR-03110 part 3 §B.11.1, MSE:Set AT for PACE. Fixed by
+        // the specification for every PACE-capable card, hence in code.
+        let command = CommandAPDU(cla: 0x00,
+                                  ins: 0x22,
+                                  p1: 0xC1,
+                                  p2: 0xA4,
+                                  data: body,
+                                  le: nil)
+        return try await transmit(command)
+    }
+
+    /// GENERAL AUTHENTICATE, ISO 7816-4 §7.5.5, with TR-03110's 0x7C container.
+    ///
+    /// Class 0x10 marks a command that is not the last of a chain. The retry on
+    /// `67 00` is the source's and is kept: some cards reject the requested
+    /// length on the first authentication step and accept 256.
+    public func generalAuthenticate(data: [UInt8],
+                                    expectedLength: Int,
+                                    isLast: Bool) async throws -> ResponseAPDU {
+        let commandData = wrapDO(b: 0x7C, arr: data)
+        let cla: UInt8 = isLast ? 0x00 : 0x10
+        let ins: UInt8 = 0x86
+
+        func send(_ le: Int) async throws -> ResponseAPDU {
+            var response = try await transmit(
+                CommandAPDU(cla: cla, ins: ins, p1: 0x00, p2: 0x00, data: commandData, le: le)
+            )
+            response.data = try unwrapDO(tag: 0x7C, wrappedData: response.data)
+            return response
+        }
+
+        do {
+            return try await send(expectedLength)
+        } catch CardError.unexpectedStatusWord(let statusWord) where statusWord.value == 0x6700 {
+            return try await send(256)
+        }
+    }
+
+    public func installSecureMessaging(_ secureMessaging: SecureMessaging) {
+        chain.secureMessaging.install(secureMessaging)
+    }
+
+    /// Whether secure messaging is currently established.
+    public var isSecureChannelEstablished: Bool {
+        chain.secureMessaging.isEstablished
+    }
+}

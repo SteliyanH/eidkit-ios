@@ -12,6 +12,11 @@ CLAUDE.md
 AGENTS.md
 
 # ── Swift / Xcode ───────────────────────────────────────────────────
+# Package.resolved is deliberately NOT committed. A library declares version
+# RANGES; the consuming application pins through its own Package.resolved.
+# Committing one here would quietly pin OpenSSL for this repo's CI, which is
+# the opposite of "re-resolve to the latest that works" (war-council.yaml).
+Package.resolved
 .build/
 .swiftpm/
 DerivedData/

@@ -1,0 +1,120 @@
+//
+//  SecureMessagingSessionKeyGenerator.swift
+//  EIDKit
+//
+//  TR-SAC 1.01 §4.2 key derivation for secure messaging and PACE.
+//
+//  Derived from github.com/AndyQ/NFCPassportReader (MIT). See NOTICE.
+//
+//  TRANSPLANTED, NOT REWRITTEN. The digest choice, the mode counter and the
+//  3DES key reassembly (E ‖ D ‖ E) are specification text; the byte order of
+//  the concatenated hash input decides every session key that follows.
+//
+//  SPDX-License-Identifier: MIT
+//
+
+import Foundation
+
+/// Derives ENC, MAC and PACE keys from a shared secret or a password.
+public struct SecureMessagingSessionKeyGenerator {
+
+    /// The key-derivation mode counter, TR-SAC 1.01 §4.2.
+    public enum Mode: UInt8, Sendable {
+        case encryption = 0x01
+        case mac = 0x02
+        case pace = 0x03
+    }
+
+    /// Used when no PACE key reference applies.
+    public static let noPACEKeyReference: UInt8 = 0x00
+
+    public init() {}
+
+    /// Derives an ENC or MAC key with the default 3DES parameters.
+    public func deriveKey(keySeed: [UInt8], mode: Mode) throws -> [UInt8] {
+        try deriveKey(keySeed: keySeed, cipherAlgName: "DESede", keyLength: 128, mode: mode)
+    }
+
+    /// Derives an ENC, MAC or PACE key.
+    /// - Parameters:
+    ///   - keySeed: the shared secret or password octets.
+    ///   - cipherAlgName: the Java mnemonic the specification uses — `DESede` or `AES`.
+    ///   - keyLength: key length in bits.
+    ///   - nonce: optional nonce.
+    ///   - mode: which of the three derivations to perform.
+    ///   - paceKeyReference: the PACE password reference, when deriving a PACE key.
+    public func deriveKey(keySeed: [UInt8],
+                          cipherAlgName: String,
+                          keyLength: Int,
+                          nonce: [UInt8]? = nil,
+                          mode: Mode,
+                          paceKeyReference: UInt8 = SecureMessagingSessionKeyGenerator.noPACEKeyReference) throws -> [UInt8] {
+        let digestAlgo = try inferDigestAlgorithmFromCipherAlgorithmForKeyDerivation(
+            cipherAlg: cipherAlgName,
+            keyLength: keyLength
+        )
+        let modeArr: [UInt8] = [0x00, 0x00, 0x00, mode.rawValue]
+        var dataEls = [Data(keySeed)]
+        if let nonce {
+            dataEls.append(Data(nonce))
+        }
+        dataEls.append(Data(modeArr))
+        let hashResult = try getHash(algo: digestAlgo, dataElements: dataEls)
+
+        let normalisedCipher = cipherAlgName.lowercased()
+        if cipherAlgName == "DESede" || cipherAlgName == "3DES" {
+            // TR-SAC 1.01 §4.2.1: E (octets 1–8), D (octets 9–16), E again.
+            switch keyLength {
+            case 112, 128:
+                guard hashResult.count >= 16 else {
+                    throw CardError.unsupportedKeyLength(cipher: cipherAlgName, keyLength: keyLength)
+                }
+                return [UInt8](hashResult[0..<16] + hashResult[0..<8])
+            default:
+                throw CardError.unsupportedKeyLength(cipher: cipherAlgName, keyLength: keyLength)
+            }
+        } else if normalisedCipher == "aes" || normalisedCipher.hasPrefix("aes") {
+            // TR-SAC 1.01 §4.2.2.
+            let byteCount: Int
+            switch keyLength {
+            case 128: byteCount = 16
+            case 192: byteCount = 24
+            case 256: byteCount = 32
+            default:
+                throw CardError.unsupportedKeyLength(cipher: cipherAlgName, keyLength: keyLength)
+            }
+            guard hashResult.count >= byteCount else {
+                throw CardError.unsupportedKeyLength(cipher: cipherAlgName, keyLength: keyLength)
+            }
+            return [UInt8](hashResult[0..<byteCount])
+        }
+        throw CardError.unsupportedCipherAlgorithm(cipherAlgName)
+    }
+
+    /// TR-SAC 1.01: the digest is implied by the cipher and key length, never
+    /// chosen independently.
+    public func inferDigestAlgorithmFromCipherAlgorithmForKeyDerivation(cipherAlg: String,
+                                                                        keyLength: Int) throws -> String {
+        if cipherAlg == "DESede" || cipherAlg == "AES-128" {
+            return "SHA1"
+        }
+        if cipherAlg == "AES" && keyLength == 128 {
+            return "SHA1"
+        }
+        if cipherAlg == "AES-256" || cipherAlg == "AES-192" {
+            return "SHA256"
+        }
+        if cipherAlg == "AES" && (keyLength == 192 || keyLength == 256) {
+            return "SHA256"
+        }
+        throw CardError.unsupportedKeyLength(cipher: cipherAlg, keyLength: keyLength)
+    }
+
+    /// Hashes the concatenation of `dataElements`.
+    public func getHash(algo: String, dataElements: [Data]) throws -> [UInt8] {
+        guard let algorithm = HashAlgorithm(specName: algo) else {
+            throw CardError.unsupportedDigestAlgorithm(algo)
+        }
+        return calcHash(dataElements: dataElements, algorithm: algorithm)
+    }
+}

@@ -1,0 +1,174 @@
+//
+//  EIDReader.swift
+//  EIDKit
+//
+//  SPDX-License-Identifier: MIT
+//
+
+import Foundation
+import OSLog
+
+/// The result of signing a challenge.
+public struct SignedChallenge: Hashable, Sendable {
+    /// The signature bytes the card produced.
+    public let signature: [UInt8]
+    /// The citizen certificate, DER encoded.
+    public let certificate: [UInt8]
+    /// The certificate chain, DER encoded, in the order the profile lists it.
+    public let certificateChain: [[UInt8]]
+
+    public init(signature: [UInt8], certificate: [UInt8], certificateChain: [[UInt8]]) {
+        self.signature = signature
+        self.certificate = certificate
+        self.certificateChain = certificateChain
+    }
+
+    public var signatureBase64: String { Data(signature).base64EncodedString() }
+    public var certificateBase64: String { Data(certificate).base64EncodedString() }
+    public var certificateChainBase64: [String] { certificateChain.map { Data($0).base64EncodedString() } }
+}
+
+/// A certificate and its chain, as read from the card.
+public struct CertificateChain: Hashable, Sendable {
+    public let certificate: [UInt8]
+    public let chain: [[UInt8]]
+
+    public init(certificate: [UInt8], chain: [[UInt8]]) {
+        self.certificate = certificate
+        self.chain = chain
+    }
+
+    public var certificateBase64: String { Data(certificate).base64EncodedString() }
+    public var chainBase64: [String] { chain.map { Data($0).base64EncodedString() } }
+}
+
+/// Layer 4: the public API.
+///
+/// Every operation follows the same shape — connect, run the profile's
+/// `establishSession`, run the named operation, read the results out of the
+/// context. The card-specific part of each is entirely in the profile.
+public final class EIDReader {
+    private let profile: CardProfile
+    private let connection: CardConnection
+    private let recordTranscripts: Bool
+
+    /// - Parameters:
+    ///   - profile: the card description. Supplied by the host from its own
+    ///     bundle; the library ships none and fetches none.
+    ///   - connection: how to reach a card. `NFCCardConnection` in an
+    ///     application; `DirectCardConnection` in a test.
+    ///   - recordTranscripts: capture the logical APDU exchange. Transcripts
+    ///     recorded from a real card must not be committed to this repository.
+    public init(profile: CardProfile, connection: CardConnection, recordTranscripts: Bool = false) {
+        self.profile = profile
+        self.connection = connection
+        self.recordTranscripts = recordTranscripts
+    }
+
+    // MARK: - Operations
+
+    /// Signs `challenge` with the card's signing key.
+    ///
+    /// - Parameters:
+    ///   - challenge: the challenge text. It is hashed with the digest the
+    ///     negotiated PACE cipher implies, then signed.
+    ///   - pin: the PIN.
+    ///   - can: the card access number, when the card requires one before the
+    ///     PIN. The two PACE runs chain: the second travels inside the first.
+    ///   - keyType: which signing key to use.
+    ///
+    ///     THIS IS A PARAMETER BECAUSE IT MUST BE. The source implementation
+    ///     hard-coded RSA at both of its call sites, behind an enum whose raw
+    ///     value was the card's key reference byte. A card that shipped
+    ///     elliptic-curve keys would have failed with no diagnosis.
+    public func signChallenge(challenge: String,
+                              pin: String,
+                              can: String? = nil,
+                              keyType: CardKeyType) async throws -> SignedChallenge {
+        var context = OperationContext(keyType: keyType, values: [
+            ContextKey.pin: .text(pin),
+            ContextKey.challenge: .text(challenge)
+        ])
+        if let can {
+            context[ContextKey.can] = .text(can)
+        }
+        try await run(operation: StandardOperation.signChallenge, context: &context)
+
+        guard let signature = context[ContextKey.signedChallenge]?.bytesValue else {
+            throw ProfileError.unresolvedVariable(ContextKey.signedChallenge)
+        }
+        return SignedChallenge(signature: signature,
+                               certificate: context[ContextKey.certificate]?.bytesValue ?? [],
+                               certificateChain: context[ContextKey.certificateChain]?.groupsValue ?? [])
+    }
+
+    /// Changes the card's PIN.
+    public func changePin(oldPin: String, newPin: String, can: String? = nil) async throws {
+        var context = OperationContext(keyType: .rsa, values: [
+            ContextKey.pin: .text(oldPin),
+            ContextKey.newPin: .text(newPin)
+        ])
+        if let can {
+            context[ContextKey.can] = .text(can)
+        }
+        try await run(operation: StandardOperation.changePin, context: &context)
+    }
+
+    /// Resets a blocked PIN using the PUK.
+    ///
+    /// - Parameter newPin: THE REPLACEMENT PIN, SUPPLIED BY THE CALLER. The
+    ///   source implementation wrote a fixed literal into the card here, so
+    ///   every unblocked card in the field ended up with the same PIN.
+    public func unblockCard(puk: String, newPin: String, can: String) async throws {
+        var context = OperationContext(keyType: .rsa, values: [
+            ContextKey.puk: .text(puk),
+            ContextKey.newPin: .text(newPin),
+            ContextKey.can: .text(can)
+        ])
+        try await run(operation: StandardOperation.unblockCard, context: &context)
+    }
+
+    /// Reads the citizen certificate and its chain.
+    public func readCertificateChain(pin: String, can: String? = nil) async throws -> CertificateChain {
+        var context = OperationContext(keyType: .rsa, values: [ContextKey.pin: .text(pin)])
+        if let can {
+            context[ContextKey.can] = .text(can)
+        }
+        try await run(operation: StandardOperation.readCertificateChain, context: &context)
+        guard let certificate = context[ContextKey.certificate]?.bytesValue else {
+            throw ProfileError.unresolvedVariable(ContextKey.certificate)
+        }
+        return CertificateChain(certificate: certificate,
+                                chain: context[ContextKey.certificateChain]?.groupsValue ?? [])
+    }
+
+    /// Runs an operation the profile defines but this library has no named
+    /// method for. The extension point for cards that do more than these four.
+    public func run(operationNamed name: String, context: inout OperationContext) async throws {
+        try await run(operation: name, context: &context)
+    }
+
+    // MARK: - Private
+
+    private func run(operation name: String, context: inout OperationContext) async throws {
+        // Fail before touching the card if the profile cannot do this at all.
+        _ = try profile.operation(named: StandardOperation.establishSession)
+        _ = try profile.operation(named: name)
+
+        var capturedContext = context
+        try await connection.withTransport { transport in
+            let session = CardSession(profile: profile,
+                                      transport: transport,
+                                      recording: recordTranscripts)
+            let interpreter = StepInterpreter(session: session)
+            StandardNativeOperations.register(on: interpreter)
+
+            connection.report(.establishingSecureChannel)
+            try await interpreter.run(operationNamed: StandardOperation.establishSession,
+                                      context: &capturedContext)
+            connection.report(.readingCard)
+            try await interpreter.run(operationNamed: name, context: &capturedContext)
+        }
+        context = capturedContext
+    }
+}

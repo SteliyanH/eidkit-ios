@@ -1,0 +1,64 @@
+// swift-tools-version: 6.0
+//
+//  Package.swift
+//  EIDKit
+//
+//  SPDX-License-Identifier: MIT
+//
+
+import PackageDescription
+
+let package = Package(
+    name: "EIDKit",
+    // iOS 16.4 is the floor inherited from the source application. Not raised:
+    // nothing in this library requires a newer API.
+    platforms: [
+        .iOS(.v16),
+        .macOS(.v13)
+    ],
+    products: [
+        .library(name: "EIDKit", targets: ["EIDKit"])
+    ],
+    dependencies: [
+        // A LIBRARY DECLARES RANGES. It does not pin. The consuming application
+        // pins through its own Package.resolved; an exact pin here would only
+        // create downstream conflicts.
+        //
+        // OpenSSL: the BINARY distribution, not the multi-gigabyte source repo.
+        // Required for Brainpool curves — CryptoKit has NIST curves only, and
+        // BSI TR-03110 makes Brainpool the default for PACE domain parameters.
+        .package(url: "https://github.com/krzyzanowskim/OpenSSL-Package.git", from: "3.1.0"),
+        // swift-asn1 earns its place: PEM encoding of DER certificate bytes read
+        // off the card, and the migration path off the OpenSSL `ASN1_parse_dump`
+        // string-scraping in SimpleASN1DumpParser.
+        //
+        // swift-certificates was evaluated and NOT taken: nothing in this library
+        // needs certificate validation, only certificate transport and display.
+        .package(url: "https://github.com/apple/swift-asn1.git", from: "1.0.0")
+    ],
+    targets: [
+        .target(
+            name: "EIDKit",
+            dependencies: [
+                .product(name: "OpenSSL", package: "OpenSSL-Package"),
+                .product(name: "SwiftASN1", package: "swift-asn1")
+            ],
+            resources: [
+                .process("Resources")
+            ],
+            // Swift 6 language mode is a separate migration with its own risk
+            // surface (CoreNFC types are non-Sendable, and the OpenSSL layer is
+            // OpaquePointer-based). Deliberately deferred; tracked for wave 2.
+            swiftSettings: [
+                .swiftLanguageMode(.v5)
+            ]
+        ),
+        .testTarget(
+            name: "EIDKitTests",
+            dependencies: ["EIDKit"],
+            swiftSettings: [
+                .swiftLanguageMode(.v5)
+            ]
+        )
+    ]
+)

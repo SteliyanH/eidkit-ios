@@ -1,0 +1,15 @@
+{
+  "$schema": "https://raw.githubusercontent.com/eidkit/eidkit-ios/main/Schema/card-profile.schema.json",
+  "schemaVersion": "1.0",
+  "profileVersion": "0.0.0",
+  "card": {
+    "id": "template",
+    "name": "Empty card profile template"
+  },
+  "files": {},
+  "fileGroups": {},
+  "credentials": {},
+  "keys": {},
+  "statusWords": {},
+  "operations": {}
+}
