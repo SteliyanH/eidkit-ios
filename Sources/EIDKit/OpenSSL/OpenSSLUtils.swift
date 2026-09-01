@@ -202,15 +202,24 @@ public enum OpenSSLUtils {
         let keyType = EVP_PKEY_get_base_id(key)
         if keyType == EVP_PKEY_DH || keyType == EVP_PKEY_DHX {
             var publicValue: OpaquePointer?
-            guard EVP_PKEY_get_bn_param(key, OSSLParameterName.publicKey, &publicValue) == 1,
-                  let publicValue else {
-                return nil
+            if EVP_PKEY_get_bn_param(key, OSSLParameterName.publicKey, &publicValue) == 1,
+               let publicValue {
+                defer { BN_free(publicValue) }
+                return bignumToBytes(publicValue)
             }
-            defer { BN_free(publicValue) }
-            let byteCount = Int((BN_num_bits(publicValue) + 7) / 8)
-            var data = [UInt8](repeating: 0, count: byteCount)
-            _ = BN_bn2bin(publicValue, &data)
-            return data
+            // RETAINED DEPRECATION, as a fallback only. The parameter interface
+            // serves PROVIDER-NATIVE keys; it returns nothing for a key built
+            // through EVP_PKEY_set1_DH. Every DH key this library generates is
+            // provider-native and takes the branch above — but
+            // doDHMappingAgreement must hand back a legacy key, because
+            // carrying a custom generator is the one thing OSSL_PARAM cannot
+            // express. Reaching such a key here is legitimate, so it is read
+            // the old way rather than reported as an error.
+            guard let dh = EVP_PKEY_get0_DH(key) else { return nil }
+            var legacyPublicValue: OpaquePointer?
+            DH_get0_key(dh, &legacyPublicValue, nil)
+            guard let legacyPublicValue else { return nil }
+            return bignumToBytes(legacyPublicValue)
         }
         if keyType == EVP_PKEY_EC {
             var length = 0
@@ -228,6 +237,15 @@ public enum OpenSSLUtils {
         // The source returned an empty array rather than nil for a key type it
         // did not recognise. Preserved: callers distinguish the two.
         return []
+    }
+
+    /// A bignum as big-endian octets with no leading zero bytes.
+    static func bignumToBytes(_ bignum: OpaquePointer) -> [UInt8] {
+        let byteCount = Int((BN_num_bits(bignum) + 7) / 8)
+        guard byteCount > 0 else { return [] }
+        var data = [UInt8](repeating: 0, count: byteCount)
+        _ = BN_bn2bin(bignum, &data)
+        return data
     }
 
     /// Re-encodes an elliptic-curve point in the UNCOMPRESSED form,

@@ -119,11 +119,22 @@ enum OpenSSLTestKeys {
 
     /// The `p`, `q` and `g` of the DH group inside an EVP_PKEY, read through
     /// the OpenSSL 3 parameter interface rather than a `DH*` handle.
+    /// The parameter interface serves provider-native keys only, so this falls
+    /// back to a `DH*` handle for the legacy key `doDHMappingAgreement` returns
+    /// — which must stay legacy, because it carries a custom generator.
     static func dhGroupParameters(ofKey key: OpaquePointer) -> (p: [UInt8], q: [UInt8], g: [UInt8])? {
-        guard let p = bignumParameter(key, OSSL_PKEY_PARAM_FFC_P),
-              let q = bignumParameter(key, OSSL_PKEY_PARAM_FFC_Q),
-              let g = bignumParameter(key, OSSL_PKEY_PARAM_FFC_G) else { return nil }
-        return (p, q, g)
+        if let p = bignumParameter(key, OSSL_PKEY_PARAM_FFC_P),
+           let q = bignumParameter(key, OSSL_PKEY_PARAM_FFC_Q),
+           let g = bignumParameter(key, OSSL_PKEY_PARAM_FFC_G) {
+            return (p, q, g)
+        }
+        guard let dh = EVP_PKEY_get0_DH(key) else { return nil }
+        var p: OpaquePointer?
+        var q: OpaquePointer?
+        var g: OpaquePointer?
+        DH_get0_pqg(dh, &p, &q, &g)
+        guard let p, let q, let g else { return nil }
+        return (bignumToBytes(p), bignumToBytes(q), bignumToBytes(g))
     }
 
     private static func bignumParameter(_ key: OpaquePointer, _ name: String) -> [UInt8]? {
