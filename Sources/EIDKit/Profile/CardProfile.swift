@@ -137,34 +137,34 @@ public struct CardProfile: Sendable {
     /// Call this at application start-up to turn "the profile is a template" or
     /// "someone deleted the signing operation" into a launch-time failure
     /// rather than a failure with a card held against the phone.
-    public func validate(requiringOperations names: [String]) throws {
+    public func validate(requiringOperations names: [String]) throws(ProfileError) {
         for name in names where operations[name] == nil {
             throw ProfileError.requiredCapabilityMissing(name)
         }
     }
 
-    public func operation(named name: String) throws -> ProfileOperation {
+    public func operation(named name: String) throws(ProfileError) -> ProfileOperation {
         guard let operation = operations[name] else {
             throw ProfileError.undefinedOperation(name)
         }
         return operation
     }
 
-    public func file(named name: String) throws -> ProfileFile {
+    public func file(named name: String) throws(ProfileError) -> ProfileFile {
         guard let file = files[name] else {
             throw ProfileError.danglingReference(path: "files", name: name)
         }
         return file
     }
 
-    public func credential(named name: String) throws -> ProfileCredential {
+    public func credential(named name: String) throws(ProfileError) -> ProfileCredential {
         guard let credential = credentials[name] else {
             throw ProfileError.danglingReference(path: "credentials", name: name)
         }
         return credential
     }
 
-    public func key(named name: String) throws -> ProfileKey {
+    public func key(named name: String) throws(ProfileError) -> ProfileKey {
         guard let key = keys[name] else {
             throw ProfileError.danglingReference(path: "keys", name: name)
         }

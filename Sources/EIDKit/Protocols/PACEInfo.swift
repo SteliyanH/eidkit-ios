@@ -100,32 +100,32 @@ public final class PACEInfo: SecurityInfo {
         return version
     }
 
-    public func getDomainId() throws -> UInt8 {
+    public func getDomainId() throws(CardError) -> UInt8 {
         guard let domainId = parameterId else { throw CardError.unsupportedDomainParameters(-1) }
         return UInt8(domainId)
     }
 
-    public func getParameterSpec() throws -> Int32 {
+    public func getParameterSpec() throws(CardError) -> Int32 {
         return try PACEInfo.getParameterSpec(stdDomainParam: parameterId ?? -1)
     }
 
-    public func getMappingType() throws -> PACEMappingType {
+    public func getMappingType() throws(CardError) -> PACEMappingType {
         return try PACEInfo.toMappingType(oid: oid) // Either GM, CAM, or IM.
     }
 
-    public func getKeyAgreementAlgorithm() throws -> String {
+    public func getKeyAgreementAlgorithm() throws(CardError) -> String {
         return try PACEInfo.toKeyAgreementAlgorithm(oid: oid) // Either DH or ECDH.
     }
 
-    public func getCipherAlgorithm() throws -> String {
+    public func getCipherAlgorithm() throws(CardError) -> String {
         return try PACEInfo.toCipherAlgorithm(oid: oid) // Either DESede or AES.
     }
 
-    public func getDigestAlgorithm() throws -> String {
+    public func getDigestAlgorithm() throws(CardError) -> String {
         return try PACEInfo.toDigestAlgorithm(oid: oid) // Either SHA-1 or SHA-256.
     }
 
-    public func getKeyLength() throws -> Int {
+    public func getKeyLength() throws(CardError) -> Int {
         return try PACEInfo.toKeyLength(oid: oid) // Of the enc cipher. Either 128, 192, or 256.
     }
 
@@ -152,7 +152,7 @@ public final class PACEInfo: SecurityInfo {
     /// before.
     ///
     /// - Returns: a key pair the caller owns and must free.
-    public func createMappingKey() throws -> OpaquePointer {
+    public func createMappingKey() throws(CardError) -> OpaquePointer {
         let parameterSpec = try getParameterSpec()
         let algorithm = try getKeyAgreementAlgorithm()
         let typeName: String
@@ -184,7 +184,7 @@ public final class PACEInfo: SecurityInfo {
         return key
     }
 
-    public static func getParameterSpec(stdDomainParam: Int) throws -> Int32 {
+    public static func getParameterSpec(stdDomainParam: Int) throws(CardError) -> Int32 {
         switch stdDomainParam {
         case paramIDGFP1024x160:
             return 0 // "rfc5114_1024_160";
@@ -219,7 +219,7 @@ public final class PACEInfo: SecurityInfo {
         }
     }
 
-    public static func toMappingType(oid: String) throws -> PACEMappingType {
+    public static func toMappingType(oid: String) throws(CardError) -> PACEMappingType {
         switch oid {
         case idPACEDHGM3DESCBCCBC,
             idPACEDHGMAESCBCCMAC128,
@@ -252,7 +252,7 @@ public final class PACEInfo: SecurityInfo {
     /// - Parameter oid: the object identifier
     /// - Returns: key agreement algorithm
     /// - Throws: InvalidDataPassed error if invalid oid specified
-    public static func toKeyAgreementAlgorithm(oid: String) throws -> String {
+    public static func toKeyAgreementAlgorithm(oid: String) throws(CardError) -> String {
         switch oid {
         case idPACEDHGM3DESCBCCBC,
             idPACEDHGMAESCBCCMAC128,
@@ -284,7 +284,7 @@ public final class PACEInfo: SecurityInfo {
     /// - Parameter oid: the object identifier
     /// - Returns: the cipher algorithm type
     /// - Throws: InvalidDataPassed error if invalid oid specified
-    public static func toCipherAlgorithm(oid: String) throws -> String {
+    public static func toCipherAlgorithm(oid: String) throws(CardError) -> String {
         switch oid {
         case idPACEDHGM3DESCBCCBC,
             idPACEDHIM3DESCBCCBC,
@@ -312,7 +312,7 @@ public final class PACEInfo: SecurityInfo {
         }
     }
 
-    public static func toDigestAlgorithm(oid: String) throws -> String {
+    public static func toDigestAlgorithm(oid: String) throws(CardError) -> String {
         switch oid {
         case idPACEDHGM3DESCBCCBC,
             idPACEDHIM3DESCBCCBC,
@@ -344,7 +344,7 @@ public final class PACEInfo: SecurityInfo {
     /// - Parameter oid: the object identifier
     /// - Returns: the key length in bits
     /// - Throws: InvalidDataPassed error if invalid oid specified
-    public static func toKeyLength(oid: String) throws -> Int {
+    public static func toKeyLength(oid: String) throws(CardError) -> Int {
         switch oid {
         case idPACEDHGM3DESCBCCBC,
             idPACEDHIM3DESCBCCBC,

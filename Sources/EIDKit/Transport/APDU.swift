@@ -57,7 +57,7 @@ public struct CommandAPDU: Hashable, Sendable {
     /// The parse reproduces CoreNFC's, including the detail that a short-form
     /// `Le` of `0x00` is reported as 0 rather than 256, and an extended-form
     /// `Le` of `0x0000` as 65536. Both were measured on iOS 26.0.
-    public init(rawEncoding: [UInt8]) throws {
+    public init(rawEncoding: [UInt8]) throws(TransportError) {
         guard rawEncoding.count >= 4 else {
             throw TransportError.malformedCommand(reason: "fewer than four header bytes")
         }
@@ -114,7 +114,7 @@ public struct CommandAPDU: Hashable, Sendable {
     /// what the source implementation did, so the bytes on the wire are
     /// unchanged. This encoder exists for the mock, recording and replay
     /// transports, and is covered by its own tests.
-    public func serialize() throws -> [UInt8] {
+    public func serialize() throws(TransportError) -> [UInt8] {
         if let rawEncoding {
             return rawEncoding
         }
@@ -164,7 +164,7 @@ public struct ResponseAPDU: Hashable, Sendable {
     }
 
     /// Splits a raw response, whose last two bytes are the status word.
-    public init(rawEncoding: [UInt8]) throws {
+    public init(rawEncoding: [UInt8]) throws(TransportError) {
         guard rawEncoding.count >= 2 else {
             throw TransportError.truncatedResponse(byteCount: rawEncoding.count)
         }

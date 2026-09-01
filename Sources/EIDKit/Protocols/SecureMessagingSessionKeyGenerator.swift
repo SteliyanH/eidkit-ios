@@ -31,7 +31,7 @@ public struct SecureMessagingSessionKeyGenerator {
     public init() {}
 
     /// Derives an ENC or MAC key with the default 3DES parameters.
-    public func deriveKey(keySeed: [UInt8], mode: Mode) throws -> [UInt8] {
+    public func deriveKey(keySeed: [UInt8], mode: Mode) throws(CardError) -> [UInt8] {
         try deriveKey(keySeed: keySeed, cipherAlgName: "DESede", keyLength: 128, mode: mode)
     }
 
@@ -49,7 +49,7 @@ public struct SecureMessagingSessionKeyGenerator {
                           nonce: [UInt8]? = nil,
                           mode: Mode,
                           paceKeyReference: UInt8 = Self.noPACEKeyReference
-    ) throws -> [UInt8] {
+    ) throws(CardError) -> [UInt8] {
         let digestAlgo = try inferDigestAlgorithmFromCipherAlgorithmForKeyDerivation(
             cipherAlg: cipherAlgName,
             keyLength: keyLength
@@ -95,7 +95,7 @@ public struct SecureMessagingSessionKeyGenerator {
     /// TR-SAC 1.01: the digest is implied by the cipher and key length, never
     /// chosen independently.
     public func inferDigestAlgorithmFromCipherAlgorithmForKeyDerivation(cipherAlg: String,
-                                                                        keyLength: Int) throws -> String {
+                                                                        keyLength: Int) throws(CardError) -> String {
         if cipherAlg == "DESede" || cipherAlg == "AES-128" {
             return "SHA1"
         }
@@ -112,7 +112,7 @@ public struct SecureMessagingSessionKeyGenerator {
     }
 
     /// Hashes the concatenation of `dataElements`.
-    public func getHash(algo: String, dataElements: [Data]) throws -> [UInt8] {
+    public func getHash(algo: String, dataElements: [Data]) throws(CardError) -> [UInt8] {
         guard let algorithm = HashAlgorithm(specName: algo) else {
             throw CardError.unsupportedDigestAlgorithm(algo)
         }

@@ -124,7 +124,7 @@ public func pad(_ toPad: [UInt8], blockSize: Int) -> [UInt8] {
 /// The source walked backwards over trailing zero bytes with no lower bound and
 /// crashed on an all-zero buffer. That buffer is decrypted card data, so this
 /// now throws instead.
-public func unpad(_ toUnpad: [UInt8]) throws -> [UInt8] {
+public func unpad(_ toUnpad: [UInt8]) throws(CardError) -> [UInt8] {
     var index = toUnpad.count - 1
     while index >= 0 && toUnpad[index] == 0x00 {
         index -= 1
@@ -179,7 +179,7 @@ extension Array where Element == UInt8 {
 /// Using Basic Encoding Rules: a leading byte below `0x80` is the length
 /// itself; `0x81` means the length is in the next byte; `0x82` means the next
 /// two bytes. The source indexed into `data` without checking its size.
-public func asn1Length(_ data: [UInt8]) throws -> (Int, Int) {
+public func asn1Length(_ data: [UInt8]) throws(CardError) -> (Int, Int) {
     guard let first = data.first else {
         throw CardError.cannotDecodeASN1Length
     }
@@ -197,12 +197,12 @@ public func asn1Length(_ data: [UInt8]) throws -> (Int, Int) {
     throw CardError.cannotDecodeASN1Length
 }
 
-public func asn1Length(_ data: ArraySlice<UInt8>) throws -> (Int, Int) {
+public func asn1Length(_ data: ArraySlice<UInt8>) throws(CardError) -> (Int, Int) {
     try asn1Length(Array(data))
 }
 
 /// Encodes a length in BER form. Lengths above `0xFFFF` are rejected.
-public func toAsn1Length(_ data: Int) throws -> [UInt8] {
+public func toAsn1Length(_ data: Int) throws(CardError) -> [UInt8] {
     if data >= 0 && data < 0x80 {
         return hexDigitsToBytes(String(format: "%02x", data))
     }
@@ -223,7 +223,7 @@ public func wrapDO(b: UInt8, arr: [UInt8]) -> [UInt8] {
 }
 
 /// Unwraps a BER-TLV data object, requiring it to carry the expected tag.
-public func unwrapDO(tag: UInt8, wrappedData: [UInt8]) throws -> [UInt8] {
+public func unwrapDO(tag: UInt8, wrappedData: [UInt8]) throws(CardError) -> [UInt8] {
     guard let record = TKBERTLVRecord(from: Data(wrappedData)), record.tag == tag else {
         throw CardError.invalidASN1Value(expectedTag: tag)
     }

@@ -61,6 +61,15 @@ public final class SecureMessaging {
     // MARK: - Protect
 
     /// Wraps a command APDU for secure messaging.
+    /// PLAIN `throws`, AND THIS ONE IS DELIBERATE. Every failure this method
+    /// raises itself is a `CardError`, but the last statement re-encodes the
+    /// protected bytes through `CommandAPDU(rawEncoding:)`, which is
+    /// `throws(TransportError)`. Widening to `CardError` would mean wrapping
+    /// that as `CardError.transport(...)`, and the value a caller catches would
+    /// change — a refactor may not do that. Narrowing is not available either,
+    /// because the secure-messaging failures genuinely are `CardError`.
+    ///
+    /// `unprotect` below IS typed: it raises nothing but `CardError`.
     public func protect(apdu: CommandAPDU) throws -> CommandAPDU {
         ssc = incSSC()
         let paddedSSC = algorithm == .des ? ssc : [UInt8](repeating: 0, count: 8) + ssc
@@ -107,7 +116,7 @@ public final class SecureMessaging {
     // MARK: - Unprotect
 
     /// Unwraps a response APDU, verifying its checksum.
-    public func unprotect(rapdu: ResponseAPDU) throws -> ResponseAPDU {
+    public func unprotect(rapdu: ResponseAPDU) throws(CardError) -> ResponseAPDU {
         var do87: [UInt8] = []
         var do87Data: [UInt8] = []
         var do99: [UInt8] = []
@@ -249,7 +258,7 @@ public final class SecureMessaging {
         pad([apdu.cla | 0x0C, apdu.ins, apdu.p1, apdu.p2], blockSize: padLength)
     }
 
-    private func buildDO87(apdu: CommandAPDU) throws -> [UInt8] {
+    private func buildDO87(apdu: CommandAPDU) throws(CardError) -> [UInt8] {
         let cipher = [0x01] + padAndEncryptData(apdu)
         return try [0x87] + toAsn1Length(cipher.count) + cipher
     }
@@ -268,11 +277,11 @@ public final class SecureMessaging {
         return aesEncrypt(key: ksenc, message: paddedData, iv: iv)
     }
 
-    private func buildDO8E(mac: [UInt8]) throws -> [UInt8] {
+    private func buildDO8E(mac: [UInt8]) throws(CardError) -> [UInt8] {
         try [0x8E] + toAsn1Length(mac.count) + mac
     }
 
-    private func buildDO97(apdu: CommandAPDU) throws -> [UInt8] {
+    private func buildDO97(apdu: CommandAPDU) throws(CardError) -> [UInt8] {
         let le = apdu.le ?? -1
         var binLe = [intToBin(le).last ?? 0x00]
         if le == 256 || le == 65536 {

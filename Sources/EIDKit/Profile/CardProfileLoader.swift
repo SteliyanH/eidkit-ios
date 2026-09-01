@@ -34,7 +34,7 @@ public enum CardProfileLoader {
     // MARK: - Entry points
 
     /// Loads a profile from JSON bytes.
-    public static func load(data: Data) throws -> CardProfile {
+    public static func load(data: Data) throws(ProfileError) -> CardProfile {
         let any: Any
         do {
             any = try JSONSerialization.jsonObject(with: data, options: [])
@@ -48,6 +48,14 @@ public enum CardProfileLoader {
     /// Loads a profile from a file on disk.
     ///
     /// - Important: `url` must be a file URL. This is checked, not assumed.
+    ///
+    /// PLAIN `throws` where `load(data:)` is `throws(ProfileError)`, and the
+    /// difference is real rather than an omission: this function also does
+    /// FILE I/O, and "the file is not there" or "the volume is not readable" is
+    /// not a statement about a card profile. Forcing those into `ProfileError`
+    /// would mean inventing a case for them or flattening them into
+    /// `notValidJSON`, which would be a lie. The taxonomy is not bent to make
+    /// an annotation possible.
     public static func load(contentsOf url: URL) throws -> CardProfile {
         guard url.isFileURL else {
             throw ProfileError.invalidValue(path: "<url>",
@@ -69,7 +77,7 @@ public enum CardProfileLoader {
 
     // MARK: - Parsing
 
-    private static func parse(root: JSONCursor) throws -> CardProfile {
+    private static func parse(root: JSONCursor) throws(ProfileError) -> CardProfile {
         try root.requireOnly([
             "$schema", "schemaVersion", "profileVersion", "card",
             "files", "fileGroups", "credentials", "keys", "statusWords", "operations"
@@ -109,7 +117,7 @@ public enum CardProfileLoader {
         return profile
     }
 
-    private static func checkSchemaVersion(_ version: String) throws {
+    private static func checkSchemaVersion(_ version: String) throws(ProfileError) {
         let parts = version.split(separator: ".")
         guard let first = parts.first, let major = Int(first), parts.count >= 1 else {
             throw ProfileError.invalidValue(path: "schemaVersion",
@@ -121,8 +129,8 @@ public enum CardProfileLoader {
         }
     }
 
-    private static func parseFiles(_ cursor: JSONCursor) throws -> [String: ProfileFile] {
-        try cursor.mapObject { name, entry in
+    private static func parseFiles(_ cursor: JSONCursor) throws(ProfileError) -> [String: ProfileFile] {
+        try cursor.mapObject { (name: String, entry: JSONCursor) throws(ProfileError) -> ProfileFile in
             try entry.requireOnly(["select", "id", "path", "under"])
             let raw = try entry.cursor("select").string()
             guard let mode = FileSelectionMode(rawValue: raw) else {
@@ -142,19 +150,19 @@ public enum CardProfileLoader {
             case .path:
                 identifier = try entry.cursor("path").hexBytes()
             }
-            let under = try entry.optionalCursor("under").map { try $0.string() }
+            let under = try entry.optionalString("under")
             return ProfileFile(name: name, mode: mode, identifier: identifier, under: under)
         }
     }
 
-    private static func parseFileGroups(_ cursor: JSONCursor) throws -> [String: [String]] {
-        try cursor.mapObject { _, entry in
-            try entry.array().map { try $0.string() }
+    private static func parseFileGroups(_ cursor: JSONCursor) throws(ProfileError) -> [String: [String]] {
+        try cursor.mapObject { (_: String, entry: JSONCursor) throws(ProfileError) -> [String] in
+            try entry.stringArray()
         }
     }
 
-    private static func parseCredentials(_ cursor: JSONCursor) throws -> [String: ProfileCredential] {
-        try cursor.mapObject { name, entry in
+    private static func parseCredentials(_ cursor: JSONCursor) throws(ProfileError) -> [String: ProfileCredential] {
+        try cursor.mapObject { (name: String, entry: JSONCursor) throws(ProfileError) -> ProfileCredential in
             try entry.requireOnly(["type", "keyRef", "length"])
             let raw = try entry.cursor("type").string()
             guard let kind = CredentialKind(rawValue: raw) else {
@@ -164,7 +172,7 @@ public enum CardProfileLoader {
                 )
             }
             let keyReference = try entry.cursor("keyRef").hexByte()
-            let length = try entry.optionalCursor("length").map { try $0.int() }
+            let length = try entry.optionalInt("length")
             if let length, length <= 0 {
                 throw ProfileError.invalidValue(path: "\(entry.path).length", reason: "must be positive")
             }
@@ -172,8 +180,8 @@ public enum CardProfileLoader {
         }
     }
 
-    private static func parseKeys(_ cursor: JSONCursor) throws -> [String: ProfileKey] {
-        try cursor.mapObject { name, entry in
+    private static func parseKeys(_ cursor: JSONCursor) throws(ProfileError) -> [String: ProfileKey] {
+        try cursor.mapObject { (name: String, entry: JSONCursor) throws(ProfileError) -> ProfileKey in
             try entry.requireOnly(Set(CardKeyType.allCases.map(\.rawValue)))
             var slots: [CardKeyType: ProfileKeySlot] = [:]
             for keyType in CardKeyType.allCases {
@@ -191,7 +199,7 @@ public enum CardProfileLoader {
         }
     }
 
-    private static func parseStatusWords(_ cursor: JSONCursor) throws -> StatusWordTable {
+    private static func parseStatusWords(_ cursor: JSONCursor) throws(ProfileError) -> StatusWordTable {
         var entries: [(StatusWordPattern, StatusWordMapping)] = []
         for (raw, value) in try cursor.object() {
             let entryCursor = JSONCursor(value, path: "\(cursor.path).\(raw)")
@@ -206,7 +214,7 @@ public enum CardProfileLoader {
         return StatusWordTable(profileEntries: entries)
     }
 
-    private static func parseStatusWordMapping(_ cursor: JSONCursor) throws -> StatusWordMapping {
+    private static func parseStatusWordMapping(_ cursor: JSONCursor) throws(ProfileError) -> StatusWordMapping {
         try cursor.requireOnly(["error", "name"])
         let error = try cursor.cursor("error").string()
         if error == "custom" {
@@ -228,22 +236,25 @@ public enum CardProfileLoader {
         return .known(known)
     }
 
-    private static func parseOperations(_ cursor: JSONCursor) throws -> [String: ProfileOperation] {
-        try cursor.mapObject { name, entry in
+    private static func parseOperations(_ cursor: JSONCursor) throws(ProfileError) -> [String: ProfileOperation] {
+        try cursor.mapObject { (name: String, entry: JSONCursor) throws(ProfileError) -> ProfileOperation in
             try entry.requireOnly(["requires", "steps"])
-            let requires = try entry.optionalCursor("requires")?.array().map { try $0.string() } ?? []
+            let requires = try entry.optionalStringArray("requires") ?? []
             for requirement in requires where !requirement.hasPrefix("pace:") {
                 throw ProfileError.invalidValue(
                     path: "\(entry.path).requires",
                     reason: "requirements are written as \"pace:<credential>\""
                 )
             }
-            let steps = try entry.cursor("steps").array().map { try parseStep($0) }
+            var steps = [ProfileStep]()
+            for step in try entry.cursor("steps").array() {
+                steps.append(try parseStep(step))
+            }
             return ProfileOperation(name: name, requires: requires, steps: steps)
         }
     }
 
-    private static func parseStep(_ cursor: JSONCursor) throws -> ProfileStep {
+    private static func parseStep(_ cursor: JSONCursor) throws(ProfileError) -> ProfileStep {
         try cursor.requireOnly([
             "op", "file", "wholeFile", "into", "p1", "p2", "keyRef",
             "data", "le", "credential", "native", "expectSw", "onSw"
@@ -256,16 +267,22 @@ public enum CardProfileLoader {
             )
         }
 
-        let file = try cursor.optionalCursor("file").map { try $0.string() }
-        let readWholeFile = try cursor.optionalCursor("wholeFile")?.value.boolValue ?? false
-        let into = try cursor.optionalCursor("into").map { try $0.string() }
-        let p1 = try cursor.optionalCursor("p1").map { try $0.hexByte() }
-        let p2 = try cursor.optionalCursor("p2").map { try $0.hexByte() }
-        let keyReference = try cursor.optionalCursor("keyRef").map { try ProfileValue(cursor: $0) }
-        let data = try cursor.optionalCursor("data").map { try ProfileValue(cursor: $0) }
-        let le = try cursor.optionalCursor("le").map { try ProfileValue(cursor: $0) }
-        let credential = try cursor.optionalCursor("credential").map { try $0.string() }
-        let native = try cursor.optionalCursor("native").map { try $0.string() }
+        /// `Optional.map` is `rethrows` and would erase `ProfileError` back to
+        /// `any Error`, so the optional value fields are unwrapped explicitly.
+        func value(_ key: String) throws(ProfileError) -> ProfileValue? {
+            guard let entry = try cursor.optionalCursor(key) else { return nil }
+            return try ProfileValue(cursor: entry)
+        }
+        let file = try cursor.optionalString("file")
+        let readWholeFile = try cursor.optionalBool("wholeFile") ?? false
+        let into = try cursor.optionalString("into")
+        let p1 = try cursor.optionalHexByte("p1")
+        let p2 = try cursor.optionalHexByte("p2")
+        let keyReference = try value("keyRef")
+        let data = try value("data")
+        let le = try value("le")
+        let credential = try cursor.optionalString("credential")
+        let native = try cursor.optionalString("native")
 
         var expectSw: [StatusWordPattern] = []
         if let patterns = try cursor.optionalCursor("expectSw") {
@@ -309,8 +326,8 @@ public enum CardProfileLoader {
     }
 
     /// Rejects a step that is missing a field its own kind requires.
-    private static func checkStepShape(_ step: ProfileStep, at path: String) throws {
-        func require(_ present: Bool, _ field: String) throws {
+    private static func checkStepShape(_ step: ProfileStep, at path: String) throws(ProfileError) {
+        func require(_ present: Bool, _ field: String) throws(ProfileError) {
             guard present else { throw ProfileError.missingRequiredField(path: "\(path).\(field)") }
         }
         switch step.kind {
@@ -344,7 +361,7 @@ public enum CardProfileLoader {
     /// This is what makes a strictly validated empty profile coherent: an empty
     /// profile refers to nothing, so it passes. A profile with one dangling
     /// reference fails at load, which is the whole point.
-    private static func checkReferentialIntegrity(_ profile: CardProfile) throws {
+    private static func checkReferentialIntegrity(_ profile: CardProfile) throws(ProfileError) {
         for (groupName, members) in profile.fileGroups {
             for member in members where profile.files[member] == nil {
                 throw ProfileError.danglingReference(path: "fileGroups.\(groupName)", name: member)

@@ -54,7 +54,7 @@ public func calcHash(dataElements: [Data], algorithm: HashAlgorithm) -> [UInt8] 
 /// Hashes `data` with the algorithm named by `hashAlgorithm`.
 ///
 /// SHA-224 has no CryptoKit equivalent and stays on CommonCrypto.
-public func calcHash(data: [UInt8], hashAlgorithm: String) throws -> [UInt8] {
+public func calcHash(data: [UInt8], hashAlgorithm: String) throws(CardError) -> [UInt8] {
     let normalised = hashAlgorithm.lowercased().replacingOccurrences(of: "-", with: "")
     if normalised == "sha224" {
         return calcSHA224Hash(data)

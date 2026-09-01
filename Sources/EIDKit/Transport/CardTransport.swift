@@ -46,6 +46,32 @@ public struct CardTransportCapabilities: Hashable, Sendable {
 /// meaning of a status word depends on the loaded card profile.
 public protocol CardTransport: AnyObject {
     var capabilities: CardTransportCapabilities { get }
+
+    /// PLAIN `throws`, AND THAT IS A DECISION. Everything else on the public
+    /// surface that can be typed, is — the profile loader raises only
+    /// `ProfileError`, the APDU codec only `TransportError`, PACE and secure
+    /// messaging only `CardError`. This one requirement stays untyped, and the
+    /// two candidate annotations were both rejected for a stated reason.
+    ///
+    /// `throws(TransportError)` is wrong because the decorator chain is not a
+    /// transport-only stack. `SecureMessagingWrapper` sits inside it and raises
+    /// `CardError.secureMessagingChecksumMismatch` when a card's DO'8E' does not
+    /// verify. That is not a transport failure and must not be described as one.
+    ///
+    /// `throws(CardError)` is the domain that CONTAINS the other, so it is the
+    /// widening the taxonomy would allow — but it changes the VALUES callers
+    /// observe. Today `ExtendedLengthAdapter` throws
+    /// `TransportError.commandTooLong` and it arrives at the caller as exactly
+    /// that; under the annotation it would have to become
+    /// `CardError.transport(.commandTooLong)`. `NegativeMatrixTests`
+    /// deliberately asserts that a `TransportError` reaches the caller
+    /// UNCHANGED through `CardSession` and `StepInterpreter` — that is the
+    /// property those tests exist to hold — and a refactor may not quietly
+    /// rewrite what a caller catches.
+    ///
+    /// So the chain, `CardSession`, `StepInterpreter` and `EIDReader` all stay
+    /// plain `throws`, because they all sit above this call. Making them typed
+    /// is a deliberate API change with its own migration, not a refactor.
     func transceive(_ command: CommandAPDU) async throws -> ResponseAPDU
 }
 

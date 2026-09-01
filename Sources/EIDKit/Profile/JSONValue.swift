@@ -21,12 +21,27 @@ enum JSONValue: Equatable {
     case bool(Bool)
     case null
 
-    init(_ any: Any) throws {
+    init(_ any: Any) throws(ProfileError) {
         switch any {
+        // Explicit loops, not `mapValues` and `map`. The standard library's
+        // higher-order functions are `rethrows`, and calling a `rethrows`
+        // function with a typed-throwing closure erases the error back to
+        // `any Error` — one `try array.map { }` is enough to defeat
+        // `throws(ProfileError)` on the whole enclosing function. The loops say
+        // exactly the same thing and keep the error type.
         case let dictionary as [String: Any]:
-            self = .object(try dictionary.mapValues { try JSONValue($0) })
+            var object = [String: JSONValue](minimumCapacity: dictionary.count)
+            for (key, value) in dictionary {
+                object[key] = try JSONValue(value)
+            }
+            self = .object(object)
         case let array as [Any]:
-            self = .array(try array.map { try JSONValue($0) })
+            var values = [JSONValue]()
+            values.reserveCapacity(array.count)
+            for value in array {
+                values.append(try JSONValue(value))
+            }
+            self = .array(values)
         case let string as String:
             self = .string(string)
         case let number as NSNumber:
@@ -86,7 +101,7 @@ struct JSONCursor {
     }
 
     /// Rejects any key the schema does not define at this level.
-    func requireOnly(_ allowed: Set<String>) throws {
+    func requireOnly(_ allowed: Set<String>) throws(ProfileError) {
         guard let object = value.objectValue else {
             throw ProfileError.wrongType(path: path.isEmpty ? "<root>" : path, expected: "an object")
         }
@@ -95,40 +110,40 @@ struct JSONCursor {
         }
     }
 
-    func object() throws -> [String: JSONValue] {
+    func object() throws(ProfileError) -> [String: JSONValue] {
         guard let object = value.objectValue else {
             throw ProfileError.wrongType(path: path.isEmpty ? "<root>" : path, expected: "an object")
         }
         return object
     }
 
-    func cursor(_ key: String) throws -> JSONCursor {
+    func cursor(_ key: String) throws(ProfileError) -> JSONCursor {
         guard let child = try object()[key] else {
             throw ProfileError.missingRequiredField(path: self.child(key))
         }
         return JSONCursor(child, path: self.child(key))
     }
 
-    func optionalCursor(_ key: String) throws -> JSONCursor? {
+    func optionalCursor(_ key: String) throws(ProfileError) -> JSONCursor? {
         guard let child = try object()[key] else { return nil }
         return JSONCursor(child, path: self.child(key))
     }
 
-    func string() throws -> String {
+    func string() throws(ProfileError) -> String {
         guard let string = value.stringValue else {
             throw ProfileError.wrongType(path: path, expected: "a string")
         }
         return string
     }
 
-    func int() throws -> Int {
+    func int() throws(ProfileError) -> Int {
         guard let int = value.intValue else {
             throw ProfileError.wrongType(path: path, expected: "an integer")
         }
         return int
     }
 
-    func array() throws -> [JSONCursor] {
+    func array() throws(ProfileError) -> [JSONCursor] {
         guard let array = value.arrayValue else {
             throw ProfileError.wrongType(path: path, expected: "an array")
         }
@@ -136,7 +151,14 @@ struct JSONCursor {
     }
 
     /// Maps an object's members, giving each child its own cursor.
-    func mapObject<T>(_ transform: (String, JSONCursor) throws -> T) throws -> [String: T] {
+    /// Maps every member of an object.
+    ///
+    /// Callers annotate the closure's parameter types and thrown type in full.
+    /// That is not decoration: Swift will not INFER `throws(ProfileError)` for a
+    /// multi-statement closure literal passed to a generic parameter, and
+    /// without the annotation the closure is typed as throwing `any Error`,
+    /// which silently defeats the typed throws on every enclosing function.
+    func mapObject<T>(_ transform: (String, JSONCursor) throws(ProfileError) -> T) throws(ProfileError) -> [String: T] {
         var result = [String: T]()
         for (key, child) in try object() {
             result[key] = try transform(key, JSONCursor(child, path: self.child(key)))
@@ -145,7 +167,51 @@ struct JSONCursor {
     }
 
     /// Parses a hexadecimal byte string such as `"A1B2"`.
-    func hexBytes() throws -> [UInt8] {
+    /// The value at `key` as a string, or nil when the key is absent.
+    ///
+    /// These three `optional…` accessors exist because
+    /// `try optionalCursor(k).map { try $0.string() }` does not survive typed
+    /// throws: `Optional.map` is `rethrows` and erases the error type. Folding
+    /// the unwrap in here is shorter at every call site as well.
+    func optionalString(_ key: String) throws(ProfileError) -> String? {
+        guard let cursor = try optionalCursor(key) else { return nil }
+        return try cursor.string()
+    }
+
+    /// The value at `key` as a single hexadecimal byte, or nil when absent.
+    func optionalHexByte(_ key: String) throws(ProfileError) -> UInt8? {
+        guard let cursor = try optionalCursor(key) else { return nil }
+        return try cursor.hexByte()
+    }
+
+    /// The value as an array of strings.
+    func stringArray() throws(ProfileError) -> [String] {
+        var strings = [String]()
+        for entry in try array() {
+            strings.append(try entry.string())
+        }
+        return strings
+    }
+
+    /// The value at `key` as an array of strings, or nil when absent.
+    func optionalStringArray(_ key: String) throws(ProfileError) -> [String]? {
+        guard let cursor = try optionalCursor(key) else { return nil }
+        return try cursor.stringArray()
+    }
+
+    /// The value at `key` as an integer, or nil when absent.
+    func optionalInt(_ key: String) throws(ProfileError) -> Int? {
+        guard let cursor = try optionalCursor(key) else { return nil }
+        return try cursor.int()
+    }
+
+    /// The value at `key` as a boolean, or nil when absent.
+    func optionalBool(_ key: String) throws(ProfileError) -> Bool? {
+        guard let cursor = try optionalCursor(key) else { return nil }
+        return cursor.value.boolValue
+    }
+
+    func hexBytes() throws(ProfileError) -> [UInt8] {
         let text = try string()
         guard !text.isEmpty, text.count % 2 == 0 else {
             throw ProfileError.invalidValue(path: path, reason: "expected an even-length hexadecimal string")
@@ -164,7 +230,7 @@ struct JSONCursor {
     }
 
     /// Parses a single hexadecimal byte such as `"B6"`.
-    func hexByte() throws -> UInt8 {
+    func hexByte() throws(ProfileError) -> UInt8 {
         let bytes = try hexBytes()
         guard bytes.count == 1 else {
             throw ProfileError.invalidValue(path: path, reason: "expected exactly one hexadecimal byte")

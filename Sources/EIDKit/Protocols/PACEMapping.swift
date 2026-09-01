@@ -61,7 +61,7 @@ extension PACEHandler {
     /// and compares, including a deliberately short H.
     func doDHMappingAgreement(mappingKey: OpaquePointer,
                               cardPublicKeyData: [UInt8],
-                              nonce: OpaquePointer) throws -> OpaquePointer {
+                              nonce: OpaquePointer) throws(CardError) -> OpaquePointer {
         guard let dhMappingKey = EVP_PKEY_get1_DH(mappingKey) else {
             throw CardError.paceFailed(step: .mapNonce, reason: "unable to read the DH mapping key")
         }
@@ -152,7 +152,7 @@ extension PACEHandler {
     /// standard generator.
     func doECDHMappingAgreement(mappingKey: OpaquePointer,
                                 cardPublicKeyData: [UInt8],
-                                nonce: OpaquePointer) throws -> OpaquePointer {
+                                nonce: OpaquePointer) throws(CardError) -> OpaquePointer {
         let ecMappingKey = EVP_PKEY_get1_EC_KEY(mappingKey)
         defer { EC_KEY_free(ecMappingKey) }
         guard let group = EC_GROUP_dup(EC_KEY_get0_group(ecMappingKey)) else {
@@ -211,7 +211,7 @@ extension PACEHandler {
     }
 
     /// Generates an eight-byte authentication token over an encoded public key.
-    func generateAuthenticationToken(publicKey: OpaquePointer, macKey: [UInt8]) throws -> [UInt8] {
+    func generateAuthenticationToken(publicKey: OpaquePointer, macKey: [UInt8]) throws(CardError) -> [UInt8] {
         var encodedPublicKeyData = try encodePublicKey(oid: paceOID, key: publicKey)
         if cipherAlg == "DESede" {
             encodedPublicKeyData = pad(encodedPublicKeyData, blockSize: 8)
@@ -226,7 +226,7 @@ extension PACEHandler {
     }
 
     /// Encodes a public key as the TLV structure TR-SAC 1.01 §4.5.1–4.5.2 defines.
-    func encodePublicKey(oid: String, key: OpaquePointer) throws -> [UInt8] {
+    func encodePublicKey(oid: String, key: OpaquePointer) throws(CardError) -> [UInt8] {
         let encodedOid = oidToBytes(oid: oid, replaceTag: false)
         guard let pubKeyData = OpenSSLUtils.getPublicKeyData(from: key) else {
             throw CardError.paceFailed(step: .keyAgreement, reason: "unable to read the public key data")
@@ -242,7 +242,7 @@ extension PACEHandler {
     }
 
     /// Derives the PACE password key from the credential octets.
-    func createPaceKey(fromKey key: String) throws -> [UInt8] {
+    func createPaceKey(fromKey key: String) throws(CardError) -> [UInt8] {
         let keyBytes: [UInt8] = Array(key.utf8)
         let generator = SecureMessagingSessionKeyGenerator()
         return try generator.deriveKey(keySeed: keyBytes,
@@ -255,7 +255,7 @@ extension PACEHandler {
     ///
     /// Retained for completeness of the TR-03110 password set; the eID
     /// operations in this library use `createPaceKey(fromKey:)`.
-    func createPaceKey(fromMRZ mrzKey: String) throws -> [UInt8] {
+    func createPaceKey(fromMRZ mrzKey: String) throws(CardError) -> [UInt8] {
         let hash = calcSHA1Hash(Array(mrzKey.utf8))
         let generator = SecureMessagingSessionKeyGenerator()
         return try generator.deriveKey(keySeed: hash,

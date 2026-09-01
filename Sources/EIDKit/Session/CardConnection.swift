@@ -17,6 +17,13 @@ import Foundation
 /// `DirectCardConnection` with no CoreNFC anywhere in the picture.
 public protocol CardConnection: AnyObject {
     /// Connects, runs `body` with a live transport, and disconnects.
+    ///
+    /// PLAIN `throws`, and not a candidate for typing. `body` belongs to the
+    /// CALLER, and its failures are in the caller's error domain, not this
+    /// library's — a host that throws its own type out of the body must get it
+    /// back unchanged. Annotating this would either force every host into
+    /// `CardError` or require rewrapping their errors as ours, and both are
+    /// worse than an honest `any Error`.
     func withTransport<T>(_ body: (CardTransport) async throws -> T) async throws -> T
     /// Reports progress to the user, where the transport has somewhere to show it.
     func report(_ status: CardSessionStatus)

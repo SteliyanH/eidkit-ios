@@ -69,6 +69,11 @@ public struct OperationContext {
 /// nothing mutable — each takes its session, its step and its context as
 /// arguments — so the annotation costs nothing and is what makes that sharing
 /// legal under Swift 6 rather than merely unchecked.
+///
+/// PLAIN `throws`, for the same reason as `CardConnection.withTransport`: a
+/// native operation is supplied by the host, so its failures are the host's to
+/// name. It also reaches the card through `CardSession`, which is itself
+/// untyped — see the note on `CardTransport.transceive`.
 public typealias NativeOperation = @Sendable (
     _ session: CardSession,
     _ step: ProfileStep,

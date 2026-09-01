@@ -19,7 +19,7 @@ public enum ProfileValue: Hashable, Sendable {
     case integer(Int)
     case reference(String)
 
-    init(cursor: JSONCursor) throws {
+    init(cursor: JSONCursor) throws(ProfileError) {
         if let int = cursor.value.intValue {
             self = .integer(int)
             return

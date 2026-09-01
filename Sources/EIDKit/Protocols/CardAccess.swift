@@ -43,7 +43,7 @@ public final class CardAccess {
         securityInfos.compactMap { $0 as? PACEInfo }.first
     }
 
-    public init(_ data: [UInt8]) throws {
+    public init(_ data: [UInt8]) throws(CardError) {
         for element in try CardAccess.securityInfoElements(in: data) {
             // Per element, not one parse of the whole file, and that is the
             // point of splitting first. EF.CardAccess may carry SecurityInfos
@@ -85,7 +85,7 @@ public final class CardAccess {
     ///
     /// Everything inside an element is still decoded by `swift-asn1`. This
     /// function only measures.
-    private static func securityInfoElements(in data: [UInt8]) throws -> [ArraySlice<UInt8>] {
+    private static func securityInfoElements(in data: [UInt8]) throws(CardError) -> [ArraySlice<UInt8>] {
         let outer = try readTLV(data, at: 0)
         // The specification says SET (0x31). SEQUENCE (0x30) is accepted because
         // the implementation this replaces accepted it — it took whatever the
@@ -125,7 +125,7 @@ public final class CardAccess {
     /// Total on every input: it either returns a span that lies entirely inside
     /// `data` or throws a typed error. Nothing here indexes without a bound
     /// first, because every byte it reads came off a card.
-    private static func readTLV(_ data: [UInt8], at start: Int) throws -> TLVSpan {
+    private static func readTLV(_ data: [UInt8], at start: Int) throws(CardError) -> TLVSpan {
         guard start < data.count else {
             throw CardError.malformedResponse(reason: "EF.CardAccess ended where a tag was expected")
         }
