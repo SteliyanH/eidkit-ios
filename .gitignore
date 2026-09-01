@@ -1,0 +1,32 @@
+# ── AI agent working directories — never published ──────────────────
+.claude/
+.bmad/
+.bmad-core/
+.cursor/
+.aider*
+.windsurf/
+.codeium/
+.war-council/
+.beads/
+CLAUDE.md
+AGENTS.md
+
+# ── Swift / Xcode ───────────────────────────────────────────────────
+.build/
+.swiftpm/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+*.xcodeproj/project.xcworkspace/xcuserdata/
+
+# ── macOS ───────────────────────────────────────────────────────────
+.DS_Store
+
+# ── Card material — MUST NEVER BE COMMITTED (see war-council.yaml) ──
+# Real card profiles and recorded transcripts stay in the private app repos.
+*profile*.json
+!Sources/**/template-profile.json
+!Schema/**
+Transcripts/
+*.transcript.json
