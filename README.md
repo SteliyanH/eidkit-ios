@@ -1,0 +1,174 @@
+# EIDKit
+
+A card-agnostic engine for national electronic identity cards on iOS: PACE,
+secure messaging, and a small set of card operations, driven by a card
+description the consuming application supplies.
+
+**EIDKit ships no card profile and never fetches one.** It ships the JSON
+Schema, a strict loader, a step interpreter, the protocol engines, and an empty
+template. Everything specific to a particular card — file identifiers, key
+references, the meaning that card assigns to a status word — lives in a profile
+in the consuming application's own repository.
+
+> **Status: pre-release. Not proven against a card.**
+> See [Proof](#proof) before using this for anything.
+
+---
+
+## What it does
+
+- **PACE** (BSI TR-03110), Generic Mapping, DH and ECDH, over NIST and
+  Brainpool curves, with the parameters read from `EF.CardAccess` at runtime.
+- **Secure messaging** (ICAO Doc 9303): DO'87', DO'97', DO'8E' and the send
+  sequence counter, installed once when PACE succeeds and applied to every
+  command after that.
+- **Operations**: sign a challenge, change a PIN, unblock with a PUK, read a
+  certificate and its chain — each declared as a step list in the profile.
+
+## What it does not do
+
+- No passport data groups, no document security object, no passive
+  authentication. That machinery was removed on extraction; it was
+  approximately half the code and none of it was reachable.
+- No Chip Authentication, Terminal Authentication or Integrated Mapping.
+- No USB CCID. CoreNFC is the only card transport iOS offers, and removability
+  and length limits are advertised through `CardTransportCapabilities` rather
+  than assumed.
+
+## Installation
+
+```swift
+.package(url: "https://github.com/<owner>/eidkit-ios.git", from: "0.1.0")
+```
+
+iOS 16.4 or later. Pulls OpenSSL (binary, for Brainpool curves) and swift-asn1.
+
+This package declares version **ranges**. Pin in your application's
+`Package.resolved`, not here.
+
+## Use
+
+```swift
+import EIDKit
+
+// The profile comes from YOUR bundle. There is no default and no discovery.
+let url = Bundle.main.url(forResource: "my-card", withExtension: "json",
+                          subdirectory: "CardProfiles")!
+let profile = try CardProfileLoader.load(contentsOf: url)
+
+// Fail at launch, not with a card against the phone.
+try profile.validate(requiringOperations: [
+    StandardOperation.establishSession,
+    StandardOperation.signChallenge
+])
+
+let connection = NFCCardConnection { status in
+    switch status {
+    case .waitingForCard: return NSLocalizedString("Hold your card to the top of the phone", comment: "")
+    case .establishingSecureChannel: return NSLocalizedString("Connecting…", comment: "")
+    case .readingCard: return NSLocalizedString("Reading…", comment: "")
+    case .success: return NSLocalizedString("Done", comment: "")
+    default: return nil
+    }
+}
+
+let reader = EIDReader(profile: profile, connection: connection)
+
+do {
+    let result = try await reader.signChallenge(challenge: challenge,
+                                                pin: pin,
+                                                can: can,
+                                                keyType: .rsa)
+    send(result.signatureBase64, result.certificateBase64)
+} catch CardError.wrongPin(let attemptsLeft) {
+    // Typed, with the retry counter intact. Never match on an error's text.
+    showRetryCounter(attemptsLeft)
+} catch CardError.authenticationMethodBlocked {
+    showBlocked()
+}
+```
+
+Your app also needs `com.apple.developer.nfc.readersession.formats` and the
+`NFCReaderUsageDescription` key. If your profile ever selects by AID, that AID
+must appear in `com.apple.developer.nfc.readersession.iso7816.select-identifiers`
+— CoreNFC bakes that list into the binary at build time.
+
+## Architecture
+
+Four layers. See [`docs/API-NAMES.md`](docs/API-NAMES.md) for the full surface.
+
+```
+4  Operations   signChallenge · changePin · unblockCard · readCertificateChain
+                                                        ← profile-driven
+3  Protocols    PACE · SecureMessaging                  ← code, parameterised
+                                                          by OIDs from the card
+2  Session      CardProfile + typed status-word mapping ← the JSON profile
+1  Transport    transceive, plus decorators             ← injected
+```
+
+The transport is a protocol, and everything above it talks only to that
+protocol. CoreNFC compiles on the simulator and never functions there, so this
+is what makes the library testable at all.
+
+The decorator chain, outermost last:
+
+```
+NFCCardTransport
+  ExtendedLengthAdapter       length negotiation against capabilities
+    GetResponseWrapper        61xx
+      WrongLengthRetryWrapper 6Cxx
+        SecureMessagingWrapper  installed once, when PACE succeeds
+          RecordingWrapper      logical transcripts, for tests
+```
+
+## Card profiles
+
+Schema: [`Schema/card-profile.schema.json`](Schema/card-profile.schema.json).
+Template: `Sources/EIDKit/Resources/template-profile.json`.
+
+The loader is strict. An unknown field, a missing required field, a bad
+enumeration value, an unsupported `schemaVersion` or a reference to something
+nothing defines is a hard failure **at load**. A malformed profile never reaches
+a card.
+
+Profiles are loaded from files or bytes only. There is no URL-taking loader, and
+no indirection to add network loading behind. Treat a profile as code for review
+purposes: one that redirects which file a certificate is read from is
+security-relevant.
+
+## Proof
+
+Two rungs. Do not confuse them.
+
+**Before a push:** byte parity against the pre-extraction implementation on
+synthesised inputs; known-answer tests from TR-03110 and ICAO 9303 covering
+every OpenSSL substitution, including short-shared-secret vectors for the
+`DH_compute_key` zero-stripping hazard; a clean constants gate over full
+history; restored MIT attribution.
+
+**Before a tagged release, additionally:** proof against a real card, run
+through a consuming application. **A green CI run is not card proof and must
+never be described as one.**
+
+## No card constants
+
+This repository is public and carries no card-specific identifier, key
+reference or status-word reinterpretation — not in code, tests, fixtures, docs,
+comments or commit messages. Every example value in the schema and the tests is
+invented.
+
+[`tools/no-card-constants.sh`](tools/no-card-constants.sh) enforces it over the
+working tree, the full `git log -p` and every commit message, in hexadecimal,
+byte-array and decimal spellings. It runs first in the gate order.
+
+There are no recorded transcripts here either: a transcript captured from a
+real card encodes exactly the constants that rule forbids. Recordings stay in
+private application repositories.
+
+## Licence
+
+MIT. See [`LICENSE`](LICENSE).
+
+Substantially derived from [AndyQ/NFCPassportReader](https://github.com/AndyQ/NFCPassportReader)
+(MIT). Its copyright notice, the full permission text and the list of derived
+files are in [`NOTICE`](NOTICE).
