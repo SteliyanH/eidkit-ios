@@ -23,6 +23,7 @@
 
 import Foundation
 import OpenSSL
+@testable import EIDKit
 
 enum OpenSSLTestKeys {
 
@@ -172,4 +173,90 @@ func hexToBytes(_ hex: String) -> [UInt8] {
 
 func bytesToHex(_ bytes: [UInt8]) -> String {
     bytes.map { String(format: "%02X", $0) }.joined()
+}
+
+// MARK: - Curve inspection
+
+extension OpenSSLTestKeys {
+
+    /// The GENERATOR of the group a key belongs to, as an uncompressed point.
+    ///
+    /// PACE Generic Mapping replaces the generator: `G' = s.G + H`. Reading it
+    /// back out is the only way to tell a key generated over the MAPPED group
+    /// from one generated over the curve's standard group — the two are
+    /// indistinguishable by every other property, and confusing them produces a
+    /// key that is well formed and useless.
+    static func generatorOctets(ofKey key: OpaquePointer) -> [UInt8]? {
+        guard let ecKey = EVP_PKEY_get1_EC_KEY(key) else { return nil }
+        defer { EC_KEY_free(ecKey) }
+        guard let group = EC_KEY_get0_group(ecKey) else { return nil }
+        return pointOctets(group: group, point: EC_GROUP_get0_generator(group))
+    }
+
+    /// The standard generator of a named curve, for comparison.
+    static func standardGeneratorOctets(nid: Int32) -> [UInt8]? {
+        guard let group = EC_GROUP_new_by_curve_name(nid) else { return nil }
+        defer { EC_GROUP_free(group) }
+        return pointOctets(group: group, point: EC_GROUP_get0_generator(group))
+    }
+
+    static func pointOctets(group: OpaquePointer, point: OpaquePointer?) -> [UInt8]? {
+        guard let point else { return nil }
+        let width = EC_POINT_point2oct(group, point, POINT_CONVERSION_UNCOMPRESSED, nil, 0, nil)
+        guard width > 0 else { return nil }
+        var out = [UInt8](repeating: 0, count: width)
+        guard EC_POINT_point2oct(group, point, POINT_CONVERSION_UNCOMPRESSED, &out, width, nil) == width else {
+            return nil
+        }
+        return out
+    }
+
+    /// Computes `s.G + H` independently of the implementation under test, where
+    /// `G` is the curve's standard generator and `H` the mapping shared secret
+    /// point. This is BSI TR-03110 §3.4.1's Generic Mapping, written out.
+    static func expectedMappedGenerator(nid: Int32, nonce: [UInt8], sharedPoint: [UInt8]) -> [UInt8]? {
+        guard let group = EC_GROUP_new_by_curve_name(nid) else { return nil }
+        defer { EC_GROUP_free(group) }
+        guard let scalar = BN_bin2bn(nonce, Int32(nonce.count), nil) else { return nil }
+        defer { BN_free(scalar) }
+        guard let hPoint = EC_POINT_new(group), let mapped = EC_POINT_new(group) else { return nil }
+        defer {
+            EC_POINT_free(hPoint)
+            EC_POINT_free(mapped)
+        }
+        guard EC_POINT_oct2point(group, hPoint, sharedPoint, sharedPoint.count, nil) == 1 else { return nil }
+        // mapped = scalar * G + 1 * H
+        guard EC_POINT_mul(group, mapped, scalar, hPoint, BN_value_one(), nil) == 1 else { return nil }
+        return pointOctets(group: group, point: mapped)
+    }
+}
+
+/// A `PACEChannel` that answers nothing. Generic Mapping is pure arithmetic
+/// once the card's mapping key is in hand, so these tests need a handler but no
+/// card traffic at all.
+final class SilentPACEChannel: PACEChannel {
+    func setAuthenticationTemplate(oid: String, keyReference: UInt8, domainId: UInt8) async throws -> ResponseAPDU {
+        throw TransportError.notConnected
+    }
+
+    func generalAuthenticate(data: [UInt8], expectedLength: Int, isLast: Bool) async throws -> ResponseAPDU {
+        throw TransportError.notConnected
+    }
+
+    func installSecureMessaging(_ secureMessaging: SecureMessaging) {}
+}
+
+/// Builds a synthetic EF.CardAccess advertising one PACEInfo.
+///
+/// SYNTHESISED, not recorded. The structure is BSI TR-03110's
+/// `SecurityInfos ::= SET OF SecurityInfo` with a single
+/// `PACEInfo ::= SEQUENCE { protocol OID, version INTEGER, parameterId INTEGER }`.
+/// It identifies no card: the object identifier is from the specification and
+/// the parameter identifier is whichever curve the test wants.
+func syntheticCardAccess(oid: String, parameterId: Int) throws -> CardAccess {
+    let encodedOID = OpenSSLUtils.asn1EncodeOID(oid: oid)
+    let body = encodedOID + [0x02, 0x01, 0x02] + [0x02, 0x01, UInt8(parameterId)]
+    let sequence = try [0x30] + toAsn1Length(body.count) + body
+    let set = try [0x31] + toAsn1Length(sequence.count) + sequence
+    return try CardAccess(set)
 }

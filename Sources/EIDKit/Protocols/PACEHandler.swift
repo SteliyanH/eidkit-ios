@@ -204,10 +204,18 @@ public final class PACEHandler {
         return ephemeralParams
     }
 
-    /// Step 3 — generate an ephemeral key pair over the mapped parameters and
-    /// exchange public keys with the card.
-    func doStep3KeyExchange(ephemeralParams: OpaquePointer) async throws -> (OpaquePointer, OpaquePointer) {
-        Logger.pace.debug("=== PACE step 3 — key exchange ===")
+    /// Generates the ephemeral key pair over the MAPPED domain parameters.
+    ///
+    /// Extracted from `doStep3KeyExchange` so that it can be tested without a
+    /// card in the loop. That matters more here than anywhere else in the
+    /// ceremony: `ephemeralParams` carries a group whose GENERATOR was replaced
+    /// in step 2, and a key generated against the curve's standard generator
+    /// instead would look perfectly well formed and fail on every card.
+    /// `GenericMappingTests` asserts exactly that the mapped generator
+    /// survives.
+    ///
+    /// - Returns: a key pair the caller owns and must free.
+    func generateEphemeralKeyPair(over ephemeralParams: OpaquePointer) throws -> OpaquePointer {
         guard let ephEcKey = EC_KEY_new() else {
             throw CardError.paceFailed(step: .keyExchange, reason: "failed to create EC key")
         }
@@ -227,6 +235,14 @@ public final class PACEHandler {
             EVP_PKEY_free(ephemeralKeyPair)
             throw CardError.paceFailed(step: .keyExchange, reason: "failed to set the ephemeral private key")
         }
+        return ephemeralKeyPair
+    }
+
+    /// Step 3 — generate an ephemeral key pair over the mapped parameters and
+    /// exchange public keys with the card.
+    func doStep3KeyExchange(ephemeralParams: OpaquePointer) async throws -> (OpaquePointer, OpaquePointer) {
+        Logger.pace.debug("=== PACE step 3 — key exchange ===")
+        let ephemeralKeyPair = try generateEphemeralKeyPair(over: ephemeralParams)
 
         guard let publicKey = OpenSSLUtils.getPublicKeyData(from: ephemeralKeyPair) else {
             EVP_PKEY_free(ephemeralKeyPair)
