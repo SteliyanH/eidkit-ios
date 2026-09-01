@@ -2,7 +2,8 @@
 
 **Status:** binding for `eidkit-ios`; binding on `eidkit-android` when it is written.
 **Schema version covered:** 1.x
-**Last verified against the source tree:** 2026-09-01
+**Last verified against the source tree:** 2026-09-01, after the API-shaping pass
+(swift-certificates, typed throws, the reader-session seam, finite-field PACE scope).
 
 ---
 
@@ -37,7 +38,24 @@ rename across two repositories and every application that consumes them.
    names are wire format.** They appear in JSON that both platforms parse, so
    they are identical by definition, not by convention.
 5. **Where a platform difference is unavoidable it is recorded below**, with the
-   reason. There are exactly four.
+   reason. There are exactly five.
+
+### What the Kotlin twin must mirror, in one list
+
+Everything in this document, but these are the ones with a shape and not just a
+name, and the ones a translator is most likely to get wrong:
+
+- **The reader-session seam** (§2.1). Five types and four rules. Android has the
+  identical untestability problem with `IsoDep` and must solve it the same way.
+- **`CardCertificate`** (§7) and its three field FORMATS. **One certificate
+  reader, one rendering** — the reasoning in §7.1 applies to Android too.
+- **The typed-throws map** (§3.1), including the five places that are
+  deliberately untyped.
+- **`TransportError.sessionAlreadyInProgress`** — `IsoDep` is equally
+  single-session.
+- **`constantTimeEquals`** (§5) — and Android must start using it in `checkMac`.
+- **Finite-field PACE is out of scope** (§5) on both platforms.
+- **The parity fixture** (§7.2), which is a shared artefact, not an iOS one.
 
 ---
 
@@ -87,8 +105,81 @@ as the raw device interface underneath it. That is also what YubiKit does.
 | `CardConnection` | protocol / interface | `withTransport(_:)`, `report(_:)`. |
 | `CardSessionStatus` | enum / sealed class | `waitingForCard`, `connected`, `establishingSecureChannel`, `readingCard`, `writingCard`, `success`, `failed`. |
 | `DirectCardConnection` | class | Over an already-open transport. |
-| `NFCCardConnection` | class | **iOS only.** `StatusMessageProvider` is `@Sendable`; see below. |
+| `NFCCardConnection` | class | **iOS only** as a name; its logic is now platform-neutral — see §2.1. |
 | `ChunkedReadPolicy` | struct / data class | `chunkSize`, `degradedChunkSize`, `degrade()`. |
+
+### 2.1 The reader-session seam — MIRROR THIS SHAPE
+
+**This is the most important addition in this revision.** `NFCTagReaderSession`
+cannot be constructed on a simulator, so before this seam existed **not one** of
+the seven delegate paths through `NFCCardConnection` had ever been executed by a
+test. The exactly-once resume guarantee was proven on `OneShotContinuation` in
+isolation, while the WIRING into it was verified by reading — and four real bugs
+were found in that wiring the moment the invariant was written down.
+
+**Android has the identical problem.** `IsoDep` needs a physical tag and
+`NfcAdapter.ReaderCallback` needs an `Activity`, so its callbacks are equally
+unreachable from a JVM test. It must adopt this shape, not merely a shape.
+
+| Name | Kind | Members |
+|---|---|---|
+| `CardReaderSession` | protocol / interface | `delegate`, `alertMessage`, `begin()`, `invalidate()`, `invalidate(errorMessage:)`, `connect(to:completionHandler:)` |
+| `CardReaderSessionDelegate` | protocol / interface | `readerSessionDidBecomeActive(_:)`, `readerSession(_:didInvalidateWith:)`, `readerSession(_:didDetect:)` |
+| `CardReaderSessionFactory` | protocol / interface | `isReadingAvailable`, `makeSession()` |
+| `DetectedCard` | protocol / interface | `makeTransport() -> CardTransport?` |
+| `ReaderSessionInvalidation` | enum / sealed class | `userCancelled`, `failed(reason:)` |
+| `NFCReaderSessionFactory` | struct / class | **iOS only.** The CoreNFC implementation of the factory. |
+
+Four rules go with the shape, and each exists because breaking it produced a
+concrete failure:
+
+1. **`delegate` is set AFTER the session is created, never at construction.**
+   The owner records which session it is waiting on before any callback can
+   arrive, because every callback is matched against that record. A callback
+   from a not-yet-adopted session is indistinguishable from one belonging to an
+   already-torn-down session, and is dropped — so a reader that called back
+   synchronously from its constructor would resume nothing and hang the awaiting
+   task forever. This was found by a test, not by reading: the first version of
+   the seam passed the delegate to `makeSession()` and deadlocked.
+2. **`makeSession()` returns null when the platform refuses.** That is one of
+   the paths that must resume the awaiting task, and it is the one with no
+   callback at all.
+3. **`makeTransport()` is asked BEFORE connecting.** A card that does not speak
+   ISO 7816-4 is refused without a connect attempt. Returning null is how
+   "unsupported card" is expressed; it is not an error case.
+4. **The platform's error taxonomy is translated at the edge**, into
+   `ReaderSessionInvalidation`. `NFCReaderError` on iOS, and `TagLostException`
+   and friends on Android, never reach the logic that decides what to do about
+   them. Two cases is all the caller ever needed: the user closed the sheet, or
+   something else happened.
+
+The seven delegate paths, all now executed on iOS by
+`NFCCardConnectionSeamTests`, and all of which Android must execute too:
+
+| Path | Result |
+|---|---|
+| became active | nothing; it is a progress notification |
+| invalidated, user cancelled | `TransportError.cancelled` |
+| invalidated, anything else | `TransportError.communicationFailed` |
+| detected zero cards | `TransportError.moreThanOneCardFound` |
+| detected two or more cards | `TransportError.moreThanOneCardFound` |
+| detected a non-ISO 7816 card | `TransportError.unsupportedCard` |
+| connect failed | `TransportError.connectionLost` |
+| connect succeeded | the `CardTransport` |
+
+Plus three that are not delegate paths but resume the same continuation:
+session creation refused, reading unavailable, and a second concurrent
+`withTransport`.
+
+**Zero cards and two cards deliberately produce the same error.** Both are "not
+exactly one card". Android must not invent a third case.
+
+**The exactly-once claim is proven by executing every path with every callback
+delivered twice**, including double invalidation and a late callback from a
+finished session. A second resume of a checked continuation traps the process,
+so a test run that completes has proven there was no second resume. Android
+should state and test the same claim; the JVM equivalent of the trap is an
+`IllegalStateException` from resuming a completed `CancellableContinuation`.
 
 ### `CardConnection` is deliberately NOT actor-isolated
 
@@ -101,16 +192,19 @@ that is meant to describe names.
 Implementations synchronise themselves instead. `NFCCardConnection` guards its
 reader session and its pending connect with one lock, and funnels every path
 that can complete a connect through a single claim so the continuation is
-resumed exactly once. Android's counterpart faces the same shape — `IsoDep`
-callbacks arrive off the main thread — and should solve it the same way rather
-than by isolating the interface.
+resumed exactly once. Android's counterpart faces the same shape and should
+solve it the same way rather than by isolating the interface.
 
 `NFCCardConnection.StatusMessageProvider` is `@Sendable`. The closure is called
-both from `report(_:)`, on the card session's executor, and from inside CoreNFC
-delegate callbacks, on CoreNFC's queue. It always was; the annotation only makes
-the host aware of it. Kotlin has no equivalent annotation, so the Android
+both from `report(_:)`, on the card session's executor, and from inside reader
+delegate callbacks, on the reader's queue. It always was; the annotation only
+makes the host aware of it. Kotlin has no equivalent annotation, so the Android
 counterpart carries the requirement in its documentation instead — **the fourth
 recorded platform difference**, and one of form only.
+
+`NFCCardConnection` has two initialisers. `init(sessionFactory:messageProvider:)`
+is the general one and is what a test uses; `init(messageProvider:)` is a CoreNFC
+convenience and exists only where CoreNFC does.
 
 `CardSession` commands, one per ISO instruction:
 
@@ -135,6 +229,57 @@ recorded platform difference**, and one of form only.
 Three enums. Kotlin models each as a sealed class with `UpperCamelCase`
 subtypes of the same names.
 
+### 3.1 Typed throws — WHICH FUNCTIONS CARRY WHICH DOMAIN
+
+Swift 6 typed throws (`throws(CardError)`) has no Kotlin equivalent: the JVM has
+no checked-exception story worth adopting and Kotlin removed the one it had. So
+**Android expresses this map in its KDoc `@throws`, not in its signatures** —
+the fifth platform difference, and the only one that cannot be made to
+disappear.
+
+It still has to be expressed, because it is the answer to the question this
+library exists to settle. Two implementations disagreed about errors; the
+signature now carries the ruling, and a caller can switch exhaustively over the
+taxonomy.
+
+**Typed, and exhaustively switchable:**
+
+| Domain | Functions |
+|---|---|
+| `ProfileError` | `CardProfileLoader.load(data:)`; every `CardProfile` accessor — `validate(requiringOperations:)`, `operation(named:)`, `file(named:)`, `credential(named:)`, `key(named:)`; and the whole profile parser beneath them |
+| `TransportError` | `CommandAPDU.init(rawEncoding:)`, `CommandAPDU.serialize()`, `ResponseAPDU.init(rawEncoding:)` |
+| `CardError` | `CardCertificate.init(derEncoded:)` and `init(pemEncoded:)`; `CardAccess.init(_:)`; `SecureMessaging.unprotect(rapdu:)`; every `PACEInfo` accessor and static converter; `PACEHandler.init(cardAccess:channel:)` and `hashChallenge(_:)`; `SecureMessagingSessionKeyGenerator.deriveKey(...)` and `getHash(algo:dataElements:)`; the byte helpers `unpad`, `asn1Length`, `toAsn1Length`, `unwrapDO`, `calcHash` |
+
+**Deliberately UNTYPED, with the reason. Android must not "fix" these either.**
+
+| Function | Why it stays untyped |
+|---|---|
+| `CardTransport.transceive(_:)` | Genuinely spans two domains. `SecureMessagingWrapper` sits inside the decorator chain and raises `CardError.secureMessagingChecksumMismatch`, which is not a transport failure — so `throws(TransportError)` would be false. `throws(CardError)` is the legal widening, since `CardError` contains `TransportError`, but it would change the VALUE a caller catches, from `TransportError.commandTooLong` to `CardError.transport(.commandTooLong)`. Tests exist specifically to assert that a `TransportError` reaches the caller UNCHANGED. Widening is an API change with its own migration, not a refactor. |
+| `CardConnection.withTransport(_:)` | `body` belongs to the CALLER. Its failures are in the caller's error domain and must come back unchanged. |
+| `NativeOperation` | Supplied by the host, same reason; and it reaches the card through `CardSession`, which sits above `transceive`. |
+| `SecureMessaging.protect(apdu:)` | Every failure it raises itself is a `CardError`, but its last statement re-encodes through `CommandAPDU(rawEncoding:)`, which is `throws(TransportError)`. Widening would rewrap it. `unprotect` IS typed, because it raises nothing but `CardError`. |
+| `CardProfileLoader.load(contentsOf:)`, `.template()` | They do FILE I/O. "The file is not there" is not a statement about a card profile, and forcing it into `ProfileError` would mean inventing a case or flattening it into `notValidJSON`, which would be a lie. `load(data:)` beside them IS typed. |
+
+Everything above `transceive` — `CardSession`, `StepInterpreter`, `EIDReader` —
+is untyped for the reason in the first row. **No union error type was invented
+anywhere, and no existing enum was widened, merged or weakened to make an
+annotation possible.**
+
+#### State this plainly, because it is the kind of thing that becomes divergence #13
+
+**`EIDReader` can throw THREE types**: `CardError`, `TransportError` and
+`ProfileError`. A host catching only `CardError` will miss the other two. That is
+a known and accepted limitation of this revision, not an oversight, and the
+reason is the row above: making it one type means rewrapping a `TransportError`
+as `CardError.transport(...)`, which changes the value callers already catch.
+
+**Android must make the SAME decision and document it the same way.** If one
+platform quietly normalises `EIDReader` to a single error type and the other does
+not, a host written against one will silently mishandle failures on the other —
+which is precisely the class of divergence `EIDREADER_LIBRARY_ARCHITECTURE.md`
+§2.4 catalogues. If this is ever changed, it changes on both platforms, in the
+same review, with a major version.
+
 ### `CardError`
 
 `wrongPin(attemptsLeft:)` · `authenticationMethodBlocked` ·
@@ -155,6 +300,10 @@ The last one is `openSSL` on iOS and will be `bouncyCastle` on Android — the
 only case name that legitimately differs, because it names the underlying
 provider. Everything else is identical.
 
+`malformedCertificate` is now load-bearing: it is what `CardCertificate` raises
+for every kind of unreadable certificate, and §7.1 is the negative matrix behind
+it.
+
 ### `TransportError`
 
 `notConnected` · `connectionLost` · `communicationFailed` ·
@@ -163,14 +312,18 @@ provider. Everything else is identical.
 `readingUnavailable` · `getResponseChainTooLong(exchanges:)` ·
 `sessionAlreadyInProgress`
 
-`getResponseChainTooLong(exchanges:)` was missing from this list and is not new;
-it is raised by the `61 xx` chain bound in `GetResponseWrapper`.
+`getResponseChainTooLong(exchanges:)` is raised by the `61 xx` chain bound in
+`GetResponseWrapper`.
 
-`sessionAlreadyInProgress` IS new. A connection may hold one reader session at a
-time, and a second concurrent `withTransport` now says so instead of orphaning
-the first caller on a continuation that will never be resumed. Android's
-counterpart must raise the same case for the same reason: `IsoDep` is equally
-single-session.
+`sessionAlreadyInProgress`: a connection may hold one reader session at a time,
+and a second concurrent `withTransport` says so instead of orphaning the first
+caller on a continuation that will never be resumed. **Android's counterpart
+must raise the same case for the same reason: `IsoDep` is equally
+single-session.**
+
+`readingUnavailable` covers two paths that are worth distinguishing in a log but
+not in the taxonomy: the device cannot read at all, and the reader refused to
+create a session.
 
 ### `ProfileError`
 
@@ -233,6 +386,9 @@ byte identifies an RSA or an EC key is card knowledge and lives in the
 profile's `keys` section. The predecessor put it in the enum's raw value and
 then hard-coded `.rsa` at both call sites.
 
+`JSONCursor` and `JSONValue` are INTERNAL on both platforms. They are the
+loader's parsing vocabulary, not API.
+
 ### Wire format — identical by definition
 
 Profile section keys:
@@ -279,8 +435,9 @@ resolves against the operation context. **There is no expression language.**
 | `HashAlgorithm` | enum — `sha1`, `sha256`, `sha384`, `sha512` |
 
 `constantTimeEquals(_:_:)`: a free function on both platforms. Not decoration —
-it is the comparison `SecureMessaging` uses to verify DO'8E', and naming it
-identically is how a reviewer confirms both platforms verify the same way.
+it is the comparison `SecureMessaging` uses to verify DO'8E' and the one that
+checks the PACE authentication token, and naming it identically is how a
+reviewer confirms both platforms verify the same way.
 
 ### OPEN ITEM FOR THE ANDROID MISSION
 
@@ -314,6 +471,25 @@ match the Android implementation and JMRTD, which is what a reviewer checking
 this code against TR-03110 will have open beside it. Idiomatic Swift would
 prefer properties; correspondence with the specification and the twin
 implementation wins.
+
+### Finite-field PACE is OUT OF SCOPE on both platforms
+
+The key exchange is elliptic-curve only. `PACEHandler` rejects a card offering
+finite-field Diffie-Hellman at the key-exchange step with
+`CardError.paceFailed(step: .keyExchange, reason:)`, and the reason names the
+real cause — the key exchange is implemented for elliptic curves only — rather
+than blaming key generation, which is what the predecessor's "failed to generate
+EC key" did to whoever hit it.
+
+This is a declared boundary, not an unfinished branch. TR-03110 makes Brainpool
+elliptic curves the default for eID, every target card offers them, and a second
+key-agreement path that no target card exercises would be untested code on the
+most security-sensitive page of the ceremony. **Android must make the same
+declaration and must not implement it "for symmetry".** If a real card ever
+needs it, it is new work on both platforms with its own known-answer vectors.
+
+Note that the finite-field MAPPING (`doDHMappingAgreement`, `g' = g^s · H mod p`)
+IS implemented and tested. It is only the key exchange that stops.
 
 ---
 
@@ -358,27 +534,162 @@ Base64 conveniences `signatureBase64`, `certificateBase64`,
 
 `CertificateChain`: `certificate`, `chain`, `certificateBase64`, `chainBase64`.
 
+**These carry DER bytes, not parsed certificates**, and deliberately: the
+operations layer returns what the card gave it. A host that wants fields hands
+those bytes to `CardCertificate`.
+
 ---
 
 ## 7. Certificates and cryptographic support
 
 | Name | Kind | Notes |
 |---|---|---|
-| `X509Wrapper` | class | `fields()`, `pemString()`, `fingerprint`, `issuerName`, `subjectName`, `serialNumber`, `signatureAlgorithm`, `publicKeyAlgorithm`, `notBefore`, `notAfter`. |
+| `CardCertificate` | struct / data class | Replaces `X509Wrapper`. |
 | `CertificateField` | enum | `fingerprint`, `issuerName`, `subjectName`, `serialNumber`, `signatureAlgorithm`, `publicKeyAlgorithm`, `notBefore`, `notAfter`. |
 | `OpenSSLUtils` | namespace / object | **iOS only**; Android's counterpart is BouncyCastle-backed and is not part of the shared surface. |
 | `OpenSSLError` | enum | **iOS only.** |
 | `OSSLParameter` | enum | **iOS only.** OSSL_PARAM lifetime management; meaningless on Android. |
 
-`ASN1Item` and `SimpleASN1DumpParser` were REMOVED from this manifest and from
-the library. They were a tree of nodes scraped out of the text that OpenSSL's
-`ASN1_parse_dump` prints for human readers, and they parsed EF.CardAccess —
-meaning an OpenSSL release that reformatted a line could have changed which
-curve PACE negotiated. EF.CardAccess is now decoded as DER with `swift-asn1`,
-and the two names never need to exist on Android. Android's counterpart should
-decode with BouncyCastle's ASN.1 layer and must NOT grow an equivalent.
+`X509Wrapper` IS GONE. It was a class that published a raw `OpaquePointer`,
+freed it in `deinit`, and answered every field with `String?` — so a caller
+could not tell "absent" from "unrenderable", and could not move one across a
+concurrency boundary at all. **Android must not grow an equivalent.**
+`CardCertificate` is a value: every field is extracted once, at initialisation,
+the underlying certificate is freed before the value is returned, and there are
+no lifetime rules for a caller to get wrong. It is `Sendable`, and its
+initialisers throw `CardError` — never a parser's own error type.
 
-### The parity fixture is a SHARED artefact
+`CardCertificate` members:
+
+| Member | Type | Notes |
+|---|---|---|
+| `init(derEncoded:)` | `throws(CardError)` | |
+| `init(pemEncoded:)` | `throws(CardError)` | |
+| `derBytes` | bytes | exactly as received |
+| `subjectName` | string | most-specific attribute first, comma separated |
+| `issuerName` | string | same shape |
+| `serialNumber` | string | **uppercase hex, no separators, most significant octet first** |
+| `notBefore` | instant | UTC |
+| `notAfter` | instant | UTC |
+| `signatureAlgorithm` | string | |
+| `publicKeyAlgorithm` | string | |
+| `fingerprint` | string | SHA-1 of `derBytes`, uppercase hex, colon separated |
+| `pemString` | string | |
+| `fields()` | map | every field as display text |
+
+It deliberately offers **no** country- or issuer-specific accessor. The
+predecessor had one that split the subject on a hard-coded national prefix, and
+an identity check that read the host application's user session from inside the
+reader. Both are gone: the prefix is card knowledge, which belongs in the profile
+or the caller, and a library must not read its host's state. Callers match
+identity themselves, against `subjectName`.
+
+**Three format decisions Android must copy exactly**, because a user comparing a
+certificate between an iPhone and an Android phone must see the same strings:
+
+1. `serialNumber` is the **magnitude octets in uppercase hex with no
+   separators** — what `openssl x509 -serial` prints. It is NOT decimal. The
+   predecessor rendered it with `ASN1_INTEGER_get`, which returns a C `long` and
+   returns **-1** for anything above 63 bits — that is to say, for essentially
+   every real certificate, since RFC 5280 §4.1.2.2 permits twenty octets and
+   public CAs are required to use at least eight of entropy. Users were shown
+   "-1" as the serial number of their own certificate. A test demonstrates the
+   old behaviour on a twenty-octet serial rather than describing it.
+2. `notBefore` and `notAfter` are **instants, not strings**. The predecessor
+   handed back the English text `ASN1_TIME_print` produces
+   (`"Sep  1 19:46:31 2026 GMT"`), which no caller could compare, sort or
+   localise. `fields()` renders them as ISO 8601 in UTC — the library does not
+   own the user's language and does not invent a localised format on their
+   behalf.
+3. `subjectName` and `issuerName` are RFC 4514 shaped: most specific first,
+   bare comma separator, short type names, commas inside a value escaped, and
+   **non-ASCII characters NOT escaped**. The predecessor's OpenSSL flags
+   included `ASN1_STRFLGS_ESC_MSB`, which renders "Ünicode Hølder" as
+   `\C3\9Cnicode H\C3\B8lder` — on a national eID whose holders' names are
+   Cyrillic, that is every name, shown to its owner as unreadable hexadecimal.
+   Dropping that one flag is the fix.
+
+   **Attribute types with no short name are rendered by their LONG name, not as
+   dotted object identifiers.** `organizationIdentifier` (2.5.4.97) and
+   `serialNumber` (2.5.4.5) both appear in eIDAS citizen certificates and both
+   must read as names. `testEIDASAttributeTypesAreNamedNotNumbered` asserts it,
+   because an earlier draft of this work lost it and shipped `2.5.4.97=`.
+
+### 7.1 ONE READER, ONE RENDERING — and why swift-certificates is test-only
+
+Certificates are read through **OpenSSL, and only OpenSSL**. There is no second
+parser in the shipped library and no `parsedBy` for a caller to branch on.
+
+apple/swift-certificates was evaluated for this role and rejected. Two findings,
+in order of weight:
+
+**1. It cannot read a Brainpool certificate at all.** `Certificate(derEncoded:)`
+decodes the subject public key EAGERLY inside `TBSCertificate.init(derEncoded:)`
+and throws `CertificateError.unsupportedPublicKeyAlgorithm` for any key that is
+not P-256, P-384, P-521, RSA or Ed25519. Not one field is readable — not the
+subject, not the validity, not the serial. BSI TR-03110 makes Brainpool the
+default domain parameter family for eID, so on the cards this library is
+actually for, it reads nothing.
+
+**2. Using it with OpenSSL behind it would have shipped TWO renderings.** That
+was the shape of an earlier draft, and it is the decisive objection. The two
+implementations render a distinguished name differently — swift-certificates
+names only nine attribute types and prints dotted OIDs for the rest. So a card
+holder's name would have been displayed one way or the other **depending on
+which curve their key happened to use**. This library exists BECAUSE two
+implementations of the same protocol diverged; shipping two renderings inside
+one library is that same mistake at a smaller scale.
+`testTheRenderingDoesNotDependOnTheKeyAlgorithm` now holds the property that
+replaced it.
+
+**Android must reach the same conclusion, though the finding will not repeat.**
+BouncyCastle parses Brainpool perfectly well, so the first objection does not
+apply there — but the second one does, and it is the one that matters: **one
+certificate reader, one rendering, no algorithm-dependent display.** Do not
+introduce a second parser as a fallback for anything.
+
+#### It remains a TEST dependency, deliberately
+
+swift-certificates is linked into the **test target only**. It costs the shipped
+artefact nothing and it is what FOUND three real defects — an independent
+implementation, written by other people, disagreeing with ours is the signal.
+`CertificateParityTests` runs it as an **oracle** over every certificate it can
+parse (RSA, P-256, P-384), corroborating the subject, issuer, serial and validity
+fields on every test run.
+
+`testSwiftCertificatesCannotReadABrainpoolCertificate` asserts the refusal
+directly. It documents why the dependency is test-only, and **it will fail if a
+future release fixes Brainpool** — at which point the decision should be
+revisited rather than rediscovered. Android should keep an equivalent oracle if a
+second implementation is available to it.
+
+#### The three defects the comparison found
+
+All three are fixed in the OpenSSL reader and each is demonstrated against the
+frozen original in `LegacyX509Oracle`, on the same footing as
+`LegacyASN1DumpOracle` for EF.CardAccess:
+
+1. **The serial number.** See format decision 1 above.
+2. **The name encoding.** See format decision 3 above.
+3. **Trailing bytes.** `d2i_X509` decodes the first certificate in a buffer and
+   ignores whatever follows it, so a card that appends bytes to a real
+   certificate got a successful parse — the fields coming from the prefix while
+   `derBytes`, and therefore `fingerprint` and `pemString`, carried the whole
+   thing. A caller would have displayed one certificate and forwarded another to
+   a verifier. The parse now requires the cursor to land exactly at the end of
+   the buffer. **Android must make the same check**; the equivalent BouncyCastle
+   hazard is `ASN1InputStream` leaving trailing data unread.
+
+#### Negative behaviour Android must match
+
+Certificates come off a card nobody controls, over a link nobody controls. Empty
+input, a bare tag, a length claiming two gigabytes in nine bytes of input,
+indefinite BER length, truncation at any depth, all-zero and all-`0xFF` buffers,
+and every single-octet corruption must produce a typed error and never a crash.
+`fingerprint` is a digest of the received bytes with no parser in its path, so it
+is available even for a certificate the reader rejects.
+
+### 7.2 The parity fixture is a SHARED artefact
 
 `Tests/EIDKitTests/Fixtures/crypto-parity-vectors.json` is not iOS-only.
 It holds AES-CMAC outputs, elliptic-curve public key encodings, ECDH and DH
@@ -396,13 +707,14 @@ Two rows carry deliberate divergences and are marked in the file:
    fixed-length left-zero-padded integer TR-03110 calls Z, which is what
    BouncyCastle already produces. **Android is the correct one here** and needs
    no change.
-2. The DO'8E' verification, described below.
+2. The DO'8E' verification, described in §5.
 
-`X509Wrapper` deliberately offers **no** country- or issuer-specific accessor.
-The predecessor had one that split the subject on a hard-coded national
-prefix, and an identity check that read the host application's user session
-from inside the reader. Callers match identity themselves, against
-`subjectName`.
+There are **no committed certificate fixtures**, and there should be none on
+Android either. `SynthesisedCertificates` builds every certificate the tests
+need at run time from a freshly generated key. A committed certificate is a few
+hundred octets of random key material sitting in a repository whose first gate
+scans for card constants in nine spellings; there is no reason to make that gate
+reason about random moduli.
 
 ---
 
@@ -410,16 +722,43 @@ from inside the reader. Callers match identity themselves, against
 
 Anything not on this list must exist on both platforms with the same name.
 
-**iOS only:** `NFCCardTransport`, `NFCCardConnection`, `OpenSSLUtils`,
-`OpenSSLError`, `CardTransportCapabilities.contactlessDefault`.
+**iOS only:** `NFCCardTransport`, `NFCCardConnection`, `NFCReaderSessionFactory`,
+`OpenSSLUtils`, `OpenSSLError`, `OSSLParameter`,
+`CardTransportCapabilities.contactlessDefault`.
 
 **Android only, anticipated:** `CCIDCardTransport`, `NFCCardTransport`
-(its own implementation of the shared protocol), a BouncyCastle-backed
-equivalent of `OpenSSLUtils`, and `CardProfileLoader.load(stream:)`.
+(its own implementation of the shared protocol), an `NfcAdapter`-backed
+`CardReaderSessionFactory`, a BouncyCastle-backed equivalent of `OpenSSLUtils`,
+and `CardProfileLoader.load(stream:)`.
 
 USB CCID readers are Android-only. Per `war-council.yaml` that is modelled as a
 capability the transport advertises — `CardTransportCapabilities.isRemovable`
 and the length fields — and never as an assumption made by a layer above.
+
+**The reader-session seam itself is NOT platform-only.** `CardReaderSession`,
+`CardReaderSessionDelegate`, `CardReaderSessionFactory`, `DetectedCard` and
+`ReaderSessionInvalidation` are shared names with shared shapes. Only the
+concrete factory differs.
+
+`ASN1Item` and `SimpleASN1DumpParser` were REMOVED from this manifest and from
+the library. They were a tree of nodes scraped out of the text that OpenSSL's
+`ASN1_parse_dump` prints for human readers, and they parsed EF.CardAccess —
+meaning an OpenSSL release that reformatted a line could have changed which
+curve PACE negotiated. EF.CardAccess is now decoded as DER with `swift-asn1`,
+and the two names never need to exist on Android. Android's counterpart should
+decode with BouncyCastle's ASN.1 layer and must NOT grow an equivalent.
+
+### The five recorded platform differences
+
+1. `transceive(CommandAPDU) -> ResponseAPDU` rather than the byte-array
+   signature the architecture document sketched (§1).
+2. `CardProfileLoader.load(contentsOf:)` becomes `load(stream:)` (§4).
+3. `PACEInfo` keeps `getX()` accessors rather than becoming properties (§5).
+4. `StatusMessageProvider` is `@Sendable`; Kotlin states the requirement in
+   documentation instead (§2.1).
+5. Typed throws has no Kotlin equivalent, so Android expresses the domain map in
+   KDoc `@throws` (§3.1). The map itself, including which functions stay
+   untyped and the fact that `EIDReader` throws three types, is identical.
 
 ---
 
