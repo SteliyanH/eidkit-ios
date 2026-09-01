@@ -1,32 +1,38 @@
-# Why EIDKit exists
+# EIDKit
 
-There are already good open-source libraries for reading electronic identity documents. Before using
-this one, you should know what it does that they do not, and — more usefully — what it does not do
-at all.
+**EIDKit executes a card specification you write.**
 
-The short version: **the permissively licensed libraries are passport-only, and the ones that
-understand national eID applications are copyleft or hard-wired to a single country's card.** EIDKit
-sits in the gap: a permissively licensed engine that knows the protocols but knows nothing about any
-particular card, because the card description is a data file the consuming project supplies.
+You describe your card in a JSON file — its files and applications, its key references, what its
+status words mean, and the step sequence for each operation. You hand that file to the library at
+initialisation. EIDKit validates it strictly, then runs it: PACE, secure messaging, certificate
+reads, PIN change, signing.
+
+The library itself knows nothing about your card. It ships a JSON Schema, a strict loader, a step
+interpreter, the protocol engines, and an **empty** template profile. No file identifier, no
+application identifier, no key reference and no status-word meaning is compiled into the artifact.
+When an issuer changes the card, that is an edit to a data file in your application — not a release
+of this library.
+
+That is the whole idea, and it is what distinguishes EIDKit from everything below.
 
 ---
 
-## What already exists, and why none of it fit
+## What else exists, and why none of it does this
+
+The landscape splits cleanly and unhelpfully in two: **permissively licensed libraries are
+passport-only, and the libraries that understand a national eID application are either copyleft or
+hard-wired to one country's card.** Nothing in it is specification-driven.
 
 ### AndyQ/NFCPassportReader — MIT
 
-**EIDKit is derived from it.** That is stated in `NOTICE`, in the per-file headers, and it is worth
-stating here too: a substantial part of the PACE and secure-messaging implementation began as that
-project's code.
+A passport reader, and a good one: BAC, PACE-with-MRZ, ICAO data groups, document verification. It
+is the reference most iOS developers reach for, and if what you need is a passport it remains the
+right answer.
 
-What it is not is an eID library. It implements BAC and PACE-with-MRZ and reads ICAO data groups — a
-passport, in other words. It has no concept of an eID application on the card, a PIN-gated signing
-key, or a certificate chain stored in card files. Roughly a third of what this project inherited from
-it was passport machinery — data groups, the SOD path, the document model, BAC, Active
-Authentication — that was deleted here because it was never executed.
-
-Keep the derivation, drop the passport. That is most of what happened in this repository's first
-commit.
+It is not an eID library and does not claim to be. There is no concept of an eID application, a
+PIN-gated signing key, or a certificate chain held in card files — and no notion of describing a
+card externally at all; the document structure it understands is ICAO's, fixed in code. See `NOTICE`
+for the attribution history of files in this repository.
 
 ### open-eid/nfc-Android-lib and nfc-iOS-lib — MIT
 
@@ -73,18 +79,17 @@ application on iOS, where it links statically. Read it; do not link it.
 
 ## What is actually different here
 
-### 1. The engine ships no card knowledge at all
+### 1. The card is described, not compiled in
 
-The library artifact contains the JSON Schema, a strict loader, a step interpreter, and the protocol
-engines. It contains no file identifiers, no application identifiers, no key references, no
-status-word overrides. The template profile shipped in `Sources/EIDKit/Resources` is **empty** — it
-validates structurally and describes nothing.
+Every library above encodes one card — or one document standard — in its source. EIDKit encodes
+none. The consuming project keeps its own specification in its own repository and hands it over at
+initialisation; there is no default, no bundled fallback, and no discovery. The template profile in
+`Sources/EIDKit/Resources` is empty: it validates structurally and describes nothing.
 
-The consuming project keeps its own profile in its own repository and hands it to the library at
-initialisation. There is no default, no bundled fallback, and no discovery.
-
-The practical consequence: when an issuer changes the card, that is a data edit in the application,
-not a release of this library.
+Two consequences worth stating separately. A card change is a data edit in the application rather
+than a library release. And a project whose card specification is confidential can keep it entirely
+outside this library — nothing about the card need ever appear in a dependency, in a build artifact,
+or in a public repository.
 
 ### 2. The profile is data, not a program
 
@@ -166,8 +171,8 @@ are checked against published vectors and against the previous implementation's 
 meaningful, but it is not the same as a successful session with physical hardware. Treat this as
 unproven until that happens.
 
-**Finite-field PACE stops partway.** The key-exchange step is elliptic-curve only. This is inherited,
-not introduced, but it is real: a card offering only finite-field PACE will not complete.
+**Finite-field PACE stops partway.** The key-exchange step is elliptic-curve only. A card offering
+only finite-field PACE will not complete; the error says so rather than failing obscurely.
 
 **There is no Chip Authentication, Terminal Authentication, or Passive Authentication.** The SOD
 verification machinery was deleted deliberately. If your threat model requires verifying that the
