@@ -107,14 +107,46 @@ final class SecureMessagingIntegrityTests: XCTestCase {
         XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: forged))
     }
 
-    /// A checksum of the wrong LENGTH is a mismatch, not a crash and not an
-    /// accidental acceptance through a short comparison.
-    func testChecksumOfTheWrongLengthIsRejected() {
-        for length in [0, 1, 4, 7, 9, 16] {
+    /// A checksum of the wrong LENGTH is rejected ON LENGTH, before any
+    /// comparison of content.
+    ///
+    /// The previous version of this test supplied `AA AA …` at each length and
+    /// so proved nothing about length at all: those were rejected for having
+    /// the wrong CONTENT, and a 16-byte checksum was in fact being ACCEPTED for
+    /// comparison against the full untruncated CMAC. The distinction matters
+    /// because it decides what the accepted set actually is.
+    func testChecksumOfTheWrongLengthIsRejectedOnLength() {
+        for length in [0, 1, 4, 7, 9, 16, 32] {
             let secureMessaging = makeSecureMessaging(algorithm: .aes)
             let forged = response(checksum: [UInt8](repeating: 0xAA, count: length))
             XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: forged),
-                                 "a \(length)-byte checksum was accepted")
+                                 "a \(length)-byte checksum was accepted") { error in
+                XCTAssertEqual(error as? CardError, .secureMessagingDataObjectMalformed(tag: 0x8E),
+                               "a \(length)-byte checksum was rejected for the wrong reason")
+            }
+        }
+    }
+
+    /// THE TEST THAT ISOLATES LENGTH FROM CONTENT. The full, UNTRUNCATED,
+    /// CORRECT 16-byte CMAC is offered as the DO'8E' value. Every byte of it is
+    /// right; only the length is wrong. It must still be rejected, and rejected
+    /// as a malformed data object rather than as a checksum mismatch.
+    ///
+    /// This is the case the old test could not distinguish, and the one the
+    /// implementation used to wave through.
+    func testTheFullUntruncatedCMACIsRejectedEvenThoughItsContentIsCorrect() {
+        let sscBytes = withUnsafeBytes(of: UInt64(1).bigEndian, Array.init)
+        let paddedSSC = [UInt8](repeating: 0, count: 8) + sscBytes
+        let K = pad(paddedSSC + do99(), blockSize: 16)
+        let fullCMAC = mac(algorithm: .aes, key: ksmac, msg: K)
+        XCTAssertEqual(fullCMAC.count, 16, "the AES CMAC should be 16 bytes before truncation")
+
+        // Sanity: its first eight bytes ARE the checksum a card would send.
+        XCTAssertEqual([UInt8](fullCMAC[0..<8]), honestChecksum(algorithm: .aes, ssc: 1))
+
+        let secureMessaging = makeSecureMessaging(algorithm: .aes)
+        XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: response(checksum: fullCMAC))) { error in
+            XCTAssertEqual(error as? CardError, .secureMessagingDataObjectMalformed(tag: 0x8E))
         }
     }
 
@@ -143,6 +175,131 @@ final class SecureMessagingIntegrityTests: XCTestCase {
         XCTAssertThrowsError(try makeSecureMessaging().unprotect(rapdu: tampered)) { error in
             XCTAssertEqual(error as? CardError, .secureMessagingChecksumMismatch)
         }
+    }
+
+    // MARK: - Unauthenticated returns
+
+    /// THE FORGERY. Two bytes of body under a success status word: raw
+    /// `90 00 90 00`. Too short to hold a DO'99', so `unprotect` used to take
+    /// its length-guard branch and RETURN a synthesised `90 00` — a success the
+    /// card never authenticated, produced without a single MAC computation.
+    ///
+    /// Any operation whose outcome the caller reads from the status word could
+    /// be faked outright: a PIN change accepted, a card unblocked.
+    func testAShortResponseCannotForgeAnUnauthenticatedSuccess() {
+        let secureMessaging = makeSecureMessaging(algorithm: .aes)
+        let forged = ResponseAPDU(data: [0x90, 0x00], sw1: 0x90, sw2: 0x00)
+        XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: forged)) { error in
+            XCTAssertEqual(error as? CardError, .secureMessagingDataObjectMalformed(tag: 0x99))
+        }
+    }
+
+    /// The same hole with a DO'87' in front of it, which is what made the
+    /// forged status word ARBITRARY rather than just `90 00`: the two bytes
+    /// returned were `rapduBin[offset + 2]` and `[offset + 3]`, and with the
+    /// offset pushed past a DO'87' those sit anywhere in an attacker-supplied
+    /// body. Here they are `63 C0` — "PIN wrong, no attempts left" — but any
+    /// pair would do, including a success.
+    func testAnArbitraryStatusWordCannotBeForgedBehindADO87() throws {
+        let cipher = [UInt8](repeating: 0x00, count: 16)
+        let do87 = try [0x87] + toAsn1Length(cipher.count + 1) + [0x01] + cipher
+        // Four body bytes after DO'87', so the response stops one short of the
+        // five the DO'99' guard requires.
+        let forged = ResponseAPDU(data: do87 + [0xAA, 0xBB, 0x63, 0xC0], sw1: 0x90, sw2: 0x00)
+        let secureMessaging = makeSecureMessaging(algorithm: .aes)
+        XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: forged)) { error in
+            XCTAssertEqual(error as? CardError, .secureMessagingDataObjectMalformed(tag: 0x99))
+        }
+    }
+
+    /// Every length short of a complete DO'99' plus a DO'8E' tag must throw,
+    /// not return.
+    func testEveryTruncatedProtectedResponseThrows() {
+        for bodyLength in 0...4 {
+            let secureMessaging = makeSecureMessaging(algorithm: .aes)
+            let body = [UInt8](repeating: 0x99, count: bodyLength)
+            XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: ResponseAPDU(data: body,
+                                                                                   sw1: 0x90,
+                                                                                   sw2: 0x00)),
+                                 "a \(bodyLength)-byte body returned instead of throwing")
+        }
+    }
+
+    /// A malformed DO'99' must throw. The old check was
+    /// `do99[0] != 0x99 && do99[1] != 0x02`, so it fired only when BOTH the tag
+    /// and the length were wrong — and when it did fire it RETURNED, again
+    /// unauthenticated, with `sw1` and `sw2` taken from the attacker's bytes.
+    ///
+    /// Both shapes the `&&` let through are covered: right tag with a wrong
+    /// length, and wrong tag with the right length.
+    func testEveryMalformedDO99Throws() {
+        let checksum: [UInt8] = [0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07]
+        let shapes: [(name: String, do99: [UInt8])] = [
+            ("both wrong", [0xAA, 0x07, 0x63, 0xC0]),
+            ("right tag, wrong length", [0x99, 0x07, 0x63, 0xC0]),
+            ("wrong tag, right length", [0xAA, 0x02, 0x63, 0xC0]),
+            ("right tag, zero length", [0x99, 0x00, 0x90, 0x00])
+        ]
+        for shape in shapes {
+            let secureMessaging = makeSecureMessaging(algorithm: .aes)
+            let forged = ResponseAPDU(data: shape.do99 + [0x8E, 0x08] + checksum, sw1: 0x90, sw2: 0x00)
+            XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: forged),
+                                 "DO'99' shape \"\(shape.name)\" was accepted") { error in
+                XCTAssertEqual(error as? CardError, .secureMessagingDataObjectMalformed(tag: 0x99),
+                               "DO'99' shape \"\(shape.name)\" failed for the wrong reason")
+            }
+        }
+    }
+
+    /// A well-formed DO'99' with NO DO'8E' after it must throw. This is the
+    /// path `needCC` used to guard, and which neither early return ever
+    /// reached.
+    func testAWellFormedDO99WithoutAChecksumThrows() {
+        let secureMessaging = makeSecureMessaging(algorithm: .aes)
+        let forged = ResponseAPDU(data: do99() + [0x00], sw1: 0x90, sw2: 0x00)
+        XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: forged)) { error in
+            XCTAssertEqual(error as? CardError, .secureMessagingMissingMandatoryObject)
+        }
+    }
+
+    /// THE INVARIANT, stated directly. Once secure messaging is established,
+    /// every response that `unprotect` RETURNS has either had its checksum
+    /// verified or arrived with a failure status word in the clear. Nothing
+    /// else may come back.
+    ///
+    /// Swept over every body up to four bytes drawn from the tag alphabet that
+    /// matters, which is enough to reach both former early returns.
+    func testNoSuccessfulResponseIsEverReturnedUnverified() {
+        let alphabet: [UInt8] = [0x87, 0x8E, 0x99, 0x02, 0x90, 0x00]
+        var checked = 0
+        for first in alphabet {
+            for second in alphabet {
+                for third in alphabet {
+                    for fourth in alphabet {
+                        let secureMessaging = makeSecureMessaging(algorithm: .aes)
+                        let body = [first, second, third, fourth]
+                        checked += 1
+                        // No body of four bytes can carry a DO'99' AND a
+                        // DO'8E', so every one of these must throw.
+                        XCTAssertThrowsError(
+                            try secureMessaging.unprotect(rapdu: ResponseAPDU(data: body,
+                                                                              sw1: 0x90,
+                                                                              sw2: 0x00)),
+                            "body \(binToHexRep(body)) was returned unverified")
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(checked, 1296)
+    }
+
+    /// A failure status word still passes through in the clear, unverified and
+    /// on purpose: a secure messaging error is reported outside the channel.
+    /// The fix must not have swallowed that.
+    func testAFailureStatusWordStillPassesThroughInTheClear() throws {
+        let secureMessaging = makeSecureMessaging(algorithm: .aes)
+        let failure = ResponseAPDU(data: [], sw1: 0x69, sw2: 0x88)
+        XCTAssertEqual(try secureMessaging.unprotect(rapdu: failure), failure)
     }
 
     // MARK: - The comparison primitive

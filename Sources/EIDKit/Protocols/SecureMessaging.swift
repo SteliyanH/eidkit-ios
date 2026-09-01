@@ -44,6 +44,12 @@ public final class SecureMessaging {
     private let algorithm: SecureMessagingAlgorithm
     private let padLength: Int
 
+    /// The length of the DO'8E' cryptographic checksum, in bytes.
+    ///
+    /// ISO 7816-4 and ICAO 9303 fix this at eight for both the 3DES retail MAC
+    /// and the truncated AES-CMAC. It is a constant, not a preference.
+    static let checksumLength = 8
+
     public init(algorithm: SecureMessagingAlgorithm, ksenc: [UInt8], ksmac: [UInt8], ssc: [UInt8]) {
         self.ksenc = ksenc
         self.ksmac = ksmac
@@ -73,8 +79,8 @@ public final class SecureMessaging {
         let M = cmdHeader + do87 + do97
         let N = pad(paddedSSC + M, blockSize: padLength)
         var CC = mac(algorithm: algorithm, key: ksmac, msg: N)
-        if CC.count > 8 {
-            CC = [UInt8](CC[0..<8])
+        if CC.count > Self.checksumLength {
+            CC = [UInt8](CC[0..<Self.checksumLength])
         }
         let do8e = try buildDO8E(mac: CC)
         // If dataSize > 255 it is encoded in three bytes, the first being 0x00;
@@ -102,7 +108,6 @@ public final class SecureMessaging {
 
     /// Unwraps a response APDU, verifying its checksum.
     public func unprotect(rapdu: ResponseAPDU) throws -> ResponseAPDU {
-        var needCC = false
         var do87: [UInt8] = []
         var do87Data: [UInt8] = []
         var do99: [UInt8] = []
@@ -132,58 +137,92 @@ public final class SecureMessaging {
             do87 = [UInt8](rapduBin[0..<offset + Int(encDataLength)])
             do87Data = [UInt8](rapduBin[offset + 1..<offset + Int(encDataLength)])
             offset += Int(encDataLength)
-            needCC = true
         }
 
-        // DO'99' — mandatory, absent only when a secure messaging error occurred.
+        // DO'99' — MANDATORY. Past the status-word guard above, secure
+        // messaging is established and the card reported success, so the
+        // response must carry DO'99' and DO'8E'.
+        //
+        // NO UNAUTHENTICATED RESPONSE MAY BE RETURNED FROM HERE. Both of the
+        // paths below used to `return` a synthesised ResponseAPDU instead of
+        // throwing, and both jumped clean over the checksum verification:
+        //
+        //   - the length guard returned `rapduBin[offset + 2 ... 3]` as a
+        //     status word. Raw bytes `90 00 90 00` — a two-byte body under a
+        //     success status — produced a FORGED UNAUTHENTICATED SUCCESS, and
+        //     with a DO'87' present those two bytes are anywhere in the body,
+        //     so the forged status word was attacker-chosen outright. Any
+        //     operation whose result the caller reads from the status word
+        //     could be faked: PIN changed, card unblocked.
+        //   - the tag check returned early on a malformed DO'99', again
+        //     unauthenticated and with attacker-chosen status bytes. Its `&&`
+        //     was wrong on its own terms too: it fired only when BOTH the tag
+        //     and the length were wrong, so `99 07` or `AA 02` walked past it.
+        //
+        // Once secure messaging is established there is no such thing as a
+        // valid unauthenticated response. A protected response that cannot be
+        // verified is a card that has already failed, not a success to pass
+        // upward. Both now throw.
         guard rapduBin.count >= offset + 5 else {
-            let returnSw1 = (rapduBin.count >= offset + 3) ? rapduBin[offset + 2] : 0
-            let returnSw2 = (rapduBin.count >= offset + 4) ? rapduBin[offset + 3] : 0
-            return ResponseAPDU(data: [], sw1: returnSw1, sw2: returnSw2)
+            Logger.secureMessaging.error("protected response is too short to carry DO'99' and DO'8E'")
+            throw CardError.secureMessagingDataObjectMalformed(tag: 0x99)
         }
         do99 = [UInt8](rapduBin[offset..<offset + 4])
         let sw1 = rapduBin[offset + 2]
         let sw2 = rapduBin[offset + 3]
         offset += 4
-        needCC = true
-        if do99[0] != 0x99 && do99[1] != 0x02 {
-            return ResponseAPDU(data: [], sw1: sw1, sw2: sw2)
+        guard do99[0] == 0x99, do99[1] == 0x02 else {
+            Logger.secureMessaging.error("malformed DO'99'")
+            throw CardError.secureMessagingDataObjectMalformed(tag: 0x99)
         }
 
-        // DO'8E' — mandatory when DO'87' and/or DO'99' is present.
-        if rapduBin[offset] == 0x8E {
-            guard offset + 2 <= rapduBin.count else {
-                throw CardError.secureMessagingDataObjectMalformed(tag: 0x8E)
-            }
-            let ccLength = Int(rapduBin[offset + 1])
-            guard offset + 2 + ccLength <= rapduBin.count else {
-                throw CardError.secureMessagingDataObjectMalformed(tag: 0x8E)
-            }
-            let CC = [UInt8](rapduBin[offset + 2..<offset + 2 + ccLength])
-            let K = pad(paddedSSC + do87 + do99, blockSize: padLength)
-            var CCb = mac(algorithm: algorithm, key: ksmac, msg: K)
-            // WAS A SECURITY DEFECT. The transplanted source truncated the
-            // CARD's checksum, `CC`, and assigned the slice to `CCb` — so the
-            // comparison below tested `CC` against a copy of itself. Under AES
-            // the CMAC is 16 bytes, so that branch always ran and response
-            // integrity was never verified. Truncation belongs on the LOCALLY
-            // COMPUTED value; the card's checksum is evidence and is never
-            // rewritten.
-            //
-            // The `CC.count == 8` condition mirrors the Android implementation
-            // (CardSecureMessaging.checkMac), so a card returning a full
-            // 16-byte CMAC is checked against all 16 bytes on both platforms.
-            if CCb.count > 8 && CC.count == 8 {
-                CCb = [UInt8](CCb[0..<8])
-            }
-            // Constant time: `CC` is attacker-influenced and an early-exit
-            // comparison would leak the expected checksum one byte at a time.
-            guard constantTimeEquals(CC, CCb) else {
-                Logger.secureMessaging.error("response checksum mismatch")
-                throw CardError.secureMessagingChecksumMismatch
-            }
-        } else if needCC {
+        // DO'8E' — mandatory, and the guard above left at least one byte for
+        // its tag: `count >= offset + 5` before `offset += 4`.
+        guard rapduBin[offset] == 0x8E else {
             throw CardError.secureMessagingMissingMandatoryObject
+        }
+        guard offset + 2 <= rapduBin.count else {
+            throw CardError.secureMessagingDataObjectMalformed(tag: 0x8E)
+        }
+        let ccLength = Int(rapduBin[offset + 1])
+        // THE LENGTH IS PART OF THE FORMAT, NOT A CONSEQUENCE OF THE COMPARE.
+        // ISO 7816-4 and ICAO 9303 make the cryptographic checksum eight
+        // bytes, for the 3DES retail MAC and the truncated AES-CMAC alike.
+        // Android enforces the same, strictly, in
+        // CardSecureMessaging.readDO8E. Relying on `constantTimeEquals`
+        // rejecting a length mismatch as a side effect left the accepted set
+        // undefined — a full 16-byte CMAC was explicitly waved through — and
+        // meant no test could distinguish rejection-for-length from
+        // rejection-for-content.
+        guard ccLength == Self.checksumLength else {
+            Logger.secureMessaging.error("DO'8E' is \(ccLength) bytes; \(Self.checksumLength) required")
+            throw CardError.secureMessagingDataObjectMalformed(tag: 0x8E)
+        }
+        guard offset + 2 + ccLength <= rapduBin.count else {
+            throw CardError.secureMessagingDataObjectMalformed(tag: 0x8E)
+        }
+        let CC = [UInt8](rapduBin[offset + 2..<offset + 2 + ccLength])
+        let K = pad(paddedSSC + do87 + do99, blockSize: padLength)
+        let computed = mac(algorithm: algorithm, key: ksmac, msg: K)
+        // WAS A SECURITY DEFECT. The transplanted source truncated the CARD's
+        // checksum, `CC`, and assigned the slice to `CCb` — so the comparison
+        // tested `CC` against a copy of itself. Under AES the CMAC is 16 bytes,
+        // so that branch always ran and response integrity was never verified.
+        // Truncation belongs on the LOCALLY COMPUTED value; the card's
+        // checksum is evidence and is never rewritten.
+        //
+        // `mac` returns an empty array when it cannot compute one. That must
+        // fail closed rather than reach the comparison.
+        guard computed.count >= Self.checksumLength else {
+            Logger.secureMessaging.error("unable to compute the response checksum")
+            throw CardError.secureMessagingChecksumMismatch
+        }
+        let CCb = [UInt8](computed[0..<Self.checksumLength])
+        // Constant time: `CC` is attacker-influenced and an early-exit
+        // comparison would leak the expected checksum one byte at a time.
+        guard constantTimeEquals(CC, CCb) else {
+            Logger.secureMessaging.error("response checksum mismatch")
+            throw CardError.secureMessagingChecksumMismatch
         }
 
         var data: [UInt8] = []

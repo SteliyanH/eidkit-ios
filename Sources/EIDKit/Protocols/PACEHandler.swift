@@ -332,7 +332,13 @@ public final class PACEHandler {
 
         let expectedPICCToken = try generateAuthenticationToken(publicKey: pcdKeyPair, macKey: macKey)
         let piccToken = [UInt8](first.value)
-        guard piccToken == expectedPICCToken else {
+        // Constant time. This is the same shape of check as the DO'8E'
+        // verification: an eight-byte MAC, computed over data the card
+        // supplied, compared against a value chosen by whoever controls the
+        // link. An early-exit comparison leaks the expected token a byte at a
+        // time and reduces forging the card's half of the PACE mutual
+        // authentication from 2^64 to about 8 x 256 attempts.
+        guard constantTimeEquals(piccToken, expectedPICCToken) else {
             Logger.pace.error("Card authentication token mismatch")
             throw CardError.paceFailed(step: .keyAgreement, reason: "card authentication token mismatch")
         }

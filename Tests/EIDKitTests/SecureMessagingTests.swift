@@ -92,11 +92,19 @@ final class SecureMessagingTests: XCTestCase {
         }
     }
 
-    func testTruncatedResponseDoesNotTrap() {
+    /// THIS TEST USED TO ASSERT THE BUG. It required `unprotect` to return
+    /// normally for a response too short to carry a DO'99' — which is exactly
+    /// the path that returned a forged, unauthenticated status word without
+    /// ever checking a MAC. "Does not trap" was the right instinct; "does not
+    /// throw" was the wrong conclusion. It must throw.
+    ///
+    /// The full argument and the forgery it permitted are in
+    /// SecureMessagingIntegrityTests.
+    func testTruncatedResponseThrowsRatherThanTrapping() {
         let secureMessaging = makeSecureMessaging()
-        // Short of a DO'99'; the source returned a synthesised status word here
-        // rather than throwing, and that behaviour is preserved.
         let response = ResponseAPDU(data: [0x99], sw1: 0x90, sw2: 0x00)
-        XCTAssertNoThrow(try secureMessaging.unprotect(rapdu: response))
+        XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: response)) { error in
+            XCTAssertEqual(error as? CardError, .secureMessagingDataObjectMalformed(tag: 0x99))
+        }
     }
 }
