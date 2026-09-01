@@ -70,29 +70,27 @@ final class NegativeMatrixTests: XCTestCase {
         }
     }
 
-    func testGetResponseChainThatNeverTerminatesIsNotBoundedByTheWrapper() async throws {
-        // REAL FINDING, not an endorsement: GetResponseWrapper's loop has no
-        // maximum chain length. `while response.statusWord.hasMoreDataAvailable`
-        // keeps issuing GET RESPONSE for as long as the card keeps answering
-        // 61xx. Nothing in this layer stops a hostile or broken card from
-        // hanging a read forever; only cancelling the underlying transceive
-        // (here) or a hardware-level session timeout (on a real NFC session)
-        // ends it. A production caller MUST impose its own deadline.
+    func testGetResponseChainThatNeverTerminatesIsBoundedByTheWrapper() async throws {
+        // A card that answers 61xx forever must not hang the read. The wrapper
+        // stops on its own — no cancellation, no session timeout, no help from
+        // the caller. Before the cap existed this ran until something killed it.
         let hostile = UnboundedMoreDataTransport()
-        let wrapper = GetResponseWrapper(base: hostile)
-        let task = Task {
-            try await wrapper.transceive(CommandAPDU(cla: 0x00, ins: 0xB0, p1: 0x00, p2: 0x00))
-        }
-        try await Task.sleep(nanoseconds: 200_000_000)
-        task.cancel()
+        let wrapper = GetResponseWrapper(base: hostile, maximumChainLength: 8)
         do {
-            _ = try await task.value
-            XCTFail("expected the loop to have been interrupted by cancellation, not to have stopped on its own")
-        } catch is CancellationError {
-            // Expected: the wrapper itself never decided to stop.
+            _ = try await wrapper.transceive(CommandAPDU(cla: 0x00, ins: 0xB0, p1: 0x00, p2: 0x00))
+            XCTFail("expected the wrapper to abandon the chain")
+        } catch let error as TransportError {
+            XCTAssertEqual(error, .getResponseChainTooLong(exchanges: 8))
         }
-        XCTAssertGreaterThan(hostile.exchangeCount, 50,
-                             "GetResponseWrapper enforces no cap on 61xx chain length")
+        // Exactly the cap, and not one exchange more.
+        XCTAssertEqual(hostile.exchangeCount, 9, "one initial command plus eight GET RESPONSEs")
+    }
+
+    func testGetResponseDefaultLimitIsBeyondAnyLegitimateCard() {
+        // An extended-length response caps at 65,536 bytes, which even 256-byte
+        // chunks reach in 256 exchanges. The default must not cut a legitimate
+        // long read short.
+        XCTAssertGreaterThanOrEqual(GetResponseWrapper.defaultMaximumChainLength, 256)
     }
 
     func testGetResponseChainOfExactlyOneStepStillWorks() async throws {

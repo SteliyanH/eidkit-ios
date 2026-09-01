@@ -30,6 +30,8 @@ public enum TransportError: Error, Hashable, Sendable {
     case cancelled
     /// Contactless reading is unavailable on this device or in this build.
     case readingUnavailable
+    /// The card kept answering `61 xx` past the wrapper's chain limit.
+    case getResponseChainTooLong(exchanges: Int)
 }
 
 extension TransportError: LocalizedError {
@@ -53,6 +55,8 @@ extension TransportError: LocalizedError {
             return "Command APDU could not be encoded: \(reason)."
         case .cancelled:
             return "The card session was cancelled."
+        case .getResponseChainTooLong(let exchanges):
+            return "The card kept requesting further reads after \(exchanges) exchanges."
         case .readingUnavailable:
             return "Contactless card reading is not available on this device."
         }
