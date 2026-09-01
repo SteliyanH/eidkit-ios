@@ -155,6 +155,114 @@ final class GenericMappingTests: XCTestCase {
         }
     }
 
+    /// THE ASSERTION THAT ACTUALLY BINDS THE KEY TO THE MAPPING.
+    ///
+    /// The generator test above reads the group METADATA attached to the key.
+    /// That is necessary and not sufficient: an implementation that generated
+    /// the public point over the curve's STANDARD generator and then attached
+    /// mapped-group metadata would pass it, and that is precisely the failure
+    /// EVP_PKEY_keygen produced. The two-party agreement test is no better —
+    /// it passes whenever both sides share the same break.
+    ///
+    /// So extract the private scalar d, compute d.G' independently on the
+    /// curve, and require it to equal the exported public point Q. Then require
+    /// that d.G over the STANDARD generator is NOT Q, which is what makes the
+    /// first assertion load-bearing rather than a tautology.
+    func testTheEphemeralPublicKeyIsThePrivateScalarTimesTheMappedGenerator() throws {
+        for curve in Self.curves {
+            let mapping = try performMapping(curve: curve, nonceHex: "2B7E151628AED2A6ABF7158809CF4F3C")
+            defer { EVP_PKEY_free(mapping.ephemeralParams) }
+            let handler = try handler(parameterId: curve.parameterId)
+            let ephemeral = try handler.generateEphemeralKeyPair(over: mapping.ephemeralParams)
+            defer { EVP_PKEY_free(ephemeral) }
+
+            let scalar = try XCTUnwrap(OpenSSLTestKeys.privateScalar(ofKey: ephemeral),
+                                       "no private scalar on the ephemeral key for \(curve.name)")
+            defer { BN_clear_free(scalar) }
+            XCTAssertGreaterThan(BN_num_bits(scalar), 0, "the private scalar is zero for \(curve.name)")
+
+            let publicPoint = try XCTUnwrap(OpenSSLUtils.getPublicKeyData(from: ephemeral))
+            let overMapped = try XCTUnwrap(OpenSSLTestKeys.multiply(nid: curve.nid,
+                                                                    point: mapping.expectedGenerator,
+                                                                    by: scalar),
+                                           "could not compute d.G' for \(curve.name)")
+            XCTAssertEqual(publicPoint, overMapped,
+                           "the public point is not d.G' for \(curve.name)")
+
+            let overStandard = try XCTUnwrap(OpenSSLTestKeys.multiply(nid: curve.nid,
+                                                                      point: mapping.standardGenerator,
+                                                                      by: scalar),
+                                             "could not compute d.G for \(curve.name)")
+            XCTAssertNotEqual(publicPoint, overStandard,
+                              "the public point is d.G over the STANDARD generator for \(curve.name)")
+            XCTAssertNotEqual(overMapped, overStandard,
+                              "the two generators give the same result for \(curve.name); "
+                              + "the test cannot distinguish them")
+        }
+    }
+
+    /// NEGATIVE CONTROL. Builds a key whose GROUP METADATA is the mapped group
+    /// but whose public point was computed over the curve's STANDARD generator
+    /// — the impostor a metadata-only check cannot see — and shows that the
+    /// metadata assertion accepts it while the d.G' assertion rejects it.
+    ///
+    /// Without this, `testTheEphemeralPublicKeyIsThePrivateScalarTimesThe-
+    /// MappedGenerator` could be passing for the wrong reason and nobody would
+    /// know. It is the difference between a test and a decoration.
+    func testAKeyWithMappedMetadataButAStandardGeneratorPointIsCaught() throws {
+        for curve in Self.curves {
+            let mapping = try performMapping(curve: curve, nonceHex: "603DEB1015CA71BE2B73AEF0857D7781")
+            defer { EVP_PKEY_free(mapping.ephemeralParams) }
+            let scalarHex = "0102030405060708090A0B0C0D0E0F10"
+            let impostor = try XCTUnwrap(
+                OpenSSLTestKeys.impostorKeyOverStandardGenerator(mappedParams: mapping.ephemeralParams,
+                                                                 scalarHex: scalarHex),
+                "could not build the impostor for \(curve.name)")
+            defer { EVP_PKEY_free(impostor) }
+
+            // The metadata check is FOOLED: the group says mapped generator.
+            XCTAssertEqual(OpenSSLTestKeys.generatorOctets(ofKey: impostor), mapping.expectedGenerator,
+                           "the impostor should carry mapped metadata for \(curve.name)")
+
+            // The d.G' check is NOT fooled.
+            let scalar = try XCTUnwrap(OpenSSLTestKeys.privateScalar(ofKey: impostor))
+            defer { BN_clear_free(scalar) }
+            let publicPoint = try XCTUnwrap(OpenSSLUtils.getPublicKeyData(from: impostor))
+            let overMapped = try XCTUnwrap(OpenSSLTestKeys.multiply(nid: curve.nid,
+                                                                    point: mapping.expectedGenerator,
+                                                                    by: scalar))
+            let overStandard = try XCTUnwrap(OpenSSLTestKeys.multiply(nid: curve.nid,
+                                                                       point: mapping.standardGenerator,
+                                                                       by: scalar))
+            XCTAssertEqual(publicPoint, overStandard,
+                           "the impostor should be d.G over the standard generator for \(curve.name)")
+            XCTAssertNotEqual(publicPoint, overMapped,
+                              "the d.G' assertion failed to catch the impostor for \(curve.name)")
+        }
+    }
+
+    /// The same binding for the MAPPING key, one step earlier in the ceremony.
+    /// That key is generated over the curve's standard generator, and its
+    /// public point must be d.G — this is the baseline the test above is
+    /// measured against.
+    func testTheMappingPublicKeyIsThePrivateScalarTimesTheStandardGenerator() throws {
+        for curve in Self.curves {
+            let handler = try handler(parameterId: curve.parameterId)
+            let mappingKey = try handler.paceInfo.createMappingKey()
+            defer { EVP_PKEY_free(mappingKey) }
+            let scalar = try XCTUnwrap(OpenSSLTestKeys.privateScalar(ofKey: mappingKey),
+                                       "no private scalar on the mapping key for \(curve.name)")
+            defer { BN_clear_free(scalar) }
+            let publicPoint = try XCTUnwrap(OpenSSLUtils.getPublicKeyData(from: mappingKey))
+            let standard = try XCTUnwrap(OpenSSLTestKeys.standardGeneratorOctets(nid: curve.nid))
+            XCTAssertEqual(publicPoint,
+                           try XCTUnwrap(OpenSSLTestKeys.multiply(nid: curve.nid,
+                                                                  point: standard,
+                                                                  by: scalar)),
+                           "the mapping public key is not d.G for \(curve.name)")
+        }
+    }
+
     /// Two ephemeral keys over the same mapped parameters must agree on a
     /// shared secret. This is what PACE step 4 does, and it fails if the two
     /// sides ended up in different groups.

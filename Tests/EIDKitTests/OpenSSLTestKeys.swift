@@ -222,6 +222,88 @@ extension OpenSSLTestKeys {
         return out
     }
 
+    /// Builds the exact impostor a metadata-only check cannot see: a key whose
+    /// GROUP is the mapped one, but whose public point was computed over the
+    /// curve's STANDARD generator.
+    ///
+    /// This is a NEGATIVE CONTROL. It is what a broken key generation routine
+    /// produces, and any assertion that passes it is not testing what it claims
+    /// to test. Nothing in the library builds keys this way.
+    ///
+    /// - Parameter mappedParams: a key carrying the mapped group.
+    static func impostorKeyOverStandardGenerator(mappedParams: OpaquePointer,
+                                                 scalarHex: String) -> OpaquePointer? {
+        guard let mappedEC = EVP_PKEY_get1_EC_KEY(mappedParams) else { return nil }
+        defer { EC_KEY_free(mappedEC) }
+        guard let mappedGroup = EC_KEY_get0_group(mappedEC) else { return nil }
+
+        var scalar: OpaquePointer?
+        guard BN_hex2bn(&scalar, scalarHex) > 0, let scalar else { return nil }
+        defer { BN_free(scalar) }
+
+        // The public point over the STANDARD generator of the same curve.
+        let nid = EC_GROUP_get_curve_name(mappedGroup)
+        guard let standardGroup = EC_GROUP_new_by_curve_name(nid) else { return nil }
+        defer { EC_GROUP_free(standardGroup) }
+        guard let point = EC_POINT_new(standardGroup) else { return nil }
+        defer { EC_POINT_free(point) }
+        guard EC_POINT_mul(standardGroup, point, scalar, nil, nil, nil) == 1 else { return nil }
+
+        // Now attach it to the MAPPED group, so the metadata lies.
+        guard let forged = EC_KEY_new() else { return nil }
+        defer { EC_KEY_free(forged) }
+        guard EC_KEY_set_group(forged, mappedGroup) == 1,
+              EC_KEY_set_private_key(forged, scalar) == 1,
+              EC_KEY_set_public_key(forged, point) == 1 else {
+            return nil
+        }
+        guard let pkey = EVP_PKEY_new() else { return nil }
+        guard EVP_PKEY_set1_EC_KEY(pkey, forged) == 1 else {
+            EVP_PKEY_free(pkey)
+            return nil
+        }
+        return pkey
+    }
+
+    /// The PRIVATE SCALAR of an elliptic-curve key. The caller frees it.
+    ///
+    /// Needed because reading a key's group metadata proves nothing about the
+    /// key: an implementation that generated the public point over the
+    /// STANDARD generator and then attached mapped-group metadata would look
+    /// identical. Only `Q == d.G` distinguishes them, and that needs `d`.
+    static func privateScalar(ofKey key: OpaquePointer) -> OpaquePointer? {
+        var scalar: OpaquePointer?
+        if EVP_PKEY_get_bn_param(key, "priv", &scalar) == 1, let scalar {
+            return scalar
+        }
+        // The parameter interface serves provider-native keys; the PACE
+        // ephemeral key is deliberately legacy, because it must carry a group
+        // whose generator was replaced.
+        guard let ecKey = EVP_PKEY_get1_EC_KEY(key) else { return nil }
+        defer { EC_KEY_free(ecKey) }
+        guard let stored = EC_KEY_get0_private_key(ecKey) else { return nil }
+        return BN_dup(stored)
+    }
+
+    /// `scalar . point` on the named curve, as an uncompressed point.
+    ///
+    /// The multiplication is by an explicit POINT, not by the group's stored
+    /// generator, so the caller chooses which generator the check is made
+    /// against — which is the entire point of the exercise.
+    static func multiply(nid: Int32, point: [UInt8], by scalar: OpaquePointer) -> [UInt8]? {
+        guard let group = EC_GROUP_new_by_curve_name(nid) else { return nil }
+        defer { EC_GROUP_free(group) }
+        guard let base = EC_POINT_new(group), let product = EC_POINT_new(group) else { return nil }
+        defer {
+            EC_POINT_free(base)
+            EC_POINT_free(product)
+        }
+        guard EC_POINT_oct2point(group, base, point, point.count, nil) == 1 else { return nil }
+        // product = 0.G + scalar.base
+        guard EC_POINT_mul(group, product, nil, base, scalar, nil) == 1 else { return nil }
+        return pointOctets(group: group, point: product)
+    }
+
     /// Computes `s.G + H` independently of the implementation under test, where
     /// `G` is the curve's standard generator and `H` the mapping shared secret
     /// point. This is BSI TR-03110 §3.4.1's Generic Mapping, written out.
