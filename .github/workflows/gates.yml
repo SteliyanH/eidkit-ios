@@ -1,0 +1,106 @@
+#
+# gates.yml — CI, running the SAME four gates war-council.yaml defines, in the
+# SAME order: constants -> analyze -> build -> tests.
+#
+# This workflow is deliberately NOT a divergent set of checks. Each job below
+# runs the literal command war-council.yaml names for that gate. If a gate
+# command in war-council.yaml changes, this file must change with it.
+#
+# No push, no tag, no release, no publish step exists here or ever should:
+# this workflow only builds and tests.
+#
+name: Gates
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+# A run superseded by a newer push on the same branch is cancelled rather than
+# left to finish, since this is a build/test gate, not a release artifact.
+concurrency:
+  group: gates-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ── Gate 1: constants ───────────────────────────────────────────────────
+  # MUST run before anything else (war-council.yaml: "FIRST, ahead of
+  # everything"). Needs the FULL commit history, not the default shallow
+  # clone, or the git-log-p history sweep silently checks nothing — exactly
+  # the "gate that passes while checking nothing" failure the law warns about.
+  constants:
+    name: constants
+    runs-on: macos-15
+    steps:
+      - name: Checkout with full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Run the no-card-constants gate
+        run: tools/no-card-constants.sh
+
+  # ── Gate 2: analyze ─────────────────────────────────────────────────────
+  analyze:
+    name: analyze
+    needs: constants
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Select Xcode 26.6
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "26.6"
+      - name: Install swiftlint
+        run: brew install swiftlint
+      - name: Run swiftlint --strict
+        run: swiftlint --strict
+
+  # ── Gate 3: build ───────────────────────────────────────────────────────
+  build:
+    name: build
+    needs: analyze
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Select Xcode 26.6
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "26.6"
+      # No Package.resolved is committed (it is gitignored on purpose — see
+      # .gitignore and war-council.yaml). This build genuinely re-resolves
+      # OpenSSL-Package and swift-asn1 to the latest version satisfying the
+      # declared ranges, every run.
+      - name: xcodebuild build
+        run: >-
+          xcodebuild build -scheme EIDKit
+          -destination 'generic/platform=iOS'
+          CODE_SIGNING_ALLOWED=NO
+
+  # ── Gate 4: tests ───────────────────────────────────────────────────────
+  # war-council.yaml pins the local destination to
+  # 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.0'. A GitHub-hosted
+  # runner's simulator runtimes will not necessarily include exactly OS 26.0,
+  # so the OS pin is dropped here and xcodebuild is left to resolve the
+  # newest installed runtime for that device name. This is a deliberate,
+  # narrow divergence from the law's literal destination string, driven by
+  # runner availability rather than a choice to test something different —
+  # the command, scheme and device name are otherwise identical.
+  tests:
+    name: tests
+    needs: build
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Select Xcode 26.6
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "26.6"
+      - name: xcodebuild test
+        run: >-
+          xcodebuild test -scheme EIDKit
+          -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+          CODE_SIGNING_ALLOWED=NO
