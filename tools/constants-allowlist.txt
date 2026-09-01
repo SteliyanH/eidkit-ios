@@ -1,0 +1,25 @@
+# no-card-constants.sh allowlist
+#
+# Format: <rule>|<path prefix, or * for everywhere>|<reason>
+#
+# THE BAR FOR AN ENTRY HERE IS HIGH. An entry is justified only when the
+# matched text is a citation of a published specification, or an obviously
+# invented example, and never when it is a real value someone wants to keep.
+# Widening a rule to silence a real hit defeats the only mechanism this
+# repository has for keeping card material out of a public history.
+#
+# Rules: fileIdentifiers, commandHeaders, statusWordOverride,
+#        signingKeyRef, paceKeyRef
+
+# The published JSON Schema documents the SHAPE of a profile and must show
+# example values for the fields it defines. Every value in it is invented and
+# corresponds to no real card; see the schema's own description field.
+signingKeyRef|Schema/card-profile.schema.json|invented example values in the published schema
+paceKeyRef|Schema/card-profile.schema.json|invented example values in the published schema
+fileIdentifiers|Schema/card-profile.schema.json|invented example values in the published schema
+
+# The API name manifest documents the profile contract for the Android twin
+# and quotes the same invented examples as the schema.
+signingKeyRef|docs/API-NAMES.md|invented example values, mirrored from the schema
+paceKeyRef|docs/API-NAMES.md|invented example values, mirrored from the schema
+fileIdentifiers|docs/API-NAMES.md|invented example values, mirrored from the schema
