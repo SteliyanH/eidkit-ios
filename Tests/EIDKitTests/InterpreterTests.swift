@@ -74,8 +74,11 @@ final class InterpreterTests: XCTestCase {
         // raw value WAS the card's key reference byte. A card with EC keys
         // would have failed with no diagnosis. Here the key type is a
         // parameter and the reference comes from the profile.
-        for (keyType, expectedReference, expectedLe) in [(CardKeyType.rsa, UInt8(0xE1), 512),
-                                                          (CardKeyType.ec, UInt8(0xE2), 256)] {
+        let cases: [(CardKeyType, UInt8, Int)] = [
+            (.rsa, 0xE1, 512),
+            (.ec, 0xE2, 256)
+        ]
+        for (keyType, expectedReference, expectedLe) in cases {
             let (_, interpreter, transport) = try makeSession(
                 script: establishSessionScript + signChallengeScript(signature: [0xAA])
             )

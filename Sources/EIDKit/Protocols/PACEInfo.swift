@@ -24,7 +24,7 @@ public enum PACEMappingType: Sendable, CustomStringConvertible {
     case gm // Generic Mapping
     case im // Integrated Mapping
     case cam // Chip Authentication Mapping
-    
+
     public var description: String {
         switch self {
         case .gm:
@@ -54,7 +54,7 @@ public final class PACEInfo: SecurityInfo {
     public static let paramIDECPBrainpoolP384R1 = 16
     public static let paramIDECPBrainpoolP512R1 = 17
     public static let paramIDECPNISTP521R1 = 18
-    
+
     static let allowedIdentifiers = [
         idPACEDHGM3DESCBCCBC,
         idPACEDHGMAESCBCCMAC128,
@@ -75,65 +75,60 @@ public final class PACEInfo: SecurityInfo {
         idPACEECDHCAMAESCBCCMAC128,
         idPACEECDHCAMAESCBCCMAC192,
         idPACEECDHCAMAESCBCCMAC256]
-    
-    var oid: String
-    var version: Int
-    var parameterId: Int?
-    
+
+    public let version: Int
+    public let parameterId: Int?
+
     // MARK: - OID validation
     static func checkRequiredIdentifier(_ oid: String) -> Bool {
         return allowedIdentifiers.contains(oid)
     }
-    
+
     // MARK: - Init
     init(oid: String, version: Int, parameterId: Int?) {
-        self.oid = oid
         self.version = version
         self.parameterId = parameterId
+        super.init(oid: oid)
     }
-    
+
     // MARK: - Public methods
-    public override func getObjectIdentifier() -> String {
-        return oid
+    override public func getProtocolOIDString() -> String {
+        return PACEInfo.toProtocolOIDString(oid: oid)
     }
-    
-    public override func getProtocolOIDString() -> String {
-        return PACEInfo.toProtocolOIDString(oid:oid)
-    }
-    
+
     public func getVersion() -> Int {
         return version
     }
-    
+
     public func getDomainId() throws -> UInt8 {
         guard let domainId = parameterId else { throw CardError.unsupportedDomainParameters(-1) }
         return UInt8(domainId)
     }
-    
+
     public func getParameterSpec() throws -> Int32 {
         return try PACEInfo.getParameterSpec(stdDomainParam: parameterId ?? -1)
     }
-    
+
     public func getMappingType() throws -> PACEMappingType {
         return try PACEInfo.toMappingType(oid: oid) // Either GM, CAM, or IM.
     }
-    
+
     public func getKeyAgreementAlgorithm() throws -> String {
         return try PACEInfo.toKeyAgreementAlgorithm(oid: oid) // Either DH or ECDH.
     }
-    
+
     public func getCipherAlgorithm() throws -> String {
         return try PACEInfo.toCipherAlgorithm(oid: oid) // Either DESede or AES.
     }
-    
+
     public func getDigestAlgorithm() throws -> String {
         return try PACEInfo.toDigestAlgorithm(oid: oid) // Either SHA-1 or SHA-256.
     }
-    
+
     public func getKeyLength() throws -> Int {
         return try PACEInfo.toKeyLength(oid: oid) // Of the enc cipher. Either 128, 192, or 256.
     }
-    
+
     /// Caller is required to free the returned EVP_PKEY value
     public func createMappingKey() throws -> OpaquePointer {
         // Freed by the caller once the mapping agreement is done.
@@ -143,8 +138,8 @@ public final class PACEInfo: SecurityInfo {
         switch try getKeyAgreementAlgorithm() {
         case "DH":
             Logger.pace.debug("Generating DH mapping keys")
-            //The EVP_PKEY_CTX_set_dh_rfc5114() and EVP_PKEY_CTX_set_dhx_rfc5114() macros are synonymous. They set the DH parameters to the values defined in RFC5114. The rfc5114 parameter must be 1, 2 or 3 corresponding to RFC5114 sections 2.1, 2.2 and 2.3. or 0 to clear the stored value. This macro can be called during parameter generation. The ctx must have a key type of EVP_PKEY_DHX. The rfc5114 parameter and the nid parameter are mutually exclusive.
-            var dhKey: OpaquePointer? = nil
+            // The EVP_PKEY_CTX_set_dh_rfc5114() and EVP_PKEY_CTX_set_dhx_rfc5114() macros are synonymous. They set the DH parameters to the values defined in RFC5114. The rfc5114 parameter must be 1, 2 or 3 corresponding to RFC5114 sections 2.1, 2.2 and 2.3. or 0 to clear the stored value. This macro can be called during parameter generation. The ctx must have a key type of EVP_PKEY_DHX. The rfc5114 parameter and the nid parameter are mutually exclusive.
+            var dhKey: OpaquePointer?
             switch try getParameterSpec() {
             case 0:
                 Logger.pace.debug("Using DH_get_1024_160")
@@ -163,29 +158,29 @@ public final class PACEInfo: SecurityInfo {
                 throw CardError.paceFailed(step: .mapNonce, reason: "unable to create DH mapping key")
             }
             defer { DH_free(dhKey) }
-            
+
             DH_generate_key(dhKey)
             EVP_PKEY_set1_DH(mappingKey, dhKey)
-            
+
         case "ECDH":
             let parameterSpec = try getParameterSpec()
             Logger.pace.debug("Generating ECDH mapping keys from parameterSpec - \(parameterSpec)")
             guard let ecKey = EC_KEY_new_by_curve_name(parameterSpec) else {
                 throw CardError.paceFailed(step: .mapNonce, reason: "unable to create EC mapping key")
             }
-            defer{ EC_KEY_free(ecKey) }
-            
+            defer { EC_KEY_free(ecKey) }
+
             EC_KEY_generate_key(ecKey)
             EVP_PKEY_set1_EC_KEY(mappingKey, ecKey)
         default:
             throw CardError.unsupportedKeyAgreementAlgorithm(oid)
         }
-        
+
         return mappingKey
     }
-    
+
     public static func getParameterSpec(stdDomainParam: Int) throws -> Int32 {
-        switch (stdDomainParam) {
+        switch stdDomainParam {
         case paramIDGFP1024x160:
             return 0 // "rfc5114_1024_160";
         case paramIDGFP2048x224:
@@ -197,28 +192,28 @@ public final class PACEInfo: SecurityInfo {
         case paramIDECPNISTP224R1:
             return NID_secp224r1 // "secp224r1";
         case paramIDECPNISTP256R1:
-            return NID_X9_62_prime256v1 //"secp256r1";
+            return NID_X9_62_prime256v1 // "secp256r1";
         case paramIDECPNISTP384R1:
             return NID_secp384r1 // "secp384r1";
         case paramIDECPBrainpoolP192R1:
-            return NID_brainpoolP192r1 //"brainpoolp192r1";
+            return NID_brainpoolP192r1 // "brainpoolp192r1";
         case paramIDECPBrainpoolP224R1:
             return NID_brainpoolP224r1 // "brainpoolp224r1";
         case paramIDECPBrainpoolP256R1:
             return NID_brainpoolP256r1 // "brainpoolp256r1";
         case paramIDECPBrainpoolP320R1:
-            return NID_brainpoolP320r1 //"brainpoolp320r1";
+            return NID_brainpoolP320r1 // "brainpoolp320r1";
         case paramIDECPBrainpoolP384R1:
-            return NID_brainpoolP384r1 //"brainpoolp384r1";
+            return NID_brainpoolP384r1 // "brainpoolp384r1";
         case paramIDECPBrainpoolP512R1:
-            return NID_brainpoolP512r1 //"";
+            return NID_brainpoolP512r1 // "";
         case paramIDECPNISTP521R1:
-            return NID_secp521r1 //"secp224r1";
+            return NID_secp521r1 // "secp224r1";
         default:
             throw CardError.unsupportedDomainParameters(stdDomainParam)
         }
     }
-    
+
     public static func toMappingType(oid: String) throws -> PACEMappingType {
         switch oid {
         case idPACEDHGM3DESCBCCBC,
@@ -247,7 +242,7 @@ public final class PACEInfo: SecurityInfo {
             throw CardError.unsupportedMappingType(oid)
         }
     }
-    
+
     /// Returns the key agreement algorithm - DH or ECDH for the given Chip Authentication oid
     /// - Parameter oid: the object identifier
     /// - Returns: key agreement algorithm
@@ -279,7 +274,7 @@ public final class PACEInfo: SecurityInfo {
             throw CardError.unsupportedKeyAgreementAlgorithm(oid)
         }
     }
-    
+
     /// Returns the cipher algorithm - DESede or AES for the given Chip Authentication oid
     /// - Parameter oid: the object identifier
     /// - Returns: the cipher algorithm type
@@ -311,7 +306,7 @@ public final class PACEInfo: SecurityInfo {
             throw CardError.unsupportedCipherAlgorithm(oid)
         }
     }
-    
+
     public static func toDigestAlgorithm(oid: String) throws -> String {
         switch oid {
         case idPACEDHGM3DESCBCCBC,
@@ -339,7 +334,7 @@ public final class PACEInfo: SecurityInfo {
             throw CardError.unsupportedDigestAlgorithm(oid)
         }
     }
-    
+
     /// Returns the key length in bits (128, 192, or 256) for the given Chip Authentication oid
     /// - Parameter oid: the object identifier
     /// - Returns: the key length in bits
@@ -372,49 +367,36 @@ public final class PACEInfo: SecurityInfo {
             throw CardError.unsupportedKeyLength(cipher: oid, keyLength: -1)
         }
     }
-    
+
+    /// The specification's readable protocol names, for logging only.
+    ///
+    /// A lookup table rather than a nineteen-arm switch. The pairs are exactly
+    /// those the transplanted switch declared, including two upstream
+    /// typographical slips in the Integrated Mapping entries, preserved so a
+    /// log line from this library still matches one from the source.
+    private static let protocolOIDNames: [String: String] = [
+        idPACEDHGM3DESCBCCBC: "id-PACE-DH-GM-3DES-CBC-CBC",
+        idPACEDHGMAESCBCCMAC128: "id-PACE-DH-GM-AES-CBC-CMAC-128",
+        idPACEDHGMAESCBCCMAC192: "id-PACE-DH-GM-AES-CBC-CMAC-192",
+        idPACEDHGMAESCBCCMAC256: "id-PACE-DH-GM-AES-CBC-CMAC-256",
+        idPACEDHIM3DESCBCCBC: "id-PACE-DH-IM-3DES-CBC-CBC",
+        idPACEDHIMAESCBCCMAC128: "id-PACE-DH-IM-AES-CBC-CMAC-128",
+        idPACEDHIMAESCBCCMAC192: "id-PACE-DH-IM-AES-CBC-CMAC-192",
+        idPACEDHIMAESCBCCMAC256: "id-PACE_DH-IM-AES-CBC-CMAC-256",
+        idPACEECDHGM3DESCBCCBC: "id-PACE-ECDH-GM-3DES-CBC-CBC",
+        idPACEECDHGMAESCBCCMAC128: "id-PACE-ECDH-GM-AES-CBC-CMAC-128",
+        idPACEECDHGMAESCBCCMAC192: "id-PACE-ECDH-GM-AES-CBC-CMAC-192",
+        idPACEECDHGMAESCBCCMAC256: "id-PACE-ECDH-GM-AES-CBC-CMAC-256",
+        idPACEECDHIM3DESCBCCBC: "id-PACE-ECDH-IM_3DES-CBC-CBC",
+        idPACEECDHIMAESCBCCMAC128: "id-PACE-ECDH-IM-AES-CBC-CMAC-128",
+        idPACEECDHIMAESCBCCMAC192: "id-PACE-ECDH-IM-AES-CBC-CMAC-192",
+        idPACEECDHIMAESCBCCMAC256: "id-PACE-ECDH-IM-AES-CBC-CMAC-256",
+        idPACEECDHCAMAESCBCCMAC128: "id-PACE-ECDH-CAM-AES-CBC-CMAC-128",
+        idPACEECDHCAMAESCBCCMAC192: "id-PACE-ECDH-CAM-AES-CBC-CMAC-192",
+        idPACEECDHCAMAESCBCCMAC256: "id-PACE-ECDH-CAM-AES-CBC-CMAC-256"
+    ]
+
     private static func toProtocolOIDString(oid: String) -> String {
-        switch oid {
-        case idPACEDHGM3DESCBCCBC:
-            return "id-PACE-DH-GM-3DES-CBC-CBC"
-        case idPACEDHGMAESCBCCMAC128:
-            return "id-PACE-DH-GM-AES-CBC-CMAC-128"
-        case idPACEDHGMAESCBCCMAC192:
-            return "id-PACE-DH-GM-AES-CBC-CMAC-192"
-        case idPACEDHGMAESCBCCMAC256:
-            return "id-PACE-DH-GM-AES-CBC-CMAC-256"
-        case idPACEDHIM3DESCBCCBC:
-            return "id-PACE-DH-IM-3DES-CBC-CBC"
-        case idPACEDHIMAESCBCCMAC128:
-            return "id-PACE-DH-IM-AES-CBC-CMAC-128"
-        case idPACEDHIMAESCBCCMAC192:
-            return "id-PACE-DH-IM-AES-CBC-CMAC-192"
-        case idPACEDHIMAESCBCCMAC256:
-            return "id-PACE_DH-IM-AES-CBC-CMAC-256"
-        case idPACEECDHGM3DESCBCCBC:
-            return "id-PACE-ECDH-GM-3DES-CBC-CBC"
-        case idPACEECDHGMAESCBCCMAC128:
-            return "id-PACE-ECDH-GM-AES-CBC-CMAC-128"
-        case idPACEECDHGMAESCBCCMAC192:
-            return "id-PACE-ECDH-GM-AES-CBC-CMAC-192"
-        case idPACEECDHGMAESCBCCMAC256:
-            return "id-PACE-ECDH-GM-AES-CBC-CMAC-256"
-        case idPACEECDHIM3DESCBCCBC:
-            return "id-PACE-ECDH-IM_3DES-CBC-CBC"
-        case idPACEECDHIMAESCBCCMAC128:
-            return "id-PACE-ECDH-IM-AES-CBC-CMAC-128"
-        case idPACEECDHIMAESCBCCMAC192:
-            return "id-PACE-ECDH-IM-AES-CBC-CMAC-192"
-        case idPACEECDHIMAESCBCCMAC256:
-            return "id-PACE-ECDH-IM-AES-CBC-CMAC-256"
-        case idPACEECDHCAMAESCBCCMAC128:
-            return "id-PACE-ECDH-CAM-AES-CBC-CMAC-128"
-        case idPACEECDHCAMAESCBCCMAC192:
-            return "id-PACE-ECDH-CAM-AES-CBC-CMAC-192"
-        case idPACEECDHCAMAESCBCCMAC256:
-            return "id-PACE-ECDH-CAM-AES-CBC-CMAC-256"
-        default:
-            return oid
-        }
+        protocolOIDNames[oid] ?? oid
     }
 }

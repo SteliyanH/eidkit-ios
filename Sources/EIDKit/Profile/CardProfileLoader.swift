@@ -243,7 +243,6 @@ public enum CardProfileLoader {
         }
     }
 
-    // swiftlint:disable:next cyclomatic_complexity
     private static func parseStep(_ cursor: JSONCursor) throws -> ProfileStep {
         try cursor.requireOnly([
             "op", "file", "wholeFile", "into", "p1", "p2", "keyRef",

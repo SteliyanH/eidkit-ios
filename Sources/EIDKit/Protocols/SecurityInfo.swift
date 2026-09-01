@@ -58,14 +58,26 @@ public class SecurityInfo {
     static let idPACEECDHCAMAESCBCCMAC192 = idPACEECDHCAM + ".3"
     static let idPACEECDHCAMAESCBCCMAC256 = idPACEECDHCAM + ".4"
 
+    /// The object identifier this security info declares.
+    public let oid: String
+
+    init(oid: String) {
+        self.oid = oid
+    }
+
     /// The raw object identifier this security info declares.
+    ///
+    /// Concrete. The source made this and `getProtocolOIDString()` abstract
+    /// methods that trapped when called on the base class; storing the
+    /// identifier here removes both traps and the abstraction that needed them.
     public func getObjectIdentifier() -> String {
-        preconditionFailure("SecurityInfo.getObjectIdentifier must be overridden")
+        oid
     }
 
     /// The specification's readable name for the protocol, for logging.
+    /// Subclasses that know a friendly name override this.
     public func getProtocolOIDString() -> String {
-        preconditionFailure("SecurityInfo.getProtocolOIDString must be overridden")
+        oid
     }
 
     /// Builds a `SecurityInfo` from a parsed ASN.1 node, or nil for protocols

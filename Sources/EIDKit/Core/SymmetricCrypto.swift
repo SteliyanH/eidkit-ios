@@ -37,7 +37,7 @@ public func aesEncrypt(key: [UInt8], message: [UInt8], iv: [UInt8]) -> [UInt8] {
     let algorithm: CCAlgorithm = CCAlgorithm(kCCAlgorithmAES)
     let options: CCOptions = CCOptions(0)
     var numBytesEncrypted = 0
-    
+
     var cryptStatus = CCCryptorStatus(kCCSuccess)
     key.withUnsafeBytes { keyBytes in
         message.withUnsafeBytes { dataBytes in
@@ -58,7 +58,7 @@ public func aesEncrypt(key: [UInt8], message: [UInt8], iv: [UInt8]) -> [UInt8] {
             }
         }
     }
-    
+
     if cryptStatus == kCCSuccess {
         cryptData.count = Int(numBytesEncrypted)
         return [UInt8](cryptData)
@@ -87,7 +87,7 @@ public func aesDecrypt(key: [UInt8], message: [UInt8], iv: [UInt8]) -> [UInt8] {
     let algorithm: CCAlgorithm = UInt32(kCCAlgorithmAES)
     let options: CCOptions = UInt32(0)
     var numBytesEncrypted = 0
-    
+
     let cryptStatus = fixedKey.withUnsafeBytes { keyBytes in
         message.withUnsafeBytes { dataBytes in
             cryptData.withUnsafeMutableBytes { cryptBytes in
@@ -105,7 +105,7 @@ public func aesDecrypt(key: [UInt8], message: [UInt8], iv: [UInt8]) -> [UInt8] {
             }
         }
     }
-    
+
     if cryptStatus == kCCSuccess {
         cryptData.count = Int(numBytesEncrypted)
         return [UInt8](cryptData)
@@ -129,7 +129,7 @@ public func aesECBEncrypt(key: [UInt8], message: [UInt8]) -> [UInt8] {
     let algorithm: CCAlgorithm = CCAlgorithm(kCCAlgorithmAES)
     let options: CCOptions = CCOptions(kCCOptionECBMode)
     var numBytesEncrypted = 0
-    
+
     let cryptStatus = key.withUnsafeBytes { keyBytes in
         message.withUnsafeBytes { dataBytes in
             cryptData.withUnsafeMutableBytes { cryptBytes in
@@ -147,7 +147,7 @@ public func aesECBEncrypt(key: [UInt8], message: [UInt8]) -> [UInt8] {
             }
         }
     }
-    
+
     if cryptStatus == kCCSuccess {
         cryptData.count = Int(numBytesEncrypted)
         return [UInt8](cryptData)
@@ -176,7 +176,7 @@ public func tripleDESEncrypt(key: [UInt8], message: [UInt8], iv: [UInt8]) -> [UI
     let algorithm: CCAlgorithm = UInt32(kCCAlgorithm3DES)
     let options: CCOptions = UInt32(0)
     var numBytesEncrypted = 0
-    
+
     let cryptStatus = fixedKey.withUnsafeBytes {keyBytes in
         message.withUnsafeBytes { dataBytes in
             iv.withUnsafeBytes { ivBytes in
@@ -196,7 +196,7 @@ public func tripleDESEncrypt(key: [UInt8], message: [UInt8], iv: [UInt8]) -> [UI
             }
         }
     }
-    
+
     if cryptStatus == kCCSuccess {
         cryptData.count = Int(numBytesEncrypted)
         return [UInt8](cryptData)
@@ -225,7 +225,7 @@ public func tripleDESDecrypt(key: [UInt8], message: [UInt8], iv: [UInt8]) -> [UI
     let algorithm: CCAlgorithm = UInt32(kCCAlgorithm3DES)
     let options: CCOptions = UInt32(0)
     var numBytesEncrypted = 0
-    
+
     let cryptStatus = fixedKey.withUnsafeBytes { keyBytes in
         message.withUnsafeBytes { dataBytes in
             cryptData.withUnsafeMutableBytes { cryptBytes in
@@ -240,11 +240,11 @@ public func tripleDESDecrypt(key: [UInt8], message: [UInt8], iv: [UInt8]) -> [UI
                         cryptBytes.bindMemory(to: UInt8.self).baseAddress,
                         cryptLen,
                         &numBytesEncrypted)
-                
+
             }
         }
     }
-    
+
     if cryptStatus == kCCSuccess {
         cryptData.count = Int(numBytesEncrypted)
         return [UInt8](cryptData)
@@ -269,7 +269,7 @@ public func desEncrypt(key: [UInt8], message: [UInt8], iv: [UInt8], options: UIn
     let algorithm: CCAlgorithm = UInt32(kCCAlgorithmDES)
     let options: CCOptions = options
     var numBytesEncrypted = 0
-    
+
     let cryptStatus = key.withUnsafeBytes { keyBytes in
         message.withUnsafeBytes { dataBytes in
             iv.withUnsafeBytes { ivBytes in
@@ -289,7 +289,7 @@ public func desEncrypt(key: [UInt8], message: [UInt8], iv: [UInt8], options: UIn
             }
         }
     }
-    
+
     if cryptStatus == kCCSuccess {
         cryptData.count = Int(numBytesEncrypted)
         return [UInt8](cryptData)
@@ -314,10 +314,10 @@ public func desDecrypt(key: [UInt8], message: [UInt8], iv: [UInt8], options: UIn
     let algorithm: CCAlgorithm = UInt32(kCCAlgorithmDES)
     let options: CCOptions = options
     var numBytesEncrypted = 0
-    
+
     let cryptStatus = key.withUnsafeBytes { keyBytes in
         message.withUnsafeBytes { dataBytes in
-            iv.withUnsafeBytes { ivBytes in
+            iv.withUnsafeBytes { _ in
                 cryptData.withUnsafeMutableBytes { cryptBytes in
                     CCCrypt(operation,
                             algorithm,
@@ -334,7 +334,7 @@ public func desDecrypt(key: [UInt8], message: [UInt8], iv: [UInt8], options: UIn
             }
         }
     }
-    
+
     if cryptStatus == kCCSuccess {
         cryptData.count = Int(numBytesEncrypted)
         return [UInt8](cryptData)

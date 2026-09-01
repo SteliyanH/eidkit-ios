@@ -48,7 +48,8 @@ public struct SecureMessagingSessionKeyGenerator {
                           keyLength: Int,
                           nonce: [UInt8]? = nil,
                           mode: Mode,
-                          paceKeyReference: UInt8 = SecureMessagingSessionKeyGenerator.noPACEKeyReference) throws -> [UInt8] {
+                          paceKeyReference: UInt8 = Self.noPACEKeyReference
+    ) throws -> [UInt8] {
         let digestAlgo = try inferDigestAlgorithmFromCipherAlgorithmForKeyDerivation(
             cipherAlg: cipherAlgName,
             keyLength: keyLength
