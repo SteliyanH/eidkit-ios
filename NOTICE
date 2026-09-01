@@ -1,0 +1,108 @@
+EIDKit
+======
+
+Copyright (c) 2026 the EIDKit authors.
+Licensed under the MIT License; see the LICENSE file.
+
+
+Third-party code included in this repository
+--------------------------------------------
+
+### AndyQ/NFCPassportReader
+
+A substantial part of this library is DERIVED FROM AndyQ/NFCPassportReader:
+
+    https://github.com/AndyQ/NFCPassportReader
+
+That project is licensed under the MIT License. Its copyright notice and
+permission text are reproduced in full below and apply to the derived files
+listed after it.
+
+This is a correction of the record. The immediate predecessor of this code —
+a private application, which is not named here — carried these
+files WITHOUT the upstream notice: it had been stripped and replaced with an
+in-house authorship header. Restoring the attribution was a precondition of
+publishing this repository at all.
+
+    MIT License
+
+    Copyright (c) 2019 Andy Qua
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
+#### Files derived from AndyQ/NFCPassportReader
+
+Each of these carries a per-file attribution header naming the upstream source
+and how far it has diverged.
+
+    Sources/EIDKit/Core/Bytes.swift
+    Sources/EIDKit/Core/CardError.swift
+    Sources/EIDKit/Core/Hashing.swift
+    Sources/EIDKit/Core/Logging.swift
+    Sources/EIDKit/Core/MessageAuthentication.swift
+    Sources/EIDKit/Core/SymmetricCrypto.swift
+    Sources/EIDKit/OpenSSL/OpenSSLUtils.swift
+    Sources/EIDKit/OpenSSL/SimpleASN1DumpParser.swift
+    Sources/EIDKit/OpenSSL/X509Wrapper.swift
+    Sources/EIDKit/Protocols/CardAccess.swift
+    Sources/EIDKit/Protocols/PACEHandler.swift
+    Sources/EIDKit/Protocols/PACEInfo.swift
+    Sources/EIDKit/Protocols/SecureMessaging.swift
+    Sources/EIDKit/Protocols/SecureMessagingSessionKeyGenerator.swift
+    Sources/EIDKit/Protocols/SecurityInfo.swift
+    Sources/EIDKit/Transport/APDU.swift
+
+Files derived from upstream code that this extraction DELETED, and which
+therefore appear in this repository's history but not in its working tree:
+BACHandler, ChipAuthenticationHandler, NFCPassportModel, DataGroupParser and
+the ICAO 9303 data group and document security object types.
+
+The remaining files in Sources/ — the transport decorator chain, the card
+session, the card profile schema, loader and step interpreter, the operations
+layer and the typed error taxonomy — are original to this project.
+
+
+Dependencies
+------------
+
+Fetched at build time, not vendored here.
+
+  * OpenSSL, via https://github.com/krzyzanowskim/OpenSSL-Package
+    Apache License 2.0 (OpenSSL 3.x). Required for Brainpool curves, which
+    CryptoKit does not provide and which BSI TR-03110 makes the default for
+    PACE domain parameters.
+
+  * swift-asn1, via https://github.com/apple/swift-asn1
+    Apache License 2.0.
+
+
+Specifications
+--------------
+
+This library implements publicly published standards. No non-public interface
+specification for any particular card is reproduced here, and no card-specific
+identifier, key reference or status word reinterpretation appears anywhere in
+this repository. Those live only in the private card profiles of consuming
+applications. See tools/no-card-constants.sh, which enforces this over both the
+working tree and the full commit history.
+
+  * ISO/IEC 7816-4 and ISO/IEC 7816-8
+  * ICAO Doc 9303
+  * BSI TR-03110 and BSI TR-03111
+  * BSI TR-SAC 1.01

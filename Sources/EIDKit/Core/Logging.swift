@@ -2,6 +2,9 @@
 //  Logging.swift
 //  EIDKit
 //
+//  Derived from github.com/AndyQ/NFCPassportReader (MIT), file
+//  Sources/NFCPassportReader/Utils/Logging.swift. See NOTICE.
+//
 //  SPDX-License-Identifier: MIT
 //
 

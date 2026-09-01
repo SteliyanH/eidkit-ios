@@ -2,6 +2,13 @@
 //  CardError.swift
 //  EIDKit
 //
+//  Descended from github.com/AndyQ/NFCPassportReader (MIT), file
+//  Sources/NFCPassportReader/Enums/NFCPassportReaderError.swift. See NOTICE.
+//
+//  Rewritten rather than transplanted: the upstream enum carried an English
+//  sentence per case and callers compared against it. The case NAMES are
+//  recognisably its descendants, so the attribution stands.
+//
 //  SPDX-License-Identifier: MIT
 //
 

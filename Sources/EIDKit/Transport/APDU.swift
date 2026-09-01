@@ -2,6 +2,12 @@
 //  APDU.swift
 //  EIDKit
 //
+//  ResponseAPDU is derived from github.com/AndyQ/NFCPassportReader (MIT),
+//  file Sources/NFCPassportReader/ResponseAPDU.swift. See NOTICE.
+//
+//  CommandAPDU is original: upstream passes CoreNFC's own NFCISO7816APDU
+//  around, which cannot exist without a card and so cannot be tested.
+//
 //  SPDX-License-Identifier: MIT
 //
 
