@@ -148,7 +148,7 @@ public struct CardCertificate: Hashable, Sendable {
         self.derBytes = der
         self.subjectName = fields.subject
         self.issuerName = fields.issuer
-        self.serialNumber = binToHexRep(fields.serialNumber)
+        self.serialNumber = fields.serialNumber.text
         self.notBefore = fields.notBefore
         self.notAfter = fields.notAfter
         self.signatureAlgorithm = fields.signatureAlgorithm

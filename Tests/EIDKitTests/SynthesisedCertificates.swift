@@ -52,12 +52,16 @@ enum SynthesisedCertificates {
     ///   - subject: the distinguished name, in the order the attributes should
     ///     appear in the encoding (least specific first, as X.509 encodes them).
     ///   - serial: the serial as big-endian magnitude octets.
+    ///   - negativeSerial: renders the serial as a negative integer. RFC 5280
+    ///     forbids it and real authorities have issued it anyway, which is why
+    ///     the reader has to render it unambiguously.
     ///   - notBefore: seconds from now for the start of validity.
     ///   - notAfter: seconds from now for the end of validity.
     /// - Returns: the DER encoding, or nil when OpenSSL refused to build it.
     static func certificate(subject: [Attribute],
                             key kind: KeyKind = .rsa2048,
                             serial: [UInt8] = [0x2A],
+                            negativeSerial: Bool = false,
                             notBefore: Int = -3600,
                             notAfter: Int = 3600) -> [UInt8]? {
         guard let key = makeKey(kind) else { return nil }
@@ -67,7 +71,7 @@ enum SynthesisedCertificates {
 
         // Version 3. The field is zero-based, so v3 is the integer 2.
         guard X509_set_version(certificate, 2) == 1 else { return nil }
-        guard setSerial(certificate, serial) else { return nil }
+        guard setSerial(certificate, serial, negative: negativeSerial) else { return nil }
         guard X509_gmtime_adj(X509_getm_notBefore(certificate), notBefore) != nil,
               X509_gmtime_adj(X509_getm_notAfter(certificate), notAfter) != nil else {
             return nil
@@ -115,9 +119,14 @@ enum SynthesisedCertificates {
         return key
     }
 
-    private static func setSerial(_ certificate: OpaquePointer, _ serial: [UInt8]) -> Bool {
+    private static func setSerial(_ certificate: OpaquePointer,
+                                  _ serial: [UInt8],
+                                  negative: Bool) -> Bool {
         guard let bignum = BN_bin2bn(serial, Int32(serial.count), nil) else { return false }
         defer { BN_free(bignum) }
+        // BN_bin2bn reads a MAGNITUDE; the sign is a separate field, which is
+        // the whole reason the reader has to read it separately too.
+        BN_set_negative(bignum, negative ? 1 : 0)
         guard let asn1 = BN_to_ASN1_INTEGER(bignum, nil) else { return false }
         defer { ASN1_INTEGER_free(asn1) }
         return X509_set_serialNumber(certificate, asn1) == 1

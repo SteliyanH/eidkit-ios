@@ -37,13 +37,46 @@
 import Foundation
 import OpenSSL
 
+/// A certificate serial number: a magnitude and a sign, kept apart.
+///
+/// THEY MUST BE KEPT APART. `ASN1_INTEGER_to_BN` yields a BIGNUM that carries
+/// its sign in a separate field, and `BN_bn2bin` writes the MAGNITUDE only — so
+/// rendering the magnitude alone makes serial -1 and serial +1 the same string,
+/// and makes serial 0 the empty string (`BN_num_bits` is 0, so there are no
+/// octets at all). This is the identifier a host application shows a user, and
+/// it arrives from a card nobody controls. Two distinct certificates must never
+/// render the same one.
+///
+/// RFC 5280 §4.1.2.2 requires a positive, non-zero serial, so both cases are
+/// malformed. They are RENDERED rather than rejected: real certificate
+/// authorities have historically issued both, and refusing to read such a
+/// certificate would take a card that works today and make it unreadable, to no
+/// one's benefit.
+struct CertificateSerialNumber: Hashable, Sendable {
+    /// Big-endian magnitude octets, no leading zeros. Empty means zero.
+    let magnitude: [UInt8]
+    let isNegative: Bool
+
+    /// Uppercase hexadecimal, most significant octet first, with a leading `-`
+    /// when negative and `00` for zero.
+    ///
+    /// This is exactly what `openssl x509 -serial` prints — verified against it
+    /// for -1 (`-01`), 0 (`00`), 1 (`01`) and -0xD1E2 (`-D1E2`) — so a user
+    /// comparing what this library shows against the reference tool sees the
+    /// same string.
+    var text: String {
+        guard !magnitude.isEmpty else { return "00" }
+        return (isNegative ? "-" : "") + binToHexRep(magnitude)
+    }
+}
+
 /// The fields an X.509 certificate carries, read through OpenSSL.
 ///
 /// A plain value: no pointer, no lifetime, no `deinit`.
 struct OpenSSLCertificateFields: Hashable, Sendable {
     let subject: String
     let issuer: String
-    /// The serial as its big-endian magnitude octets — NOT as a Swift integer.
+    /// The serial as a magnitude and a sign — NOT as a Swift integer.
     ///
     /// The predecessor rendered this with
     /// `String(ASN1_INTEGER_get(...), radix: 10)`. `ASN1_INTEGER_get` returns a
@@ -52,7 +85,7 @@ struct OpenSSLCertificateFields: Hashable, Sendable {
     /// permits up to 20 octets, and which public CAs are required to use —
     /// displayed as "-1". `CertificateParityTests` demonstrates that on a
     /// 20-octet serial rather than asserting it.
-    let serialNumber: [UInt8]
+    let serialNumber: CertificateSerialNumber
     let notBefore: Date
     let notAfter: Date
     /// OpenSSL's long name for the signature algorithm, e.g.
@@ -135,20 +168,22 @@ enum OpenSSLCertificateReader {
         )
     }
 
-    /// The serial as big-endian magnitude octets.
+    /// The serial, as a magnitude and a sign.
     ///
     /// Through `ASN1_INTEGER_to_BN` rather than `ASN1_INTEGER_get`, which is
-    /// what makes serials above 63 bits readable at all. The result carries no
-    /// DER sign-padding byte, which is what `openssl x509 -serial` prints and
-    /// what swift-certificates' `SerialNumber.bytes` holds — that is why the two
-    /// paths are directly comparable.
-    private static func serialNumber(of certificate: OpaquePointer) -> [UInt8] {
+    /// what makes serials above 63 bits readable at all. The magnitude carries
+    /// no DER sign-padding byte, which is what `openssl x509 -serial` prints.
+    ///
+    /// `BN_is_negative` is read SEPARATELY because `BN_bn2bin` does not encode
+    /// the sign — see `CertificateSerialNumber` for why dropping it collides.
+    private static func serialNumber(of certificate: OpaquePointer) -> CertificateSerialNumber {
         guard let serial = X509_get_serialNumber(certificate),
               let bignum = ASN1_INTEGER_to_BN(serial, nil) else {
-            return []
+            return CertificateSerialNumber(magnitude: [], isNegative: false)
         }
         defer { BN_free(bignum) }
-        return OpenSSLUtils.bignumToBytes(bignum)
+        return CertificateSerialNumber(magnitude: OpenSSLUtils.bignumToBytes(bignum),
+                                       isNegative: BN_is_negative(bignum) == 1)
     }
 
     private static func signatureAlgorithm(of certificate: OpaquePointer) -> String? {
@@ -209,11 +244,15 @@ enum OpenSSLCertificateReader {
     /// compare, sort or localise. `timegm` and not `mktime`: an X.509 time is
     /// UTC, and reading it in the device's local zone would shift every
     /// certificate's validity window by the offset of wherever the phone is.
+    /// `timegm`'s return value is NOT checked against -1, deliberately.
+    /// -1 is a perfectly legitimate instant — 1969-12-31T23:59:59Z — so treating
+    /// it as failure would reject a valid certificate for the value of one
+    /// second. Validation is `ASN1_TIME_to_tm`'s job and has already happened
+    /// on the line above: if it returned 1 the fields are a well-formed UTC or
+    /// generalised time, and `timegm` is then a total function on them.
     private static func date(from time: UnsafePointer<ASN1_TIME>) -> Date? {
         var components = tm()
         guard ASN1_TIME_to_tm(time, &components) == 1 else { return nil }
-        let seconds = timegm(&components)
-        guard seconds != -1 else { return nil }
-        return Date(timeIntervalSince1970: TimeInterval(seconds))
+        return Date(timeIntervalSince1970: TimeInterval(timegm(&components)))
     }
 }

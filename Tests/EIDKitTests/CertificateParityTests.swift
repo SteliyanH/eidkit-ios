@@ -57,9 +57,13 @@ final class CertificateParityTests: XCTestCase {
     private func synthesise(_ subject: [Attribute],
                             key: SynthesisedCertificates.KeyKind = .rsa2048,
                             serial: [UInt8] = [0x2A],
+                            negative: Bool = false,
                             file: StaticString = #filePath,
                             line: UInt = #line) throws -> [UInt8] {
-        try XCTUnwrap(SynthesisedCertificates.certificate(subject: subject, key: key, serial: serial),
+        try XCTUnwrap(SynthesisedCertificates.certificate(subject: subject,
+                                                          key: key,
+                                                          serial: serial,
+                                                          negativeSerial: negative),
                       "the synthesiser could not build a certificate",
                       file: file, line: line)
     }
@@ -275,6 +279,80 @@ final class CertificateParityTests: XCTestCase {
 
     // Defect 3, trailing bytes after a complete certificate, is held by
     // CertificateHostileInputTests.testTrailingGarbageIsRejected.
+
+    // MARK: - Serial numbers must be unambiguous
+
+    /// THE COLLISION. Serial -1 and serial +1 are different certificates and
+    /// must not render the same string.
+    ///
+    /// `ASN1_INTEGER_to_BN` yields a BIGNUM whose sign is a separate field, and
+    /// `BN_bn2bin` writes the magnitude only — so a reader that ignores the sign
+    /// renders both as "01". This is the identifier a host shows a user as
+    /// identity, and it comes off a card nobody controls.
+    func testSerialsOfOppositeSignDoNotCollide() throws {
+        let positive = try CardCertificate(
+            derEncoded: try synthesise(plainName, serial: [0x01], negative: false))
+        let negative = try CardCertificate(
+            derEncoded: try synthesise(plainName, serial: [0x01], negative: true))
+
+        XCTAssertEqual(positive.serialNumber, "01")
+        XCTAssertEqual(negative.serialNumber, "-01")
+        XCTAssertNotEqual(positive.serialNumber, negative.serialNumber,
+                          "serial +1 and serial -1 render identically")
+    }
+
+    /// A zero serial must render as something, not as the empty string.
+    ///
+    /// `BN_num_bits` is 0 for zero, so the magnitude has no octets at all and a
+    /// naive renderer produces "". RFC 5280 forbids a zero serial; this reads it
+    /// anyway rather than refusing a card that would otherwise work.
+    func testAZeroSerialRendersAsZeroAndNotAsNothing() throws {
+        let certificate = try CardCertificate(derEncoded: try synthesise(plainName, serial: [0x00]))
+        XCTAssertEqual(certificate.serialNumber, "00")
+        XCTAssertFalse(certificate.serialNumber.isEmpty)
+        XCTAssertEqual(certificate.fields()[.serialNumber], "00")
+    }
+
+    /// Every serial in a set of distinct values renders to a distinct string.
+    ///
+    /// Stated as the property rather than as a list of cases, because the
+    /// property is what matters: no two distinct serials may collide.
+    func testDistinctSerialsRenderDistinctly() throws {
+        let cases: [([UInt8], Bool)] = [
+            ([0x00], false),
+            ([0x01], false), ([0x01], true),
+            ([0x2A], false), ([0x2A], true),
+            ([0xD1, 0xE2], false), ([0xD1, 0xE2], true),
+            ([0x5A, 0x6B, 0x7C, 0x8D, 0x9E, 0x0F, 0x1A, 0x2B, 0x3C, 0x4D,
+              0x5E, 0x6F, 0x70, 0x81, 0x92, 0x93, 0xA4, 0xB5, 0xC6, 0xD7], false)
+        ]
+        var rendered: [String: String] = [:]
+        for (magnitude, negative) in cases {
+            let label = "\(negative ? "-" : "+")\(binToHexRep(magnitude))"
+            let der = try synthesise(plainName, serial: magnitude, negative: negative)
+            let text = try CardCertificate(derEncoded: der).serialNumber
+            if let clash = rendered[text] {
+                XCTFail("serial \(label) and serial \(clash) both render as \"\(text)\"")
+            }
+            rendered[text] = label
+        }
+        XCTAssertEqual(rendered.count, cases.count)
+    }
+
+    /// The rendering matches `openssl x509 -serial`, which is the tool a user
+    /// would check it against.
+    func testTheSerialRenderingMatchesTheReferenceTool() throws {
+        let expectations: [([UInt8], Bool, String)] = [
+            ([0x01], false, "01"),
+            ([0x01], true, "-01"),
+            ([0x00], false, "00"),
+            ([0xD1, 0xE2], true, "-D1E2")
+        ]
+        for (magnitude, negative, expected) in expectations {
+            let der = try synthesise(plainName, serial: magnitude, negative: negative)
+            XCTAssertEqual(try CardCertificate(derEncoded: der).serialNumber, expected)
+        }
+    }
 
     // MARK: - Name rendering
 
