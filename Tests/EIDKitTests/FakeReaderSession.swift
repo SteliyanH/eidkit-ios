@@ -161,3 +161,39 @@ final class FakeSessionFactory: CardReaderSessionFactory, @unchecked Sendable {
         return session
     }
 }
+
+/// A one-shot gate, for holding one task open while another does something.
+///
+/// `XCTestExpectation` cannot be used for this: it is a non-`Sendable` class, so
+/// capturing one inside a `Task` closure is exactly the race Swift 6 rejects.
+/// This is the same idea with the synchronisation stated.
+final class TestGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    /// Lets every current and future waiter through.
+    func open() {
+        lock.lock()
+        isOpen = true
+        let pending = waiters
+        waiters = []
+        lock.unlock()
+        // Resumed outside the lock: `resume` schedules another task.
+        pending.forEach { $0.resume() }
+    }
+
+    /// Suspends until `open()` is called. Returns immediately if it already was.
+    func wait() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            lock.lock()
+            if isOpen {
+                lock.unlock()
+                continuation.resume()
+            } else {
+                waiters.append(continuation)
+                lock.unlock()
+            }
+        }
+    }
+}

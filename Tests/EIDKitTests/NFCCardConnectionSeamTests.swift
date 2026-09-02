@@ -23,52 +23,7 @@ import XCTest
 /// what `FakeReaderSession.resumeCount` and the `await` completing at all,
 /// together, establish — a second resume of a `CheckedContinuation` traps the
 /// process, so a test that finishes has already proven there was no second one.
-final class NFCCardConnectionSeamTests: XCTestCase {
-
-    // MARK: - Helpers
-
-    private func makeConnection(_ factory: FakeSessionFactory) -> NFCCardConnection {
-        NFCCardConnection(sessionFactory: factory) { status in
-            switch status {
-            case .waitingForCard: return "waiting"
-            case .connected: return "connected"
-            case .success: return "done"
-            case .failed: return "failed"
-            default: return nil
-            }
-        }
-    }
-
-    private func workingTransport() -> CardTransport {
-        ScriptedCardTransport(script: [
-            .init(response: ResponseAPDU(data: [], sw1: 0x90, sw2: 0x00))
-        ])
-    }
-
-    /// Runs `withTransport` and returns what it threw, or nil when it returned.
-    private func failure(of connection: NFCCardConnection) async -> Error? {
-        do {
-            _ = try await connection.withTransport { _ in 0 }
-            return nil
-        } catch {
-            return error
-        }
-    }
-
-    private func assertTransportError(_ error: Error?,
-                                      _ expected: TransportError,
-                                      file: StaticString = #filePath,
-                                      line: UInt = #line) {
-        guard let error else {
-            XCTFail("expected \(expected), but the call succeeded", file: file, line: line)
-            return
-        }
-        if let cardError = error as? CardError {
-            XCTAssertEqual(cardError, .transport(expected), file: file, line: line)
-        } else {
-            XCTAssertEqual(error as? TransportError, expected, file: file, line: line)
-        }
-    }
+final class NFCCardConnectionSeamTests: NFCCardConnectionTestCase {
 
     // MARK: - Path 1: became active
 

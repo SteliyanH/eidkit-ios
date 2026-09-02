@@ -79,6 +79,24 @@ public final class NFCCardConnection: NSObject, CardConnection, @unchecked Senda
     private let sessionFactory: CardReaderSessionFactory
 
     private let lock = NSLock()
+    /// Whether a `withTransport` call is in flight.
+    ///
+    /// EXPLICIT, AND NOT DERIVED FROM THE CONTINUATION. It used to be inferred
+    /// from `pendingConnect?.isPending`, and that was wrong twice over:
+    ///
+    ///   * the continuation is not installed until INSIDE
+    ///     `withCheckedThrowingContinuation`, which runs AFTER the guard. A
+    ///     second caller arriving in that window saw `isPending == false`,
+    ///     passed the guard and overwrote `pendingConnect` — and since
+    ///     `claimPendingConnect` only ever reaches the CURRENT one, the first
+    ///     caller's continuation became unreachable and its task hung forever.
+    ///   * `claim()` nils the continuation, so `isPending` went false again the
+    ///     moment a card was found — permitting a second connect while the
+    ///     first call's body was still running against the live session.
+    ///
+    /// Set by `beginOperation()` before anything else happens and cleared by
+    /// `endOperation()` when the whole call finishes, which closes both.
+    private var isOperationInFlight = false
     /// The live reader session, or nil when there is none. Cleared BEFORE the
     /// session is told to invalidate — see `discardSession(_:)`.
     private var session: CardReaderSession?
@@ -99,17 +117,33 @@ public final class NFCCardConnection: NSObject, CardConnection, @unchecked Senda
         super.init()
     }
 
+    /// - Throws: always a `CardError`, and specifically `CardError.transport`
+    ///   for every failure this class raises itself. The taxonomy is uniform on
+    ///   purpose: an earlier version threw a bare `TransportError` on the
+    ///   immediate failures and `CardError.transport` on the delegate ones, so a
+    ///   host had to catch two types to handle one class of problem, and a drift
+    ///   between them was invisible. Errors thrown by `body` pass through
+    ///   untouched — those belong to the caller.
     public func withTransport<T>(_ body: (CardTransport) async throws -> T) async throws -> T {
         guard sessionFactory.isReadingAvailable else {
-            throw TransportError.readingUnavailable
+            throw CardError.transport(.readingUnavailable)
         }
+        // TAKEN HERE, BEFORE ANY CONTINUATION EXISTS. This is the whole fix for
+        // the overlapping-connect race: the claim on this connection is made
+        // before `connect()` is even entered, and released only when the body
+        // has finished and the session has been torn down.
+        guard beginOperation() else {
+            throw CardError.transport(.sessionAlreadyInProgress)
+        }
+        defer { endOperation() }
+
         let transport = try await connect()
         do {
             let result = try await body(transport)
-            invalidate(success: true, error: nil)
+            invalidateCurrentSession(success: true, error: nil)
             return result
         } catch {
-            invalidate(success: false, error: error as? CardError)
+            invalidateCurrentSession(success: false, error: error as? CardError)
             throw error
         }
     }
@@ -131,59 +165,98 @@ public final class NFCCardConnection: NSObject, CardConnection, @unchecked Senda
     /// methods run for one connect.
     private func connect() async throws -> CardTransport {
         let pending = OneShotContinuation<CardTransport>()
-        guard beginConnect(pending) else {
-            throw TransportError.sessionAlreadyInProgress
-        }
+        setPendingConnect(pending)
 
-        return try await withCheckedThrowingContinuation { continuation in
-            guard pending.install(continuation) else {
-                // Unreachable by construction — `pending` was created above and
-                // nothing else can reach it yet. Handled rather than asserted
-                // because the cost of being wrong is a task that hangs forever.
-                continuation.resume(throwing: TransportError.sessionAlreadyInProgress)
-                return
+        // CANCELLATION WAS A ZERO-RESUME PATH. Without this handler, cancelling
+        // the awaiting task neither claimed the continuation nor invalidated the
+        // reader: the task stayed suspended until CoreNFC happened to fire
+        // something, and the system sheet stayed on screen in the meantime. A
+        // path that resumes ZERO times is exactly as bad as one that resumes
+        // twice, and `OneShotContinuation` only ever protected against the
+        // second.
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                guard pending.install(continuation) else {
+                    // Reachable only when the task was already cancelled: the
+                    // handler below claims the box before anything is installed,
+                    // and `install` refuses a claimed box so that its caller
+                    // resumes rather than parking on it forever.
+                    continuation.resume(throwing: CardError.transport(.cancelled))
+                    return
+                }
+                guard let session = sessionFactory.makeSession() else {
+                    // The reader refused to create the session, so no delegate
+                    // callback will ever arrive. This is the only chance to
+                    // resume. The previous implementation returned here and left
+                    // the awaiting task parked on a continuation nothing would
+                    // ever complete.
+                    pending.claim()?.resume(throwing: CardError.transport(.readingUnavailable))
+                    return
+                }
+                // ADOPT BEFORE ATTACHING, AND ATTACH BEFORE BEGINNING. Every
+                // delegate method below is matched against `self.session`, so a
+                // callback that arrives before `adopt` is indistinguishable from
+                // one belonging to a session already torn down — it would be
+                // dropped and nothing would ever resume this connect. Taking the
+                // delegate off the factory and setting it here is what makes
+                // that unrepresentable rather than merely unlikely.
+                adopt(session)
+                session.delegate = self
+                if let message = messageProvider(.waitingForCard) {
+                    session.alertMessage = message
+                }
+                session.begin()
             }
-            guard let session = sessionFactory.makeSession() else {
-                // The reader refused to create the session, so no delegate
-                // callback will ever arrive. This is the only chance to resume.
-                // The previous implementation returned here and left the
-                // awaiting task parked on a continuation nothing would ever
-                // complete.
-                pending.claim()?.resume(throwing: TransportError.readingUnavailable)
-                return
-            }
-            // ADOPT BEFORE ATTACHING, AND ATTACH BEFORE BEGINNING. Every
-            // delegate method below is matched against `self.session`, so a
-            // callback that arrives before `adopt` is indistinguishable from one
-            // belonging to a session already torn down — it would be dropped and
-            // nothing would ever resume this connect. Taking the delegate off
-            // the factory and setting it here is what makes that unrepresentable
-            // rather than merely unlikely.
-            adopt(session)
-            session.delegate = self
-            if let message = messageProvider(.waitingForCard) {
-                session.alertMessage = message
-            }
-            session.begin()
+        } onCancel: {
+            cancelConnect()
         }
     }
 
-    /// Installs `pending` as the connect in flight.
+    /// Completes a cancelled connect and takes the reader down with it.
     ///
-    /// Synchronous and separate from `connect()` on purpose: `NSLock` is
-    /// unavailable from an async context, because a lock held across a
-    /// suspension point blocks the executor thread. Keeping every critical
-    /// section in a non-async method is how that rule is enforced here rather
-    /// than merely respected.
+    /// Claims first, so the exactly-once guarantee still holds if a delegate
+    /// callback is racing this.
+    private func cancelConnect() {
+        claimPendingConnect()?.resume(throwing: CardError.transport(.cancelled))
+        invalidateCurrentSession(success: false, error: .transport(.cancelled))
+    }
+
+    /// Claims this connection for one `withTransport` call.
     ///
-    /// - Returns: false when a connect is already in flight, in which case
-    ///   nothing was changed.
-    private func beginConnect(_ pending: OneShotContinuation<CardTransport>) -> Bool {
+    /// Synchronous, like every critical section here: `NSLock` is unavailable
+    /// from an async context, because a lock held across a suspension point
+    /// blocks the executor thread. Keeping every critical section in a
+    /// non-async method is how that rule is enforced rather than merely
+    /// respected.
+    ///
+    /// Internal rather than private so that `NFCCardConnectionSeamTests` can
+    /// assert the invariant directly. The window this closes — between taking
+    /// the claim and installing the continuation — cannot be produced through
+    /// the public surface, because there is no injection point inside
+    /// `connect()`; asserting it here is the honest alternative to not
+    /// asserting it at all.
+    ///
+    /// - Returns: false when a call is already in flight, in which case nothing
+    ///   was changed.
+    func beginOperation() -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard pendingConnect?.isPending != true else { return false }
-        pendingConnect = pending
+        guard !isOperationInFlight else { return false }
+        isOperationInFlight = true
         return true
+    }
+
+    /// Releases the claim taken by `beginOperation()`.
+    func endOperation() {
+        lock.lock()
+        isOperationInFlight = false
+        lock.unlock()
+    }
+
+    private func setPendingConnect(_ pending: OneShotContinuation<CardTransport>) {
+        lock.lock()
+        pendingConnect = pending
+        lock.unlock()
     }
 
     private func adopt(_ session: CardReaderSession) {
@@ -192,7 +265,26 @@ public final class NFCCardConnection: NSObject, CardConnection, @unchecked Senda
         self.session = session
     }
 
-    private func invalidate(success: Bool, error: CardError?) {
+    /// Tears down `session`, but ONLY if it is still the current one.
+    ///
+    /// THE IDENTITY CHECK IS THE POINT. Every delegate path can fire late — a
+    /// connect completion from a session this connection already discarded
+    /// arrives whenever the reader gets round to it. The identity-blind version
+    /// of this method tore down whichever session happened to be current at
+    /// that moment, so a late completion belonging to connect #1 could
+    /// invalidate the live session of connect #2 and kill an operation that had
+    /// nothing to do with it.
+    private func invalidate(_ session: CardReaderSession, success: Bool, error: CardError?) {
+        guard discardSession(session) else { return }
+        tearDown(session, success: success, error: error)
+    }
+
+    /// Tears down whatever session is current.
+    ///
+    /// Used only by `withTransport` and by cancellation, which own the whole
+    /// operation and therefore own the session for its duration — no other
+    /// connect can be in flight, because `beginOperation()` refuses one.
+    private func invalidateCurrentSession(success: Bool, error: CardError?) {
         lock.lock()
         let session = self.session
         self.session = nil
@@ -201,6 +293,12 @@ public final class NFCCardConnection: NSObject, CardConnection, @unchecked Senda
         // under us, or this is the second invalidate of a failing teardown.
         // Either way there is nothing left to tell.
         guard let session else { return }
+        tearDown(session, success: success, error: error)
+    }
+
+    /// The teardown itself. The caller has already decided that `session` is
+    /// theirs to end, and has already removed it.
+    private func tearDown(_ session: CardReaderSession, success: Bool, error: CardError?) {
         if success {
             if let message = messageProvider(.success) {
                 session.alertMessage = message
@@ -288,14 +386,14 @@ extension NFCCardConnection: CardReaderSessionDelegate {
         // delegate contract forbids it, and the previous implementation reached
         // `tags.first` through a `guard` that would have read a nil there.
         guard cards.count == 1, let card = cards.first else {
-            invalidate(success: false, error: .transport(.moreThanOneCardFound))
+            invalidate(session, success: false, error: .transport(.moreThanOneCardFound))
             pending.claim()?.resume(throwing: CardError.transport(.moreThanOneCardFound))
             return
         }
         // Asked BEFORE connecting: a card that does not speak ISO 7816-4 is
         // rejected without a connect attempt.
         guard let made = card.makeTransport() else {
-            invalidate(success: false, error: .transport(.unsupportedCard))
+            invalidate(session, success: false, error: .transport(.unsupportedCard))
             pending.claim()?.resume(throwing: CardError.transport(.unsupportedCard))
             return
         }
@@ -325,7 +423,9 @@ extension NFCCardConnection: CardReaderSessionDelegate {
             guard let self else { return }
             if let error {
                 Logger.transport.error("Failed to connect to card: \(error.localizedDescription)")
-                self.invalidate(success: false, error: .transport(.connectionLost))
+                // `session`, not "the current session": this completion can
+                // arrive long after this connect was abandoned.
+                self.invalidate(session, success: false, error: .transport(.connectionLost))
                 pending.claim()?.resume(throwing: CardError.transport(.connectionLost))
             } else {
                 self.report(.connected)
