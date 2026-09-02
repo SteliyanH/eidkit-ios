@@ -205,10 +205,26 @@ struct JSONCursor {
         return try cursor.int()
     }
 
-    /// The value at `key` as a boolean, or nil when absent.
+    /// The value as a boolean.
+    func bool() throws(ProfileError) -> Bool {
+        guard let bool = value.boolValue else {
+            throw ProfileError.wrongType(path: path, expected: "a boolean")
+        }
+        return bool
+    }
+
+    /// The value at `key` as a boolean, or nil when the key is ABSENT.
+    ///
+    /// Absent and mistyped are different answers. This used to return nil for
+    /// both, and the loader turned nil into `false` — so a profile written with
+    /// `"wholeFile": "true"` was accepted, silently, as `wholeFile: false`,
+    /// and the file was then read in chunks by a profile whose author believed
+    /// they had asked for a single extended-length read. The loader is strict on
+    /// load by contract, and its `throws(ProfileError)` signature advertises
+    /// exactly that; leniency here contradicted both.
     func optionalBool(_ key: String) throws(ProfileError) -> Bool? {
         guard let cursor = try optionalCursor(key) else { return nil }
-        return cursor.value.boolValue
+        return try cursor.bool()
     }
 
     func hexBytes() throws(ProfileError) -> [UInt8] {

@@ -130,8 +130,8 @@ unreachable from a JVM test. It must adopt this shape, not merely a shape.
 | `ReaderSessionInvalidation` | enum / sealed class | `userCancelled`, `failed(reason:)` |
 | `NFCReaderSessionFactory` | struct / class | **iOS only.** The CoreNFC implementation of the factory. |
 
-Four rules go with the shape, and each exists because breaking it produced a
-concrete failure:
+Seven rules go with the shape, and each exists because breaking it produced a
+concrete failure — four in the design, three found in review afterwards:
 
 1. **`delegate` is set AFTER the session is created, never at construction.**
    The owner records which session it is waiting on before any callback can
@@ -152,6 +152,31 @@ concrete failure:
    and friends on Android, never reach the logic that decides what to do about
    them. Two cases is all the caller ever needed: the user closed the sheet, or
    something else happened.
+5. **"A call is in flight" is EXPLICIT STATE, never derived from the
+   continuation.** This is the one that bit hardest. The guard was
+   `pendingConnect?.isPending`, and the continuation is not installed until
+   inside the suspension — after the guard has run. A second caller arriving in
+   that window passed the guard and overwrote the pending connect, and since a
+   claim only ever reaches the CURRENT one, the first caller's continuation
+   became unreachable and its task hung forever: the exact failure the seam
+   exists to prevent. The same guard also went false again the moment a card was
+   found, admitting a second connect while the first call's body was still
+   running. A flag taken before the connect begins and released when the whole
+   call ends closes both. **Android's `isPending` equivalent has the identical
+   trap.**
+6. **Teardown is IDENTITY-CHECKED.** A connect completion belonging to a session
+   that has already been abandoned arrives whenever the reader gets round to it.
+   An identity-blind teardown invalidates whichever session is current at that
+   moment — so a stale completion from call #1 kills call #2's live session.
+   Every teardown reached from a delegate callback must first confirm the
+   session is still the current one.
+7. **Cancellation is a resume path.** Cancelling the awaiting task must claim
+   the continuation and invalidate the reader. Without a cancellation handler it
+   is a ZERO-resume path: the task stays suspended until the reader happens to
+   fire something, with the system sheet still on screen. A path that resumes
+   zero times is exactly as bad as one that resumes twice, and the one-shot box
+   only ever guarded the second. On iOS this is `withTaskCancellationHandler`;
+   on Android, `suspendCancellableCoroutine`'s `invokeOnCancellation`.
 
 The seven delegate paths, all now executed on iOS by
 `NFCCardConnectionSeamTests`, and all of which Android must execute too:
@@ -167,9 +192,15 @@ The seven delegate paths, all now executed on iOS by
 | connect failed | `TransportError.connectionLost` |
 | connect succeeded | the `CardTransport` |
 
-Plus three that are not delegate paths but resume the same continuation:
-session creation refused, reading unavailable, and a second concurrent
-`withTransport`.
+Plus four that are not delegate paths but complete the same call: session
+creation refused, reading unavailable, a second concurrent `withTransport`, and
+**task cancellation**.
+
+**Every failure this class raises is `CardError.transport(...)`, uniformly.** An
+earlier version threw a bare `TransportError` on the immediate failures and
+`CardError.transport` from the delegate paths, so a host had to catch two types
+to handle one class of problem and a drift between them was invisible. Errors
+thrown by the caller's body pass through untouched.
 
 **Zero cards and two cards deliberately produce the same error.** Both are "not
 exactly one card". Android must not invent a third case.
@@ -587,8 +618,21 @@ identity themselves, against `subjectName`.
 **Three format decisions Android must copy exactly**, because a user comparing a
 certificate between an iPhone and an Android phone must see the same strings:
 
-1. `serialNumber` is the **magnitude octets in uppercase hex with no
-   separators** — what `openssl x509 -serial` prints. It is NOT decimal. The
+1. `serialNumber` is the **signed magnitude in uppercase hex with no
+   separators** — what `openssl x509 -serial` prints: `01`, `-01`, `00`,
+   `-D1E2`. It is NOT decimal.
+
+   **The sign must be read separately from the magnitude.** A BIGNUM decoded
+   from an `ASN1_INTEGER` carries its sign in its own field, and the
+   bignum-to-octets call writes the magnitude ONLY — so a reader that ignores
+   the sign renders serial -1 and serial +1 identically, and renders serial 0 as
+   the EMPTY STRING because a zero magnitude has no octets. This is the
+   identifier a host shows a user as identity, on data that arrives from a card
+   nobody controls; two distinct certificates must never render the same string.
+   RFC 5280 §4.1.2.2 forbids negative and zero serials, but real authorities have
+   issued both, so they are rendered unambiguously rather than rejected — a card
+   that works today should not stop working. BouncyCastle's `BigInteger` has the
+   same magnitude/sign split and the same trap. The
    predecessor rendered it with `ASN1_INTEGER_get`, which returns a C `long` and
    returns **-1** for anything above 63 bits — that is to say, for essentially
    every real certificate, since RFC 5280 §4.1.2.2 permits twenty octets and
