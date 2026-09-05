@@ -16,7 +16,10 @@ class NFCCardConnectionTestCase: XCTestCase {
 
     // MARK: - Helpers
 
-    func makeConnection(_ factory: FakeSessionFactory) -> NFCCardConnection {
+    /// Takes the PROTOCOL, not `FakeSessionFactory`: reaching the instant
+    /// between making a session and adopting it needs a factory with a hook of
+    /// its own, and it is still the same connection under test.
+    func makeConnection(_ factory: CardReaderSessionFactory) -> NFCCardConnection {
         NFCCardConnection(sessionFactory: factory) { status in
             switch status {
             case .waitingForCard: return "waiting"
@@ -44,23 +47,79 @@ class NFCCardConnectionTestCase: XCTestCase {
         }
     }
 
-    /// Every failure this class raises must be EXACTLY `CardError.transport`.
+    /// Waits, briefly, for something the runtime promises will happen but does
+    /// not promise WHEN.
     ///
-    /// This helper used to accept a bare `TransportError` as well, which is
-    /// precisely why it could not detect that the class was throwing one
-    /// spelling on its immediate failures and the other from its delegate
-    /// paths. An assertion that accepts both spellings cannot catch a drift
-    /// between them.
-    func assertTransportError(_ error: Error?,
-                              _ expected: TransportError,
-                              file: StaticString = #filePath,
-                              line: UInt = #line) {
+    /// NOT a courtesy, and used in exactly one situation: cancellation arriving
+    /// between `makeSession()` returning and the session being adopted resumes
+    /// the awaiting task FIRST — the cancellation handler cannot end a session
+    /// it has never seen — and the connect closure ends the orphan immediately
+    /// afterwards, on its own thread. Those two run concurrently. Asserting the
+    /// teardown the instant `task.value` returns would be asserting an ordering
+    /// nothing guarantees: it would pass on this machine and flake on a busier
+    /// one, which is worse than not asserting it.
+    ///
+    /// Everything else in these suites is asserted without waiting, because
+    /// every other path tears the session down BEFORE it resumes.
+    func eventually(_ description: String,
+                    within seconds: Double = 2,
+                    file: StaticString = #filePath,
+                    line: UInt = #line,
+                    _ condition: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if condition() { return }
+            try? await Task.sleep(nanoseconds: 2_000_000)
+        }
+        XCTAssertTrue(condition(), description, file: file, line: line)
+    }
+
+    /// THE TAXONOMY, PINNED. Asserts the error is EXACTLY
+    /// `CardError.transport(expected)` — and is NOT a bare `TransportError`.
+    ///
+    /// Both directions are asserted, and that is the point of the helper. One
+    /// that accepts either spelling cannot detect a drift between them, which is
+    /// how the class came to throw one spelling on its immediate failures and
+    /// the other from its delegate paths without any test noticing. Which paths
+    /// throw which is documented on `withTransport` and in
+    /// `docs/API-NAMES.md` §2.1, and each path below names its own.
+    func assertCardTransportError(_ error: Error?,
+                                  _ expected: TransportError,
+                                  file: StaticString = #filePath,
+                                  line: UInt = #line) {
         guard let error else {
-            XCTFail("expected \(expected), but the call succeeded", file: file, line: line)
+            XCTFail("expected CardError.transport(\(expected)), but the call succeeded",
+                    file: file, line: line)
             return
         }
         XCTAssertEqual(error as? CardError, .transport(expected),
                        "expected CardError.transport(\(expected)), got \(error)",
                        file: file, line: line)
+        XCTAssertNil(error as? TransportError,
+                     "this path must throw CardError.transport, not a bare TransportError",
+                     file: file, line: line)
+    }
+
+    /// Asserts the error is EXACTLY a bare `TransportError` — and is NOT
+    /// wrapped in `CardError.transport`.
+    ///
+    /// The three paths that fail before any reader session can deliver a
+    /// callback throw the bare value, and have since the class was written.
+    /// Widening them would change the value a host already catches.
+    func assertBareTransportError(_ error: Error?,
+                                  _ expected: TransportError,
+                                  file: StaticString = #filePath,
+                                  line: UInt = #line) {
+        guard let error else {
+            XCTFail("expected TransportError.\(expected), but the call succeeded",
+                    file: file, line: line)
+            return
+        }
+        XCTAssertEqual(error as? TransportError, expected,
+                       "expected a bare TransportError.\(expected), got \(error)",
+                       file: file, line: line)
+        XCTAssertNil(error as? CardError,
+                     "this path must throw a bare TransportError, not CardError.transport",
+                     file: file, line: line)
     }
 }

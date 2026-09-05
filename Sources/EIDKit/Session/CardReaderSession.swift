@@ -41,7 +41,7 @@ public enum ReaderSessionInvalidation: Hashable, Sendable {
 /// `NFCTagReaderSession` cannot be constructed on a simulator and does nothing
 /// on one if it could, so before this seam existed not one of the paths through
 /// `NFCCardConnection`'s delegate had ever run — the exactly-once guarantee was
-/// proven on `OneShotContinuation` in isolation while the WIRING into it was
+/// proven on a one-shot continuation box in isolation while the WIRING into it was
 /// verified only by reading. Four real bugs were found in that wiring the moment
 /// the invariant was written down, which is the argument for executing it
 /// instead.
@@ -89,8 +89,9 @@ public protocol CardReaderSession: AnyObject {
 /// Every method may arrive on a thread the owner did not choose, and more than
 /// one of them may arrive for a single connect — presenting two cards to the
 /// reader invalidates the session AND reports the failure, so `didDetect` and
-/// `didInvalidateWith` both run. That is why the owner funnels all of them
-/// through one `OneShotContinuation` rather than trusting the order.
+/// `didInvalidateWith` both run. That is why the owner resolves every one of
+/// them against a single `ConnectLifecycle` value rather than trusting the
+/// order they arrive in.
 public protocol CardReaderSessionDelegate: AnyObject {
     func readerSessionDidBecomeActive(_ session: CardReaderSession)
     func readerSession(_ session: CardReaderSession, didInvalidateWith reason: ReaderSessionInvalidation)

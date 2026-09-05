@@ -45,8 +45,10 @@ rename across two repositories and every application that consumes them.
 Everything in this document, but these are the ones with a shape and not just a
 name, and the ones a translator is most likely to get wrong:
 
-- **The reader-session seam** (§2.1). Five types and four rules. Android has the
-  identical untestability problem with `IsoDep` and must solve it the same way.
+- **The reader-session seam** (§2.1). Six types and eight rules, of which rule 8
+  — THE CONNECT LIFECYCLE AS ONE VALUE — is the one three consecutive reviews of
+  the iOS implementation were spent arriving at. Android has the identical
+  untestability problem with `IsoDep` and must solve it the same way.
 - **`CardCertificate`** (§7) and its three field FORMATS. **One certificate
   reader, one rendering** — the reasoning in §7.1 applies to Android too.
 - **The typed-throws map** (§3.1), including the five places that are
@@ -129,9 +131,15 @@ unreachable from a JVM test. It must adopt this shape, not merely a shape.
 | `DetectedCard` | protocol / interface | `makeTransport() -> CardTransport?` |
 | `ReaderSessionInvalidation` | enum / sealed class | `userCancelled`, `failed(reason:)` |
 | `NFCReaderSessionFactory` | struct / class | **iOS only.** The CoreNFC implementation of the factory. |
+| `ConnectLifecycle` | class | Internal to the connection, and NOT iOS-only. `claim()`, `release()`, `install(_:)`, `adopt(_:)`, `isAwaitingCard(on:)`, `takeForCard(on:)`, `takeForFailure(of:)`, `takeForReaderEnd(of:)`, `takeForAbandonment()`, `takeForFinish()`. See rule 8. |
 
-Seven rules go with the shape, and each exists because breaking it produced a
-concrete failure — four in the design, three found in review afterwards:
+Eight rules go with the shape, and each exists because breaking it produced a
+concrete failure — four in the design, four found in review afterwards. RULE 8
+SUBSUMES 5, 6 AND 7: those three are stated separately because each names a real
+defect, but a translator who implements 5, 6 and 7 as three more ordering rules
+will reproduce the iOS implementation's history, which was three consecutive
+reviews each finding a new race in the seams between individually correct
+critical sections.
 
 1. **`delegate` is set AFTER the session is created, never at construction.**
    The owner records which session it is waiting on before any callback can
@@ -177,6 +185,57 @@ concrete failure — four in the design, three found in review afterwards:
    zero times is exactly as bad as one that resumes twice, and the one-shot box
    only ever guarded the second. On iOS this is `withTaskCancellationHandler`;
    on Android, `suspendCancellableCoroutine`'s `invokeOnCancellation`.
+8. **THE CONNECT LIFECYCLE IS ONE VALUE UNDER ONE LOCK, and claiming the
+   continuation is the SAME TRANSITION as detaching the session it owns.** This
+   is the rule the other three were converging on, and it is the one to
+   implement.
+
+   The iOS class kept three independent fields — an in-flight flag, the current
+   session, the pending connect — each mutated in its own small, individually
+   correct critical section. Three consecutive independent reviews each found a
+   new defect in it, and every one of them had the same shape: A CONTINUATION WAS
+   RESUMED WHILE THE SESSION IT OWNED WAS STILL REACHABLE BY SOMETHING ELSE.
+
+     * cancellation resumed the caller in one critical section and invalidated
+       the session in the next. The resumed task could throw out of the connect,
+       release the slot, and let a NEW call adopt a NEW session in between — and
+       the teardown, reaching for "the current session", took down the new one.
+     * cancellation landing after the continuation was installed and before the
+       session was adopted found nothing to tear down, resumed the caller, and
+       left the connect closure to adopt, attach and begin a reader nobody was
+       holding. On a phone that is a system sheet the user cannot dismiss.
+
+   The remedy is not a fourth ordering rule. It is a state machine — `idle`,
+   `claimed`, `connecting(continuation, session?)`, `running(session?)`, `spent`
+   — in which the continuation exists ONLY inside `connecting`, beside the
+   session it owns, and every transition that ends the wait removes both in the
+   same critical section and returns them together. There is then no operation
+   that yields a continuation without also yielding, or deliberately forgetting,
+   its session: "resumed but not detached" stops being a sequence to avoid and
+   becomes a value the type cannot hold.
+
+   Two further properties fall out of it and should be copied:
+
+     * `adopt` REFUSES when the operation is already over, which is what makes
+       the caller — the only thing holding a session it has just created — end
+       it rather than orphan it.
+     * releasing the slot at the end of the call hands back any session no path
+       took away, so "no session outlives the operation that created it" is a
+       property of the type rather than of an argument that every path was
+       covered. Three reviews were lost to that kind of argument.
+
+   Kotlin has everything needed: a sealed class for the state, one `Mutex` or
+   `synchronized` block, and `invokeOnCancellation` calling the same
+   take-everything transition. **A `CancellableContinuation` and an `IsoDep`
+   handle held in two separate fields is the same bug, and it will be found by
+   the same third review.**
+9. **A status message is addressed to the session the callback belongs to, never
+   to "the current session".** The late-completion guard was on the resume only,
+   so a connect that succeeded long after its session was abandoned still ran the
+   status report — and the report addressed whichever session was current, so
+   call #1's "connected" text appeared on call #2's sheet. Every message sent
+   from a delegate callback goes to the session named in that callback, after the
+   transition has confirmed it is still the operation's.
 
 The seven delegate paths, all now executed on iOS by
 `NFCCardConnectionSeamTests`, and all of which Android must execute too:
@@ -196,11 +255,34 @@ Plus four that are not delegate paths but complete the same call: session
 creation refused, reading unavailable, a second concurrent `withTransport`, and
 **task cancellation**.
 
-**Every failure this class raises is `CardError.transport(...)`, uniformly.** An
-earlier version threw a bare `TransportError` on the immediate failures and
-`CardError.transport` from the delegate paths, so a host had to catch two types
-to handle one class of problem and a drift between them was invisible. Errors
-thrown by the caller's body pass through untouched.
+**What this class throws, exactly. Two spellings, and the line between them is
+WHERE the failure is raised.**
+
+| Path | Error |
+|---|---|
+| reading unavailable on this device | `TransportError.readingUnavailable` |
+| a call is already in flight | `TransportError.sessionAlreadyInProgress` |
+| the reader refused to make a session | `TransportError.readingUnavailable` |
+| anything a reader session completes, task cancellation included | `CardError.transport(...)` |
+
+The first three are raised before any reader session can deliver a callback, and
+they are BARE `TransportError`s. A revision of this document briefly claimed the
+taxonomy was uniform and the implementation was changed to match it — every
+failure `CardError.transport(...)`. That was wrong, and it contradicted this
+manifest two sections below: the widening is legal, because `CardError` contains
+`TransportError`, but it changes the VALUE a caller catches, from
+`TransportError.readingUnavailable` to `CardError.transport(.readingUnavailable)`.
+§3.1 rules exactly that out for `transceive`, in those words. **Widening is an
+API change with a migration, not a refactor**, and inconsistent-but-compatible
+beats consistent-and-breaking. It was reverted.
+
+The tests assert the EXACT type on every path, in both directions — a bare
+`TransportError` is asserted not to be a `CardError` and the reverse — because an
+assertion that accepts either spelling is what let the drift go unnoticed in the
+first place. **Android must record the same split**, and must not tidy it away on
+one platform only.
+
+Errors thrown by the caller's body pass through untouched.
 
 **Zero cards and two cards deliberately produce the same error.** Both are "not
 exactly one card". Android must not invent a third case.
@@ -354,7 +436,10 @@ single-session.**
 
 `readingUnavailable` covers two paths that are worth distinguishing in a log but
 not in the taxonomy: the device cannot read at all, and the reader refused to
-create a session.
+create a session. Both are thrown BARE, as is `sessionAlreadyInProgress` — see
+the table in §2.1 for which paths through a connection throw a bare
+`TransportError` and which throw `CardError.transport(...)`, and why that split
+is not tidied up.
 
 ### `ProfileError`
 
@@ -780,9 +865,9 @@ capability the transport advertises — `CardTransportCapabilities.isRemovable`
 and the length fields — and never as an assumption made by a layer above.
 
 **The reader-session seam itself is NOT platform-only.** `CardReaderSession`,
-`CardReaderSessionDelegate`, `CardReaderSessionFactory`, `DetectedCard` and
-`ReaderSessionInvalidation` are shared names with shared shapes. Only the
-concrete factory differs.
+`CardReaderSessionDelegate`, `CardReaderSessionFactory`, `DetectedCard`,
+`ReaderSessionInvalidation` and `ConnectLifecycle` are shared names with shared
+shapes. Only the concrete factory differs.
 
 `ASN1Item` and `SimpleASN1DumpParser` were REMOVED from this manifest and from
 the library. They were a tree of nodes scraped out of the text that OpenSSL's

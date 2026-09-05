@@ -42,7 +42,7 @@ final class NFCCardConnectionSeamTests: NFCCardConnectionTestCase {
             delegate.readerSession(session, didInvalidateWith: .userCancelled)
         }
         let connection = makeConnection(factory)
-        assertTransportError(await failure(of: connection), .cancelled)
+        assertCardTransportError(await failure(of: connection), .cancelled)
         XCTAssertEqual(factory.sessions.first?.invalidationCount, 0,
                        "becoming active must not invalidate anything")
     }
@@ -54,7 +54,7 @@ final class NFCCardConnectionSeamTests: NFCCardConnectionTestCase {
         factory.onSessionCreated = { session, delegate in
             delegate.readerSession(session, didInvalidateWith: .userCancelled)
         }
-        assertTransportError(await failure(of: makeConnection(factory)), .cancelled)
+        assertCardTransportError(await failure(of: makeConnection(factory)), .cancelled)
     }
 
     /// Any other invalidation is a communication failure, and MUST NOT be
@@ -65,7 +65,7 @@ final class NFCCardConnectionSeamTests: NFCCardConnectionTestCase {
         factory.onSessionCreated = { session, delegate in
             delegate.readerSession(session, didInvalidateWith: .failed(reason: "radio went away"))
         }
-        assertTransportError(await failure(of: makeConnection(factory)), .communicationFailed)
+        assertCardTransportError(await failure(of: makeConnection(factory)), .communicationFailed)
     }
 
     /// TWO invalidations for one connect. The second must be inert.
@@ -82,7 +82,7 @@ final class NFCCardConnectionSeamTests: NFCCardConnectionTestCase {
         }
         // Reaching the assertion at all is the proof: a second resume would have
         // trapped before it.
-        assertTransportError(await failure(of: makeConnection(factory)), .cancelled)
+        assertCardTransportError(await failure(of: makeConnection(factory)), .cancelled)
     }
 
     // MARK: - Path 4, 5, 6: what didDetect was handed
@@ -94,7 +94,7 @@ final class NFCCardConnectionSeamTests: NFCCardConnectionTestCase {
             delegate.readerSession(session, didDetect: [])
         }
         let connection = makeConnection(factory)
-        assertTransportError(await failure(of: connection), .moreThanOneCardFound)
+        assertCardTransportError(await failure(of: connection), .moreThanOneCardFound)
         XCTAssertEqual(factory.sessions.first?.invalidationCount, 1)
     }
 
@@ -113,7 +113,7 @@ final class NFCCardConnectionSeamTests: NFCCardConnectionTestCase {
             delegate.readerSession(session, didInvalidateWith: .failed(reason: "two cards"))
         }
         let connection = makeConnection(factory)
-        assertTransportError(await failure(of: connection), .moreThanOneCardFound)
+        assertCardTransportError(await failure(of: connection), .moreThanOneCardFound)
     }
 
     /// A card that is not ISO 7816-4. It must be refused WITHOUT a connect
@@ -125,7 +125,7 @@ final class NFCCardConnectionSeamTests: NFCCardConnectionTestCase {
             delegate.readerSession(session, didDetect: [card])
         }
         let connection = makeConnection(factory)
-        assertTransportError(await failure(of: connection), .unsupportedCard)
+        assertCardTransportError(await failure(of: connection), .unsupportedCard)
 
         let session = factory.sessions.first
         XCTAssertEqual(card.transportRequests, 1)
@@ -144,7 +144,7 @@ final class NFCCardConnectionSeamTests: NFCCardConnectionTestCase {
             session.finishConnect(with: TransportError.communicationFailed)
         }
         let connection = makeConnection(factory)
-        assertTransportError(await failure(of: connection), .connectionLost)
+        assertCardTransportError(await failure(of: connection), .connectionLost)
         XCTAssertEqual(factory.sessions.first?.invalidationCount, 1)
     }
 
@@ -204,12 +204,12 @@ final class NFCCardConnectionSeamTests: NFCCardConnectionTestCase {
     /// forever.
     func testARefusedSessionResumesRatherThanHanging() async {
         let factory = FakeSessionFactory(refuseToMakeSession: true)
-        assertTransportError(await failure(of: makeConnection(factory)), .readingUnavailable)
+        assertBareTransportError(await failure(of: makeConnection(factory)), .readingUnavailable)
     }
 
     func testReadingBeingUnavailableFailsBeforeASessionIsMade() async {
         let factory = FakeSessionFactory(isReadingAvailable: false)
-        assertTransportError(await failure(of: makeConnection(factory)), .readingUnavailable)
+        assertBareTransportError(await failure(of: makeConnection(factory)), .readingUnavailable)
         XCTAssertTrue(factory.sessions.isEmpty, "no session should have been created")
     }
 
@@ -268,7 +268,7 @@ final class NFCCardConnectionSeamTests: NFCCardConnectionTestCase {
             // Now the real one.
             delegate.readerSession(session, didInvalidateWith: .userCancelled)
         }
-        assertTransportError(await failure(of: makeConnection(factory)), .cancelled)
+        assertCardTransportError(await failure(of: makeConnection(factory)), .cancelled)
     }
 
     // MARK: - One session at a time
@@ -298,13 +298,13 @@ final class NFCCardConnectionSeamTests: NFCCardConnectionTestCase {
 
         // The first connect is parked on its continuation. A second must be
         // told so, not queued and not silently substituted.
-        assertTransportError(await failure(of: connection), .sessionAlreadyInProgress)
+        assertBareTransportError(await failure(of: connection), .sessionAlreadyInProgress)
 
         // Release the first so the test terminates.
         let session = try XCTUnwrap(factory.sessions.first)
         let delegate = try XCTUnwrap(connection as CardReaderSessionDelegate)
         delegate.readerSession(session, didInvalidateWith: .userCancelled)
-        assertTransportError(await first.value, .cancelled)
+        assertCardTransportError(await first.value, .cancelled)
     }
 
     // MARK: - Every path, mechanically

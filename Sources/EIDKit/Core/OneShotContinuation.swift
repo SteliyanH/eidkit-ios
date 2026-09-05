@@ -9,8 +9,28 @@ import Foundation
 
 /// A continuation that is resumed EXACTLY ONCE no matter how many callers try.
 ///
+/// ## NO LONGER USED BY `NFCCardConnection`, AND THAT IS DELIBERATE
+///
+/// This box was the connection's exactly-once guarantee, and it was never the
+/// thing that was wrong: `OneShotContinuationTests` proves the property it
+/// claims, under concurrent claimants, and it still passes. What three reviews
+/// found was that the box could be CLAIMED WITHOUT THE SESSION IT OWNED BEING
+/// DETACHED, because the box and the session were two separate pieces of state
+/// and only the ordering between them said otherwise.
+///
+/// `ConnectLifecycle` replaces it by holding the continuation inside the same
+/// value as the session, so that the only way to obtain one is a transition
+/// that removes both. Exactly-once falls out of that: a transition cannot take
+/// what is no longer there. The box would still be correct underneath it, and
+/// would be a second lock saying the same thing less directly.
+///
+/// It is retained rather than deleted because it is a correct, tested primitive
+/// with no other caller, and removing it takes its test suite with it — a
+/// decision to make deliberately, not as a side effect of this restructuring.
+///
+
 /// A `CheckedContinuation` resumed twice traps; a `CheckedContinuation` never
-/// resumed hangs the awaiting task forever. `NFCCardConnection` has six paths
+/// resumed hangs the awaiting task forever. A contactless connect has six paths
 /// that can complete a pending connect — the tag arrives, the tag fails to
 /// connect, two cards are in the field, the card does not speak ISO 7816, the
 /// reader session invalidates, and the reader session could not be created at
