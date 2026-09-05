@@ -171,6 +171,46 @@ final class ProfileLoaderTests: XCTestCase {
         XCTAssertThrowsError(try Fixtures.profile(json))
     }
 
+    /// A PRESENT BUT MISTYPED BOOLEAN IS REFUSED AT LOAD.
+    ///
+    /// `optionalBool` returned nil for a present value of the wrong type as well
+    /// as for an absent key, and the loader turns nil into `false`. So a profile
+    /// written with `"wholeFile": "true"` — a plausible mistake, and one a JSON
+    /// linter will not catch — loaded cleanly as `wholeFile: false`, and the
+    /// file was then read in chunks by a profile whose author believed they had
+    /// asked for a single extended-length read.
+    ///
+    /// The loader is strict at load time by contract: an unknown field, a
+    /// missing required field and a bad enumeration value are all hard failures,
+    /// and the `throws(ProfileError)` signature advertises exactly that. Absent
+    /// and mistyped must be different answers.
+    ///
+    /// The fix shipped without this test. It is the test.
+    func testAMistypedBooleanIsRefusedAtLoad() {
+        let json = Fixtures.mutating(Fixtures.exampleCard,
+                                     replace: "\"wholeFile\": true",
+                                     with: "\"wholeFile\": \"true\"")
+        XCTAssertThrowsError(try Fixtures.profile(json)) { error in
+            guard case .wrongType(let path, let expected) = error as? ProfileError else {
+                return XCTFail("a mistyped boolean was accepted, or reported as \(error)")
+            }
+            XCTAssertTrue(path.hasSuffix(".wholeFile"), path)
+            XCTAssertEqual(expected, "a boolean")
+        }
+    }
+
+    /// And an ABSENT one is still absent, not an error. The fix must not have
+    /// turned every optional field into a required one.
+    func testAnAbsentOptionalBooleanIsStillAccepted() throws {
+        let json = Fixtures.mutating(Fixtures.exampleCard,
+                                     replace: ", \"wholeFile\": true",
+                                     with: "")
+        let profile = try Fixtures.profile(json)
+        let steps = try profile.operation(named: "readCertificateChain").steps
+        XCTAssertFalse(steps.contains { $0.readWholeFile },
+                       "a step with no wholeFile field should read in chunks")
+    }
+
     func testMalformedJSONIsReportedAsSuch() {
         XCTAssertThrowsError(try Fixtures.profile("{ not json")) { error in
             guard case .notValidJSON = error as? ProfileError else {
