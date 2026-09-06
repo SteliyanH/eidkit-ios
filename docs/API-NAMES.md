@@ -2,7 +2,7 @@
 
 **Status:** binding for `eidkit-ios`; binding on `eidkit-android` when it is written.
 **Schema version covered:** 1.x
-**Last verified against the source tree:** 2026-09-06.
+**Last verified against the source tree:** 2026-09-07.
 
 > **MAJOR API CHANGE, 2026-09-06 — §2.1.** The library no longer owns a reader
 > session on either platform. The host owns `NFCTagReaderSession` on iOS and
@@ -10,6 +10,15 @@
 > does. `NFCCardConnection`, the six-type reader-session seam a previous
 > revision made binding, and `OneShotContinuation` are deleted. The mirrored
 > surface is `CardTransport` + `CardConnection` + `EIDReader`.
+>
+> **CONTRACT ADDITION, 2026-09-07 — §1.1.** `CardTransport` and
+> `CardConnection` are now `Sendable`, and so are `EIDReader` and every shipped
+> conformer. That is a THREAD-SAFETY CONTRACT, not an iOS annotation: these are
+> the values that cross from the thread the host is handed a tag on to the
+> coroutine or task that runs the operation, and both platforms owe the
+> guarantee. Kotlin has no `Sendable`, so §1.1 states the obligation in words,
+> per type, including the two types that carry an assertion the compiler cannot
+> check and the four types that deliberately do NOT carry the guarantee.
 >
 > Why, briefly: `NFCTagReaderSession` cannot be constructed on a simulator, so
 > the seam could execute fakes but never the real path. Four consecutive
@@ -73,6 +82,11 @@ name, and the ones a translator is most likely to get wrong:
 - **THAT A CONNECTION CARRIES ONE OPERATION AT A TIME** (§2.1). Not host
   advice: `DirectCardConnection` refuses a second concurrent `withTransport`
   with `sessionAlreadyInProgress`. `IsoDep` is equally single-session.
+- **THE THREAD-SAFETY CONTRACT** (§1.1). Which types may be published to
+  another thread, what each owes in return, which two carry an assertion no
+  compiler checks, and which four must NOT claim it. iOS spells it `Sendable`;
+  Kotlin has no such word, so the obligation is written out and Android owes
+  the behaviour, not the keyword.
 - **`CardSessionStatus` is two cases** (§2.2), and the other five are deleted
   on both platforms.
 - **`constantTimeEquals`** (§5) — and Android must start using it in `checkMac`.
@@ -92,7 +106,7 @@ name, and the ones a translator is most likely to get wrong:
 | `ExtendedLengthAdapter` | class | |
 | `GetResponseWrapper` | class | `61xx`. |
 | `WrongLengthRetryWrapper` | class | `6Cxx`. |
-| `SecureMessagingWrapper` | class | `install(_:)`, `remove()`, `isEstablished`. |
+| `SecureMessagingWrapper` | class | `install(_:)`, `remove()`, `isEstablished`. Guards a deliberately non-shareable `SecureMessaging` — §1.1. |
 | `RecordingWrapper` | class | `transcript`, `reset()`. |
 | `LoggingWrapper` | class | |
 | `ReplayTransport` | class | Replays a `TranscriptEntry` list. |
@@ -100,7 +114,7 @@ name, and the ones a translator is most likely to get wrong:
 | `CommandAPDU` | struct / data class | `cla`, `ins`, `p1`, `p2`, `data`, `le`, `rawEncoding`, `serialize()`. |
 | `ResponseAPDU` | struct / data class | `data`, `statusWord`, `sw1`, `sw2`, `rawEncoding`. |
 | `StatusWord` | struct / data class | `sw1`, `sw2`, `value`, `isSuccess`, `hasMoreDataAvailable`, `indicatesWrongLength`, `hexString`. |
-| `NFCCardTransport` | class | **iOS only.** |
+| `NFCCardTransport` | class | **iOS only.** Carries the one unavoidable unchecked thread-safety assertion — §1.1. |
 
 **Divergence 1 — the transceive signature.** The architecture document sketches
 `transceive(ByteArray) -> ByteArray`, and Android's existing `IEIDDevice` has
@@ -116,6 +130,165 @@ finished byte strings secure messaging emits.
 
 Android should adopt the same typed signature, keeping `transceiveData(ByteArray)`
 as the raw device interface underneath it. That is also what YubiKit does.
+
+---
+
+### 1.1 THE THREAD-SAFETY CONTRACT — MIRROR THE OBLIGATION, NOT THE KEYWORD
+
+On iOS this is spelled `Sendable`: `CardTransport` and `CardConnection` refine
+it, so every conformer owes it and the compiler collects the debt. Kotlin has no
+`Sendable`, and there is nothing to name-match. What Android must mirror is the
+BEHAVIOUR, and the behaviour is checkable by review on both platforms.
+
+#### Why this is a contract and not an annotation
+
+A transport is **born in one concurrency domain and used in another, on the only
+integration path either library documents.** The host is handed a tag on a
+callback thread — CoreNFC's delegate queue on iOS, the NFC dispatch on
+Android — wraps it, and passes it to `EIDReader`, which runs asynchronously on
+some other thread. That crossing is not an edge case; it is the shape of every
+real integration, and both platforms had it in their own example code.
+
+iOS found this the hard way. Both protocols were bare `AnyObject`, so a
+connection could not legally cross a domain, and Xcode 26.3 rejected the capture
+outright ("passing closure as a 'sending' parameter risks causing data races")
+where 26.6 had let it pass. The library's own host example had to write
+`nonisolated(unsafe)` to compile — a library asking its hosts to assert what the
+library should guarantee. That marker is now deleted from
+`docs/HOST-NFC-SESSION.md`.
+
+Android has the identical hazard and no compiler that will ever mention it. The
+JVM will happily publish a half-constructed object to another thread. **This is
+therefore the section Android is most likely to skip and least able to afford
+to.**
+
+#### What "may be published" means on each platform
+
+| | iOS | Android |
+|---|---|---|
+| the guarantee | `Sendable` conformance | safe publication + no unguarded mutable state |
+| how it is stated | in the type declaration | in KDoc on the type, in these words |
+| how it is checked | by the compiler | **by review only** |
+| the escape hatch | `@unchecked Sendable`, twice, argued | a comment, twice, with the same argument |
+
+The mechanical rule on the Kotlin side, which gets most types for free: **a
+class whose every property is a `val` of an immutable or already-safe type is
+safe to publish**, because the JMM guarantees visibility of final fields after
+construction. A class with a `var`, or with a `val` pointing at a mutable
+collection, is not, and must guard it.
+
+#### Type by type — what each one owes
+
+**`CardTransport` (interface).** May be published to another thread. An
+implementation owes exactly two things:
+
+1. **No unguarded mutable state.** All-`val` implementations owe nothing
+   further.
+2. **`transceive` may be CALLED from any thread. It is NOT required to be
+   correct when two calls OVERLAP.** Overlap is refused one layer up by
+   `CardConnection`. These two are constantly confused and must not be: this
+   contract is about memory safety, not about protocol reentrancy. A card is a
+   single-session device and nothing here changes that.
+
+**`CardTransportWrapper` (interface).** Inherits both. A chain of wrappers is
+one value the host hands across a boundary; one non-publishable wrapper sinks
+the whole stack.
+
+**`ExtendedLengthAdapter`, `GetResponseWrapper`, `WrongLengthRetryWrapper`,
+`LoggingWrapper`.** Nothing owed and nothing to write. Each stores only its
+`base`. On iOS the conformance is checked and free; on Kotlin, keep every
+property a `val` and it stays free.
+
+**`RecordingWrapper`, `ReplayTransport`.** Both have real mutable state — a
+transcript and a replay cursor. Both put it behind a lock, and `transcript`
+hands back a COPY rather than the live list, so a reader on another thread
+cannot see it mutate underneath them. Android owes the same two properties: a
+guarded mutation, and a snapshot on the way out. `ReplayTransport`'s cursor is
+claimed and advanced as ONE step, and it still advances before the
+transcript-divergence check, so a diverging replay stops in the same place it
+always did.
+
+**`SecureMessagingWrapper`, and this one is the interesting case.** It is
+publishable, and it carries an assertion the compiler cannot check. Two claims,
+which must be kept apart:
+
+* *Memory safety is guaranteed outright.* Its single mutable field — the
+  installed `SecureMessaging`, or none — is read and written only under its
+  lock, at all four sites (`install`, `remove`, `isEstablished`, `transceive`).
+  Nothing a caller does can produce a torn read.
+* *Protocol safety rests on the one-operation-at-a-time rule.* The
+  `SecureMessaging` it holds is a stateful cipher whose send-sequence counter
+  advances on every protect and every unprotect. It is never re-entered because
+  `DirectCardConnection` refuses a second concurrent `withTransport`.
+
+**`SecureMessaging` itself must NOT claim to be shareable, on either platform,
+and this is a deliberate refusal rather than an omission.** Locking its fields
+individually would buy memory safety and advertise a thread safety it would
+still not have: two overlapping protects would emit commands carrying SSC n+1
+and n+2 in an order nobody chose — memory-safe and protocol-dead. A type that is
+safe to SHARE but not safe to USE concurrently should not claim the guarantee.
+So it does not, and the assertion lands one level up, on the wrapper that
+actually carries it across a boundary.
+
+**`NFCCardTransport` (iOS) / the `IsoDep` transport (Android).** The one place
+where the platform makes the guarantee unprovable. **CoreNFC declares no
+`Sendable` conformances on any type**; `NFCISO7816Tag` is an `@objc` protocol
+that predates the annotation and has never been audited. There is no supported
+way to obtain a shareable handle to a detected tag and no wrapper that can
+manufacture a guarantee the framework does not make. This is the same
+irreducible limit the deleted reader-session code hit.
+
+The limit does not go away — the only question is who writes the assertion.
+Writing it once inside the library, beside the argument, is strictly better than
+every host writing it in application code. The argument, in three independently
+checkable claims:
+
+1. the class adds **no mutable state of its own** (both properties are `val`,
+   and the capabilities are an immutable value);
+2. the tag has **exactly one user from the moment it is wrapped** — the host
+   receives it, connects, hands it over, and does not read it again;
+3. **at most one exchange is in flight**, because the connection refuses
+   overlap.
+
+The residual risk is exactly one thing, and it is worth stating to a host: a
+host that keeps its own reference to the tag and uses it alongside an operation.
+That host has a bug against the platform's own single-tag model too. `IsoDep` is
+in the same position — an ordinary Java object with no thread-safety
+documentation — so **Android carries the identical comment with the identical
+three claims**, and gets no compiler help in keeping it true.
+
+**`CardConnection` (interface) and `DirectCardConnection`.** Publishable. An
+implementation owes no unguarded mutable state, a `withTransport` callable from
+any thread, and — the part that is a REFUSAL rather than a guarantee — rejection
+of a second concurrent call with `sessionAlreadyInProgress`. That refusal is
+what allows `transceive` to decline to be reentrant. `DirectCardConnection`'s
+flag and its recorded statuses live under one lock, and `statuses` returns a
+copy.
+
+**`EIDReader`.** Publishable, with nothing asserted. This is the object a host
+stores in a view model or a coordinator and calls from a task or a coroutine.
+Stopping the chain one layer below it would have left the host with the same
+error at a different line, which is the whole reason the transport contract had
+to be a contract.
+
+**`CardSession`, `StepInterpreter`, `PACEHandler`, `SecureMessaging`: NOT
+publishable, deliberately, on both platforms.** Each is constructed inside a
+`withTransport` body, used by one interpreter on one task, and destroyed when
+the body returns. They never cross a boundary, so they owe no guarantee, and
+claiming one would invite a host to store a session and reuse it across
+operations. Their state says why that is wrong: `establishedCredentials` and
+`paceHandler` describe ONE authenticated session with ONE card.
+
+#### The count, so drift is visible
+
+Two assertions in the shipped iOS library and no more:
+`NFCCardTransport` (CoreNFC has no `Sendable`, argued above) and
+`SecureMessagingWrapper` (guards a type that must not claim shareability).
+Everything else is compiler-checked, including all four pure decorators, both
+stateful wrappers, `DirectCardConnection`, `EIDReader` and the test doubles.
+`Tests/EIDKitTests/CardConnectionTests.swift` pins the list, so removing a
+conformance breaks the build and names the type. **A third assertion appearing
+in either repository is a review question, not a detail.**
 
 ---
 
@@ -244,6 +417,10 @@ is an API change with a migration rather than a refactor.
 
 
 ### `CardConnection` is deliberately NOT actor-isolated
+
+It IS `Sendable` — see §1.1 for the contract that carries and what Android owes
+in its place. Sendable and actor-isolated are different things, and this section
+is about the second.
 
 Both platforms keep it unisolated. `withTransport` takes a body that is not
 `Sendable` and returns a generic `T`; isolating the protocol to an actor or to

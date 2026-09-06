@@ -197,9 +197,10 @@ extension SignChallengeSession: NFCTagReaderSessionDelegate {
             return fail(TransportError.unsupportedCard,
                         message: "This card is not supported.")
         }
-        // Built here, before the connect, so the tag itself never crosses into
-        // a `@Sendable` closure. Nothing is sent to the card by this line.
-        nonisolated(unsafe) let transport = NFCCardTransport(tag: tag)
+        // Built here, before the connect, so the raw tag never crosses into
+        // the `@Sendable` connect handler — `NFCCardTransport` does, and it is
+        // `Sendable`. Nothing is sent to the card by this line.
+        let transport = NFCCardTransport(tag: tag)
         session.connect(to: tags[0]) { error in
             if error != nil {
                 return self.fail(TransportError.connectionLost,
@@ -326,24 +327,46 @@ failure looks like a card fault rather than like your bug. One session object,
 one connection, one operation — and if you need a second, start a second
 session.
 
-## The one unsafe transfer
+## The transfer that is no longer yours to assert
+
+**`NFCCardTransport`, `CardTransport`, `CardConnection` and `EIDReader` are all
+`Sendable`.** You can build them on the delegate queue and use them from a
+`Task`, which is the only shape this document has ever described, and the
+compiler will let you.
+
+It did not used to. Until 2026-09-07 this example read
 
 ```swift
 nonisolated(unsafe) let transport = NFCCardTransport(tag: tag)
 ```
 
-`NFCISO7816Tag` is not `Sendable`, and the tag has to move from the queue
-CoreNFC called back on to the task that awaits the operation. The transfer is
-safe because CoreNFC does not touch the tag again after the connect completes
-and the task is its only remaining user — but the compiler cannot see that, and
-this is the honest way to say so.
+because `CardTransport` was a bare `AnyObject` protocol, so no transport could
+legally cross a concurrency domain and every host had to say `nonisolated
+(unsafe)` in its own source to get past the compiler. That was the library
+asking the host to assert something the library should have guaranteed — and it
+was not merely untidy: on Xcode 26.3 the marker was not even sufficient, because
+`Task.init` takes a `sending` closure and the region analysis rejected the
+capture anyway. **Delete the marker if you copied it.** Nothing replaces it.
 
-It is written before `session.connect`, one line earlier than it reads as if it
-belongs, so that the tag itself never crosses into the connect completion
-handler, which is `@Sendable`. Nothing is sent to the card by that line;
-`NFCCardTransport.init` only stores the tag. It is the only such marker in the
-example; if you find yourself adding a second, the state it guards probably
-wants to be on the queue instead.
+The underlying fact has not changed and cannot: `NFCISO7816Tag` is not
+`Sendable`, because CoreNFC declares no `Sendable` conformances on any type. The
+assertion still exists — it is now written once, inside EIDKit, on
+`NFCCardTransport`, next to the three claims that make it sound (the class adds
+no mutable state; the tag has one user from the moment it is wrapped; the
+library never issues overlapping exchanges on one tag). Read it there if you
+want to check it. It is a better place for it than your source file, because the
+people who can verify those claims are the ones who maintain them.
+
+Two things you still owe, which no annotation can give you:
+
+- **Do not keep your own reference to the tag** and use it alongside an EIDKit
+  operation. One tag, one user. That is CoreNFC's model as well as ours.
+- **One operation at a time per connection**, which is the next section.
+
+The `@unchecked Sendable` on `SignChallengeSession` above is a different claim
+and is still yours: it says every mutable property of YOUR class is touched only
+on `queue`. Keep that discipline; if you find yourself wanting a second such
+marker, the state it would guard probably wants to be on the queue instead.
 
 ## Entitlements
 
@@ -358,6 +381,6 @@ the entitlement does not list will fail against a card and pass every test.
 
 `EIDReader` takes a `CardConnection`. Give it a `DirectCardConnection` over your
 own stub `CardTransport` and the entire library runs with no CoreNFC in the
-picture — which is how EIDKit's own 233 tests run. The part you cannot test is
+picture — which is how EIDKit's own 238 tests run. The part you cannot test is
 now only the part the platform makes untestable, and it is in your application,
 where it is roughly forty lines long and does not decide anything.
