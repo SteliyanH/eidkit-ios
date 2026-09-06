@@ -124,11 +124,19 @@ jobs:
         uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: "26.6"
+      # Piped through `tee` so the raw console output survives to be parsed
+      # below — xcodebuild's own exit code alone cannot tell a fully
+      # discovered suite from one where a whole test runner silently never
+      # ran (see tools/verify-test-counts.sh and the note above war-council
+      # .yaml's `tests` gate).
       - name: xcodebuild test
-        run: >-
-          xcodebuild test -scheme EIDKit
-          -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
-          CODE_SIGNING_ALLOWED=NO
+        run: |
+          set -o pipefail
+          xcodebuild test -scheme EIDKit \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+            CODE_SIGNING_ALLOWED=NO | tee xcodebuild-test.log
+      - name: Verify both test-runner counts (XCTest + Swift Testing)
+        run: tools/verify-test-counts.sh xcodebuild-test.log
 
   # ── Gate 6: Thread Sanitizer ────────────────────────────────────────────
   # Swift 6 language mode is compiler-VERIFIED (data races that can be caught
@@ -160,9 +168,17 @@ jobs:
         uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: "26.6"
+      # Same blindness as the tests job, same fix: capture the output and
+      # assert both test-runner count lines instead of trusting the exit
+      # code alone. TSan changes runtime behaviour (instrumentation, timing);
+      # it must not be exempt from the same discovery check the tests gate
+      # gets, or a TSan-only discovery regression would go unnoticed here.
       - name: xcodebuild test with Thread Sanitizer
-        run: >-
-          xcodebuild test -scheme EIDKit
-          -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
-          -enableThreadSanitizer YES
-          CODE_SIGNING_ALLOWED=NO
+        run: |
+          set -o pipefail
+          xcodebuild test -scheme EIDKit \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+            -enableThreadSanitizer YES \
+            CODE_SIGNING_ALLOWED=NO | tee xcodebuild-tsan.log
+      - name: Verify both test-runner counts (XCTest + Swift Testing)
+        run: tools/verify-test-counts.sh xcodebuild-tsan.log

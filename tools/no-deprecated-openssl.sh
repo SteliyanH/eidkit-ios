@@ -58,6 +58,21 @@ ENGINE="tools/lib/openssl-deprecation-scan.pl"
 ALLOWLIST="tools/openssl-deprecation-allowlist.txt"
 TESTS="tools/deprecation-tests"
 
+# SANITY FLOOR for the number of distinct OSSL_DEPRECATEDIN_3_* symbols the
+# extraction step finds in the REAL headers (never the self-test's synthetic
+# corpus, which has three by design — see openssl-deprecation-scan.pl). The
+# self-test proves the matching ENGINE works; it cannot prove the engine can
+# still PARSE the real headers, because it never looks at them. This floor is
+# what catches that: a parse that silently breaks, a macro rename, or a
+# reshuffled header layout will all make the extracted count collapse, and
+# the gate would otherwise report a suspiciously-clean scan of almost nothing.
+#
+# Measured directly against the shipped OpenSSL-Package headers (device
+# slice, .build/artifacts, 2026-09-06): 936 distinct symbols. Set the floor
+# well below that so a routine OpenSSL point-release does not trip this, but
+# far enough above zero that a real breakage cannot hide under it.
+DEPRECATED_SYMBOL_FLOOR=500
+
 command -v perl >/dev/null 2>&1 || { echo "no-deprecated-openssl: perl is required" >&2; exit 2; }
 for f in "$ENGINE" "$ALLOWLIST"; do
     [[ -r "$f" ]] || { echo "no-deprecated-openssl: missing $f" >&2; exit 2; }
@@ -88,14 +103,27 @@ load_allowlist() {
 # ---------------------------------------------------------------------------
 # Run the engine over one (headers-dir, sources-dir) pair and report
 # violations against one allowlist. Prints violating "<symbol>\t<path>"
-# pairs, one per line, to stdout. Empty output means clean.
+# pairs, one per line, to stdout. Empty output means clean — BUT ONLY WHEN
+# THIS FUNCTION ALSO RETURNS 0. The engine now dies (non-zero exit) on any
+# input it cannot honestly scan: a missing directory, a failed `find`, an
+# unreadable file, or a header set that yields zero deprecated symbols. Any
+# of those must surface as a hard failure here too, not as an empty diff
+# that reads as "no violations". Callers MUST check this function's exit
+# status, not just whether its stdout is empty.
 # ---------------------------------------------------------------------------
 run_engine() {
     local headers_dir="$1" sources_dir="$2" allowlist_path="$3"
-    local called allowed
-    called="$(perl "$ENGINE" "$headers_dir" "$sources_dir" | sort -u)"
+    local called allowed status
+    called="$(perl "$ENGINE" "$headers_dir" "$sources_dir")"
+    status=$?
+    if [[ $status -ne 0 ]]; then
+        echo "no-deprecated-openssl: the extraction engine failed (exit $status) scanning headers=$headers_dir sources=$sources_dir — see its message above. Treating this as a hard failure, never as a clean scan." >&2
+        return 2
+    fi
+    called="$(sort -u <<<"$called")"
     allowed="$(load_allowlist "$allowlist_path")"
     comm -23 <(printf '%s\n' "$called") <(printf '%s\n' "$allowed") | sed '/^$/d'
+    return 0
 }
 
 # ---------------------------------------------------------------------------
@@ -111,13 +139,17 @@ self_test() {
     [[ -d "$headers" ]] || { echo "no-deprecated-openssl: missing $headers" >&2; return 2; }
     [[ -r "$allow" ]] || { echo "no-deprecated-openssl: missing $allow" >&2; return 2; }
 
-    local d name output
+    local d name output engine_status
     for d in "$TESTS"/fire/*/; do
         [[ -d "$d" ]] || continue
         checked=$((checked + 1))
         name="$(basename "$d")"
         output="$(run_engine "$headers" "${d}Sources" "$allow")"
-        if [[ -z "$output" ]]; then
+        engine_status=$?
+        if [[ $engine_status -ne 0 ]]; then
+            echo "SELF-TEST FAIL: $name — engine errored (exit $engine_status) instead of scanning; a fixture must never make the engine unable to run"
+            failures=$((failures + 1))
+        elif [[ -z "$output" ]]; then
             echo "SELF-TEST FAIL: $name should have fired and did not"
             failures=$((failures + 1))
         fi
@@ -128,7 +160,11 @@ self_test() {
         checked=$((checked + 1))
         name="$(basename "$d")"
         output="$(run_engine "$headers" "${d}Sources" "$allow")"
-        if [[ -n "$output" ]]; then
+        engine_status=$?
+        if [[ $engine_status -ne 0 ]]; then
+            echo "SELF-TEST FAIL: $name — engine errored (exit $engine_status) instead of scanning; a fixture must never make the engine unable to run"
+            failures=$((failures + 1))
+        elif [[ -n "$output" ]]; then
             echo "SELF-TEST FAIL: $name should have stayed clean but fired:"
             sed 's/^/    /' <<<"$output"
             failures=$((failures + 1))
@@ -203,7 +239,51 @@ EOF
 fi
 echo "no-deprecated-openssl: using headers at $HEADERS_DIR"
 
+# ---------------------------------------------------------------------------
+# Sanity floor: refuse to trust a real-header extraction that yields a
+# suspiciously small symbol count. The self-test above only proves the engine
+# CAN match; it says nothing about whether it just DID match the real
+# headers, and a scan of 0 (or 4, or 30) real deprecated symbols is not a
+# clean result, it is the same "checked nothing" failure this whole gate
+# exists to prevent.
+# ---------------------------------------------------------------------------
+SYMBOL_COUNT="$(perl "$ENGINE" --count-symbols "$HEADERS_DIR")"
+SYMBOL_COUNT_STATUS=$?
+if [[ $SYMBOL_COUNT_STATUS -ne 0 ]]; then
+    echo "no-deprecated-openssl: FAILED — the engine could not extract any deprecated symbols from $HEADERS_DIR (exit $SYMBOL_COUNT_STATUS, see its message above). This is a hard failure, not zero deprecated symbols found." >&2
+    exit 2
+fi
+if [[ "$SYMBOL_COUNT" -lt "$DEPRECATED_SYMBOL_FLOOR" ]]; then
+    cat >&2 <<EOF
+no-deprecated-openssl: FAILED — sanity floor tripped.
+
+Extracted only $SYMBOL_COUNT distinct OSSL_DEPRECATEDIN_3_* symbols from the
+real headers at $HEADERS_DIR, below the floor of $DEPRECATED_SYMBOL_FLOOR.
+
+The self-test above passing only proves the matching engine works on its own
+tiny invented corpus — it says nothing about whether the real headers just
+parsed correctly. A count this low means one of:
+  - the headers found are not the real OpenSSL 3 headers
+  - the OSSL_DEPRECATEDIN_3_* macro or header layout changed upstream and
+    the extraction heuristic in $ENGINE no longer matches it
+  - find_headers_dir picked up a stale or partial header set
+
+If this is a deliberate, verified drop (e.g. a genuinely smaller OpenSSL
+release), lower DEPRECATED_SYMBOL_FLOOR in this script, state the newly
+observed count and the date it was measured, and say so in the commit —
+do not lower it to make a red gate green without checking why the count
+actually dropped.
+EOF
+    exit 2
+fi
+echo "no-deprecated-openssl: sanity floor OK ($SYMBOL_COUNT distinct deprecated symbols in headers, floor $DEPRECATED_SYMBOL_FLOOR)"
+
 VIOLATIONS="$(run_engine "$HEADERS_DIR" "Sources" "$ALLOWLIST")"
+VIOLATIONS_STATUS=$?
+if [[ $VIOLATIONS_STATUS -ne 0 ]]; then
+    echo "no-deprecated-openssl: FAILED — the engine errored while scanning Sources/ against the real headers (see its message above). Never treat this as a clean scan." >&2
+    exit 2
+fi
 
 if [[ -n "$VIOLATIONS" ]]; then
     cat >&2 <<EOF
@@ -228,7 +308,13 @@ fi
 # over-permission here just means unused paperwork — but they are worth
 # surfacing so the allowlist stays an accurate map of what is actually
 # retained and why, rather than accreting entries nobody re-checks.
-CALLED="$(perl "$ENGINE" "$HEADERS_DIR" "Sources" | sort -u)"
+CALLED="$(perl "$ENGINE" "$HEADERS_DIR" "Sources")"
+CALLED_STATUS=$?
+if [[ $CALLED_STATUS -ne 0 ]]; then
+    echo "no-deprecated-openssl: FAILED — the engine errored while re-scanning Sources/ for the stale-entry check (see its message above)." >&2
+    exit 2
+fi
+CALLED="$(sort -u <<<"$CALLED")"
 ALLOWED="$(load_allowlist "$ALLOWLIST")"
 STALE="$(comm -13 <(printf '%s\n' "$CALLED") <(printf '%s\n' "$ALLOWED") | sed '/^$/d')"
 if [[ -n "$STALE" ]]; then
