@@ -24,17 +24,25 @@ final class CardConnectionTests: XCTestCase {
         // warning at most — two taps, two tasks, one connection — which is why
         // the refusal is in the library rather than in the host's discipline.
         nonisolated(unsafe) let connection = makeConnection()
-        let entered = XCTestExpectation(description: "the first body is running")
+        // AN AsyncGate RATHER THAN AN XCTestExpectation, because this closure is
+        // passed to a Task. Xcode 26.3's compiler treats that as a `sending`
+        // parameter and rejects the capture of a non-Sendable expectation;
+        // 26.6 accepts it. CI caught what this machine could not. The five
+        // second hang guard the expectation provided is kept below.
+        let entered = AsyncGate()
         let gate = AsyncGate()
 
         let first = Task { () -> Int in
             try await connection.withTransport { _ in
-                entered.fulfill()
+                entered.open()
                 await gate.wait()
                 return 7
             }
         }
-        await fulfillment(of: [entered], timeout: 5)
+        // The guard the expectation used to carry: if the first body never
+        // runs, fail rather than hang the suite forever.
+        let started = await entered.wait(timeout: .seconds(5))
+        XCTAssertTrue(started, "the first body never started")
 
         do {
             _ = try await connection.withTransport { _ -> Int in
@@ -103,6 +111,20 @@ private final class AsyncGate: @unchecked Sendable {
                 waiters.append(continuation)
                 lock.unlock()
             }
+        }
+    }
+
+    /// Waits, but never forever. Returns false if the gate did not open in time.
+    func wait(timeout: Duration) async -> Bool {
+        await withTaskGroup(of: Bool.self) { group in
+            group.addTask { await self.wait(); return true }
+            group.addTask {
+                try? await Task.sleep(for: timeout)
+                return false
+            }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
         }
     }
 
