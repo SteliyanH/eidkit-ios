@@ -194,21 +194,41 @@ never be described as one.**
 
 ## No card constants
 
-This repository is public and carries no card-specific identifier, key
+This repository is public and carries no card-specific identifier, credential
 reference or status-word reinterpretation — not in code, tests, fixtures, docs,
-comments or commit messages. Every example value in the schema and the tests is
-invented.
+comments or commit messages. It does carry generic ISO/IEC 7816-4, ISO/IEC
+7816-8, ICAO 9303 and BSI TR-03110 protocol values, because it implements those
+standards; each one carries an inline `spec-cite` marker naming the clause, or
+an entry in [`tools/constants-allowlist.txt`](tools/constants-allowlist.txt)
+naming the exact path, the exact value and the reason. Every example value in
+the schema and the tests is invented.
 
-[`tools/no-card-constants.sh`](tools/no-card-constants.sh) enforces it over the
-working tree and over every commit and commit message reachable from any ref.
-It recognises a constant written as hexadecimal, bare or spaced or dashed hex,
-a quoted string, decimal, `UInt8(n)` / `n.toByte()`, octal, binary or a
+**The rules forbid a shape, not a list of values, and that is deliberate.**
+[`tools/card-constants.rules`](tools/card-constants.rules) names no card
+constant at all. An earlier version was a denylist — it listed the real values
+in order to forbid them, and the scanner excluded it from its own scan, so the
+one file that carried every constant was the one file no scan could see. The
+rules now describe the shapes card knowledge takes: an unexplained multi-byte
+literal, a line binding a credential reference to any byte, a card meaning
+written in prose. That is strictly stronger for the property that matters,
+because it catches the constants of a card nobody wrote a rule for. A private
+denylist can still be supplied from outside the repository through
+`EIDKIT_EXTRA_RULES`, and it is applied to every record without exception.
+
+[`tools/no-card-constants.sh`](tools/no-card-constants.sh) enforces this over
+the working tree and over every commit and commit message reachable from any
+ref. It recognises a constant written as hexadecimal, bare or spaced or dashed
+hex, a quoted string, decimal, `UInt8(n)` / `n.toByte()`, octal, binary or a
 backslash escape — on one line or split across several.
 
-The scanner proves itself before it scans: on every run it executes a
-39-fixture corpus in `tools/scanner-tests/`, built entirely from invented
-values, and refuses to scan the repository if its matching engine fails any of
-them. It runs first in the gate order.
+The scanner proves itself before it scans, against two corpora in
+`tools/scanner-tests/` built entirely from invented values: one for the
+matching engine, one for this repository's own rules, because a rules file that
+stopped matching leaves the engine perfectly healthy. Every edge fails closed —
+a missing rules file, an unreadable private rules file, a corpus below its
+floor, a scan that read fewer records than were produced. It runs first in the
+gate order, and it excludes exactly two paths from itself, each justified where
+it is declared and both still read by a private denylist.
 
 There are no recorded transcripts here either: a transcript captured from a
 real card encodes exactly the constants that rule forbids. Recordings stay in
