@@ -167,9 +167,18 @@ public final class PACEHandler {
 
     /// Step 2, Generic Mapping.
     func doPACEStep2GM(cardNonce: [UInt8]) async throws -> OpaquePointer {
+        // THE MAPPING KEY IS OURS FOR THE WHOLE FUNCTION, SO ITS CLEANUP GOES
+        // ONE LINE AFTER IT IS MADE. It used to be freed by hand on each exit,
+        // and the two exits that matter most were missed: a card that does not
+        // answer step 2, or answers without the 0x82 object, throws out of
+        // `generalAuthenticate` or `unwrapDO` below — both paths the CARD
+        // controls — and leaked the key. One `defer` covers every exit,
+        // including the ones not written yet. The lifetime is unchanged: the
+        // hand-written free stood immediately before the return.
         let mappingKey = try paceInfo.createMappingKey()
+        defer { EVP_PKEY_free(mappingKey) }
+
         guard let pcdMappingEncodedPublicKey = OpenSSLUtils.getPublicKeyData(from: mappingKey) else {
-            EVP_PKEY_free(mappingKey)
             throw CardError.paceFailed(step: .mapNonce, reason: "unable to read the mapping public key")
         }
         let step2Data = wrapDO(b: 0x81, arr: pcdMappingEncodedPublicKey)
@@ -178,32 +187,28 @@ public final class PACEHandler {
 
         // Convert the nonce to a BIGNUM for the mapping arithmetic.
         guard let bnNonce = BN_bin2bn(cardNonce, Int32(cardNonce.count), nil) else {
-            EVP_PKEY_free(mappingKey)
             throw CardError.paceFailed(step: .mapNonce, reason: "unable to convert the card nonce to a bignum")
         }
         defer { BN_free(bnNonce) }
 
-        // The ephemeral params are freed by the caller of doPACE.
+        // The ephemeral params are the CALLER'S and are freed by the caller of
+        // doPACE. The mapping key and the nonce die with this scope, on every
+        // path, which is why the do/catch that used to wrap this — and free the
+        // mapping key by hand — is gone rather than extended.
         let ephemeralParams: OpaquePointer
-        do {
-            if agreementAlg == "DH" {
-                Logger.pace.debug("DH mapping agreement")
-                ephemeralParams = try doDHMappingAgreement(mappingKey: mappingKey,
-                                                           cardPublicKeyData: piccMappingEncodedPublicKey,
-                                                           nonce: bnNonce)
-            } else if agreementAlg == "ECDH" {
-                Logger.pace.debug("ECDH mapping agreement")
-                ephemeralParams = try doECDHMappingAgreement(mappingKey: mappingKey,
-                                                             cardPublicKeyData: piccMappingEncodedPublicKey,
-                                                             nonce: bnNonce)
-            } else {
-                throw CardError.unsupportedKeyAgreementAlgorithm(agreementAlg)
-            }
-        } catch {
-            EVP_PKEY_free(mappingKey)
-            throw error
+        if agreementAlg == "DH" {
+            Logger.pace.debug("DH mapping agreement")
+            ephemeralParams = try doDHMappingAgreement(mappingKey: mappingKey,
+                                                       cardPublicKeyData: piccMappingEncodedPublicKey,
+                                                       nonce: bnNonce)
+        } else if agreementAlg == "ECDH" {
+            Logger.pace.debug("ECDH mapping agreement")
+            ephemeralParams = try doECDHMappingAgreement(mappingKey: mappingKey,
+                                                         cardPublicKeyData: piccMappingEncodedPublicKey,
+                                                         nonce: bnNonce)
+        } else {
+            throw CardError.unsupportedKeyAgreementAlgorithm(agreementAlg)
         }
-        EVP_PKEY_free(mappingKey)
         return ephemeralParams
     }
 

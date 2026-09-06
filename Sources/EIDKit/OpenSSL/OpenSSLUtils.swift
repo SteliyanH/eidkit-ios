@@ -15,8 +15,10 @@
 //  the Diffie-Hellman shared secret is now the fixed-length, left-zero-padded
 //  value TR-03110 calls Z. See computeSharedSecret.
 //
-//  ONE RETAINED DEPRECATION, as a fallback only: a legacy DH key read in
-//  getPublicKeyData. The reason is at the call site.
+//  NO DEPRECATED CALL IS LEFT IN THIS FILE: the last, a legacy DH read kept as
+//  a fallback in getPublicKeyData, went with the finite-field migration, and
+//  the deprecation allowlist names no symbol here. The thirteen the library
+//  still retains are EC_KEY-family, in PACEHandler.swift and PACEMapping.swift.
 //
 //  X509 READING IS NO LONGER HERE. `CardCertificate` owns it, over
 //  swift-certificates with `OpenSSLCertificateReader` as the fallback.
@@ -159,7 +161,11 @@ public enum OpenSSLUtils {
 
     /// DER-encodes an object identifier.
     public static func asn1EncodeOID(oid: String) -> [UInt8] {
+        // OWNED, AND IT WAS NEVER FREED. OBJ_txt2obj allocates for an OID absent
+        // from OpenSSL's table — every TR-03110 PACE OID — and hands ownership
+        // over; freed here so the length check cannot return past it.
         let obj = OBJ_txt2obj(oid.cString(using: .utf8), 1)
+        defer { ASN1_OBJECT_free(obj) }
         let payloadLen = i2d_ASN1_OBJECT(obj, nil)
         guard payloadLen > 0 else { return [] }
         var data = [UInt8](repeating: 0, count: Int(payloadLen))
@@ -439,20 +445,26 @@ public enum OpenSSLUtils {
         }
         defer { OSSL_PARAM_free(exported) }
 
+        // OWNED FROM THE LINE IT IS ALLOCATED ON. The failure branch below freed
+        // `q` alone, so a `p` already read when `g` failed leaked. Each bignum
+        // now joins `owned` inside the reader, before the next fallible call.
+        var owned: [OpaquePointer] = []
+        defer { owned.forEach { BN_free($0) } }
         func bignum(_ name: String) -> OpaquePointer? {
             guard let entry = OSSL_PARAM_locate(exported, name) else { return nil }
             var value: OpaquePointer?
-            guard OSSL_PARAM_get_BN(entry, &value) == 1 else { return nil }
+            guard OSSL_PARAM_get_BN(entry, &value) == 1, let value else { return nil }
+            owned.append(value)
             return value
         }
 
         let subgroupOrder = bignum(OSSLParameterName.ffcQ)
         guard let prime = bignum(OSSLParameterName.ffcP),
               let generator = bignum(OSSLParameterName.ffcG) else {
-            if let subgroupOrder { BN_free(subgroupOrder) }
             Logger.openSSL.error("the key carries no finite-field parameters")
             return nil
         }
+        owned.removeAll()  // p, q and g are the caller's from here.
         return (prime, subgroupOrder, generator)
     }
 

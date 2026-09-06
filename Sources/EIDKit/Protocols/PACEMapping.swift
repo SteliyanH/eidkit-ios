@@ -7,13 +7,21 @@
 //  Derived from github.com/AndyQ/NFCPassportReader (MIT), file
 //  Sources/NFCPassportReader/PACEHandler.swift. See NOTICE.
 //
-//  SPLIT OUT OF PACEHandler.swift, and not only for length. EVERY DEPRECATED
-//  OPENSSL CALL LEFT IN THIS LIBRARY IS IN THIS FILE, which makes the retention
-//  auditable in one place instead of scattered through the ceremony.
+//  SPLIT OUT OF PACEHandler.swift, and not only for length. THIS FILE IS NOT
+//  THE ONLY HOME OF THE RETAINED DEPRECATIONS, and an earlier version of this
+//  header said it was. It carries SIX of the thirteen entries in
+//  tools/openssl-deprecation-allowlist.txt; the other SEVEN are in
+//  PACEHandler.swift's generateEphemeralKeyPair, which builds the ephemeral key
+//  pair over the group this file maps and needs the same EC_KEY carrier for the
+//  same reason. The allowlist, which the deprecations gate checks against the
+//  tree on every run, is the authoritative list — nine distinct EC_KEY-family
+//  symbols, each with its retention rationale at its own call site. A header
+//  that claims to hold all of them is how the next reader misses one.
 //
-//  They are here because Generic Mapping REPLACES THE GENERATOR of the domain
-//  parameters — G' = s.G + H over a curve, g' = g^s . H mod p over a finite
-//  field — and then has to hand the modified group onward as an EVP_PKEY.
+//  The six in this file are here because Generic Mapping REPLACES THE GENERATOR
+//  of the domain parameters — G' = s.G + H over a curve, g' = g^s . H mod p
+//  over a finite field — and must then hand the modified group onward as an
+//  EVP_PKEY.
 //
 //  THE TWO HALVES OF THIS FILE ANSWER THAT DIFFERENTLY, and the difference is
 //  the whole point.
@@ -120,14 +128,23 @@ extension PACEHandler {
                                     cardPublicKeyData: cardPublicKeyData)
         defer { BN_clear_free(bnH) }
 
-        guard let bnG = BN_new(), let newG = BN_new(), let bnCtx = BN_CTX_new() else {
+        // ONE ALLOCATION PER GUARD, EACH WITH ITS CLEANUP ON THE NEXT LINE.
+        // These three shared a single guard and a single cleanup block, which
+        // leaks: a guard with several bindings stops at the FIRST nil, so a
+        // failure of the second or third allocation left the ones already made
+        // with no owner and never reached the block that would have freed them.
+        guard let bnG = BN_new() else {
             throw CardError.paceFailed(step: .mapNonce, reason: "unable to allocate a bignum")
         }
-        defer {
-            BN_free(bnG)
-            BN_free(newG)
-            BN_CTX_free(bnCtx)
+        defer { BN_free(bnG) }
+        guard let newG = BN_new() else {
+            throw CardError.paceFailed(step: .mapNonce, reason: "unable to allocate a bignum")
         }
+        defer { BN_free(newG) }
+        guard let bnCtx = BN_CTX_new() else {
+            throw CardError.paceFailed(step: .mapNonce, reason: "unable to allocate a bignum context")
+        }
+        defer { BN_CTX_free(bnCtx) }
 
         // bnG  = g^nonce mod p
         // newG = bnG · H mod p
@@ -247,12 +264,16 @@ extension PACEHandler {
             throw CardError.paceFailed(step: .mapNonce, reason: "failed to map the nonce to a new generator")
         }
 
-        guard let ephemeralParams = EVP_PKEY_new() else {
-            throw CardError.paceFailed(step: .mapNonce, reason: "unable to create the ephemeral parameters")
-        }
         let ephemeralKey = EC_KEY_dup(ecMappingKey)
         defer { EC_KEY_free(ephemeralKey) }
 
+        // ORDER MATTERS HERE. `ephemeralParams` is the one allocation in this
+        // function whose cleanup cannot be a `defer` — it is the return value —
+        // so nothing fallible may stand between making it and the guard that
+        // frees it on failure. The EC_KEY_dup above used to sit in that gap.
+        guard let ephemeralParams = EVP_PKEY_new() else {
+            throw CardError.paceFailed(step: .mapNonce, reason: "unable to create the ephemeral parameters")
+        }
         guard EVP_PKEY_set1_EC_KEY(ephemeralParams, ephemeralKey) == 1,
               EC_GROUP_set_generator(group, newGenerator, order, cofactor) == 1,
               EC_GROUP_check(group, nil) == 1,
