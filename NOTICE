@@ -112,12 +112,37 @@ Fetched at build time, not vendored here.
 Specifications
 --------------
 
-This library implements publicly published standards. No non-public interface
-specification for any particular card is reproduced here, and no card-specific
-identifier, key reference or status word reinterpretation appears anywhere in
-this repository. Those live only in the private card profiles of consuming
-applications. See tools/no-card-constants.sh, which enforces this over both the
-working tree and the full commit history.
+This library implements publicly published standards, and it reproduces no
+non-public interface specification for any particular card.
+
+WHAT THIS REPOSITORY DOES CONTAIN. Generic protocol values from the standards
+listed below: command headers, data object tags, padding markers, domain
+parameter identifiers and interindustry status words. Every one of them is
+published, and every one of them carries either an inline `spec-cite` marker
+naming the clause it comes from — there are 58, across 17 files in Sources/ —
+or an entry in tools/constants-allowlist.txt naming the exact path, the exact
+value and the reason. There are 30 of those.
+
+WHAT IT DOES NOT CONTAIN. No card-specific file identifier, directory path,
+applet identifier, credential reference or status-word reinterpretation. Those
+live only in the private card profiles of consuming applications, and this
+repository ships an EMPTY template profile.
+
+THE PREVIOUS VERSION OF THIS PARAGRAPH WAS FALSE, AND SAYING SO IS PART OF THE
+RECORD. It asserted that no card-specific identifier, key reference or status
+word reinterpretation appeared anywhere in this repository. When it was
+written, tools/card-constants.rules was a DENYLIST: it named every one of them,
+as data, in order to forbid them — and tools/no-card-constants.sh excluded that
+file from its own scan, so no gate could ever report it. The rules were
+rewritten to forbid the SHAPE of card knowledge rather than its content, the
+scanner's self-exclusion was cut to two paths that are each justified where
+they are declared, and the commit history was rewritten so that no reachable
+commit or commit message carries the values.
+
+tools/no-card-constants.sh enforces the two paragraphs above over the working
+tree, over every commit reachable from any ref, and over every commit message.
+It refuses to run at all unless 97 fixtures across two corpora first prove that
+both its engine and this repository's own rules still fire.
 
   * ISO/IEC 7816-4 and ISO/IEC 7816-8
   * ICAO Doc 9303
