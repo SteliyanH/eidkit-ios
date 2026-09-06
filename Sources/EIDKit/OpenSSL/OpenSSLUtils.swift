@@ -60,7 +60,9 @@ public enum OpenSSLUtils {
         BIO_read(bio, &buffer, Int32(len))
         // Guarantee null termination; BIO_read does not add one.
         buffer[len] = 0
-        return String(cString: buffer)
+        // `String(cString:)` is deprecated and, worse, its behaviour on invalid
+        // UTF-8 is to repair silently. These bytes come from a card.
+        return String(decoding: buffer[0..<len].map(UInt8.init(bitPattern:)), as: UTF8.self)
     }
 
     // MARK: - PEM
@@ -278,7 +280,7 @@ public enum OpenSSLUtils {
               length > 0 else {
             return nil
         }
-        return String(cString: buffer)
+        return String(decoding: buffer.prefix(Int(length)).map(UInt8.init(bitPattern:)), as: UTF8.self)
     }
 
     /// Decodes a peer public key against the domain parameters of `params`.
