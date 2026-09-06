@@ -36,6 +36,7 @@ final class ParityVectorCapture: XCTestCase {
             "  \"ecSharedSecret\": [", captureECSharedSecrets(), "  ],",
             "  \"dhGroups\": [", captureDHGroups(), "  ],",
             "  \"dhSharedSecret\": [", captureDHSharedSecrets(), "  ],",
+            "  \"dhMappedGenerator\": [", captureDHMappedGenerators(), "  ],",
             "  \"oidEncoding\": [", captureOIDs(), "  ]",
             "}"
         ].joined(separator: "\n")
@@ -137,6 +138,59 @@ final class ParityVectorCapture: XCTestCase {
         }.joined(separator: ",\n")
     }
 
+    /// THE GENERIC MAPPING BASELINE, `g' = g^s . H mod p`.
+    ///
+    /// Captured from `doDHMappingAgreement` as it stood BEFORE the OSSL_PARAM
+    /// migration of the finite-field mapping — the last moment at which the
+    /// pre-migration bytes exist at all. Every vector in `dhAgreements` is
+    /// mapped, including the three searched-for SHORT-SECRET exponents, one per
+    /// group. `p` and `q` are captured alongside `g'` because the mapping must
+    /// move the generator and nothing else; a substitution that quietly
+    /// re-derived the group would show up here and nowhere else.
+    private func captureDHMappedGenerators() -> String {
+        ParityVectors.dhMappingAgreements.compactMap { vector -> String? in
+            guard let ours = OpenSSLTestKeys.dhKeyPair(index: vector.groupIndex,
+                                                       privateHex: vector.ourPrivateHex),
+                  let theirs = OpenSSLTestKeys.dhKeyPair(index: vector.groupIndex,
+                                                         privateHex: vector.peerPrivateHex) else {
+                XCTFail("could not build \(vector.name)")
+                return nil
+            }
+            defer {
+                EVP_PKEY_free(ours)
+                EVP_PKEY_free(theirs)
+            }
+            let peerPublic = OpenSSLUtils.getPublicKeyData(from: theirs) ?? []
+            guard let nonce = OpenSSLTestKeys.bignum(fromHex: ParityVectors.mappedGeneratorNonceHex) else {
+                XCTFail("could not build the nonce")
+                return nil
+            }
+            defer { BN_free(nonce) }
+            guard let cardAccess = try? syntheticCardAccess(oid: SecurityInfo.idPACEDHGMAESCBCCMAC128,
+                                                            parameterId: vector.groupIndex),
+                  let handler = try? PACEHandler(cardAccess: cardAccess, channel: SilentPACEChannel()),
+                  let mapped = try? handler.doDHMappingAgreement(mappingKey: ours,
+                                                                 cardPublicKeyData: peerPublic,
+                                                                 nonce: nonce) else {
+                XCTFail("could not map \(vector.name)")
+                return nil
+            }
+            defer { EVP_PKEY_free(mapped) }
+            guard let installed = OpenSSLTestKeys.dhGroupParameters(ofKey: mapped) else {
+                XCTFail("no parameters after mapping \(vector.name)")
+                return nil
+            }
+            return """
+                    { "name": "\(vector.name)", "groupIndex": \(vector.groupIndex), \
+                "ourPrivateHex": "\(vector.ourPrivateHex)", "peerPrivateHex": "\(vector.peerPrivateHex)", \
+                "nonceHex": "\(ParityVectors.mappedGeneratorNonceHex)", \
+                "expectedPHex": "\(bytesToHex(installed.p))", \
+                "expectedQHex": "\(bytesToHex(installed.q))", \
+                "expectedMappedGHex": "\(bytesToHex(installed.g))" }
+                """
+        }.joined(separator: ",\n")
+    }
+
     private func captureOIDs() -> String {
         ParityVectors.oids.map { oid in
             "    { \"oid\": \"\(oid)\", \"expectedHex\": \"\(bytesToHex(OpenSSLUtils.asn1EncodeOID(oid: oid)))\" }"
@@ -185,7 +239,15 @@ final class ParityVectorCapture: XCTestCase {
     /// what the hazard test measures is precisely how those two disagree with
     /// it.
     func testFindAShortSharedSecret() throws {
-        let groupIndex = 0
+        for groupIndex in 0...2 {
+            try findShortSharedSecret(groupIndex: groupIndex)
+        }
+    }
+
+    /// Searches ONE group. Split out of the loop so the search is per-group and
+    /// the hazard is pinned in every group the specification allows, not only
+    /// the smallest one.
+    private func findShortSharedSecret(groupIndex: Int) throws {
         guard let dh = OpenSSLTestKeys.dhGroup(index: groupIndex) else {
             return XCTFail("could not read the DH group")
         }
@@ -229,7 +291,8 @@ final class ParityVectorCapture: XCTestCase {
                 return
             }
         }
-        XCTFail("no short shared secret in 8192 candidates, which is statistically impossible")
+        XCTFail("no short shared secret in 8192 candidates for group \(groupIndex), " +
+                "which is statistically impossible")
     }
 }
 
@@ -354,6 +417,32 @@ enum ParityVectors {
         .init(name: "dh_2048_256-agreement", groupIndex: 2,
               ourPrivateHex: "0102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F20",
               peerPrivateHex: "2122232425262728292A2B2C2D2E2F303132333435363738393A3B3C3D3E3F40")
+    ]
+
+    /// The nonce every mapped-generator vector is captured with. INVENTED: a
+    /// counting sequence, sixteen bytes, the length of a PACE nonce under AES.
+    static let mappedGeneratorNonceHex = "0102030405060708090A0B0C0D0E0F10"
+
+    /// The inputs for the GENERIC MAPPING capture, kept separate from
+    /// `dhAgreements` on purpose.
+    ///
+    /// `dhAgreements` drives the `dhSharedSecret` section, whose
+    /// `baselineSecretHex` records WAVE 1 behaviour — including the corrupt
+    /// `935D…ADB8 00` that wave 2 deliberately diverged from. Re-running the
+    /// capture must never be able to overwrite that record with a later
+    /// implementation's output, so that list is frozen and this one is added
+    /// beside it.
+    ///
+    /// It carries a searched-for SHORT-SECRET exponent in EVERY group. A vector
+    /// that is short in `dh_1024_160` says nothing about `dh_2048_224`, and
+    /// TR-03110 Table 6 allows all three.
+    static let dhMappingAgreements: [DHAgreementInput] = dhAgreements + [
+        .init(name: "dh_2048_224-SHORT-SECRET", groupIndex: 1,
+              ourPrivateHex: "0000000000000000000000000000000000163BC8",
+              peerPrivateHex: shortSecretPeerPrivateHex),
+        .init(name: "dh_2048_256-SHORT-SECRET", groupIndex: 2,
+              ourPrivateHex: "00000000000000000000000000000000000BD77E",
+              peerPrivateHex: shortSecretPeerPrivateHex)
     ]
 
     static let oids: [String] = [

@@ -65,6 +65,21 @@ struct ParityFixture: Decodable {
         let trueSecretHex: String
     }
 
+    /// The Generic Mapping baseline: `g' = g^s . H mod p` as
+    /// `doDHMappingAgreement` produced it before the finite-field mapping moved
+    /// onto OSSL_PARAM. `p` and `q` are pinned beside `g'` because the mapping
+    /// must move the generator and NOTHING else.
+    struct DHMappedGeneratorVector: Decodable {
+        let name: String
+        let groupIndex: Int
+        let ourPrivateHex: String
+        let peerPrivateHex: String
+        let nonceHex: String
+        let expectedPHex: String
+        let expectedQHex: String
+        let expectedMappedGHex: String
+    }
+
     struct OIDVector: Decodable {
         let oid: String
         let expectedHex: String
@@ -76,6 +91,7 @@ struct ParityFixture: Decodable {
     let ecSharedSecret: [ECSharedSecretVector]
     let dhGroups: [DHGroupVector]
     let dhSharedSecret: [DHSharedSecretVector]
+    let dhMappedGenerator: [DHMappedGeneratorVector]
     let oidEncoding: [OIDVector]
 
     static func load() throws -> ParityFixture {
@@ -111,6 +127,12 @@ final class CryptoParityTests: XCTestCase {
         XCTAssertFalse(fixture.ecSharedSecret.isEmpty)
         XCTAssertEqual(fixture.dhGroups.count, 3)
         XCTAssertFalse(fixture.dhSharedSecret.isEmpty)
+        // Six mapped-generator vectors: four carried over from the shared-secret
+        // inputs, plus a searched-for SHORT-SECRET exponent in each of the two
+        // 2048-bit groups. If this ever reads three, a group lost its hazard
+        // vector and the assertion that needs it is passing vacuously.
+        XCTAssertEqual(fixture.dhMappedGenerator.count, 6)
+        XCTAssertEqual(fixture.dhMappedGenerator.filter { $0.name.contains("SHORT-SECRET") }.count, 3)
         XCTAssertFalse(fixture.oidEncoding.isEmpty)
     }
 

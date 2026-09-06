@@ -1,0 +1,4 @@
+# INVENTED allowlist for the tools/no-deprecated-openssl.sh self-test.
+# Format matches tools/openssl-deprecation-allowlist.txt:
+#   <symbol>|<exact path>|<reason>
+WIDGET_legacy_init|tools/deprecation-tests/pass/authorized-call/Sources/Fixture.swift|fixture: an authorised retained deprecation
