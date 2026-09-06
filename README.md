@@ -79,7 +79,9 @@ try profile.validate(requiringOperations: [
 
 // YOUR APP OWNS THE READER SESSION. EIDKit is handed a tag you already hold.
 // See docs/HOST-NFC-SESSION.md for the complete delegate, which is where the
-// single-tag check, the cancel path and the invalidation live.
+// session object's lifetime, the single-tag check, the cancel path and the
+// invalidation live. One connection carries ONE operation at a time; a second
+// concurrent one is refused with TransportError.sessionAlreadyInProgress.
 let transport = NFCCardTransport(tag: iso7816Tag)
 let reader = EIDReader(profile: profile, connection: DirectCardConnection(transport: transport))
 
@@ -113,10 +115,19 @@ verified. `eidkit-android` mirrors this: the host owns `IsoDep` and CCID there,
 which is what its predecessor application always did.
 
 **[`docs/HOST-NFC-SESSION.md`](docs/HOST-NFC-SESSION.md) has a complete,
-compiled host** — about forty lines — covering the single-tag check, connect,
-invalidation on error and the user-cancel path. Read the note about reporting
-before invalidating: `invalidate()` calls your delegate back with an error, so a
-host that reports from both places reports twice.
+compiled host** — about a hundred lines — covering who keeps the session object
+alive, the single-tag check, connect, invalidation on error and the user-cancel
+path. Two notes there are worth reading before you write your own:
+
+* **CoreNFC holds your delegate weakly.** `MySession(…).begin()` deallocates
+  your object before the first callback arrives, and nothing reports an error.
+* **Record the typed reason before you invalidate.** A programmatic
+  `invalidate(errorMessage:)` can come back through your delegate with the same
+  code as the user pressing Cancel, so a reason inferred afterwards reports your
+  own validation failure as a user cancellation.
+
+And `invalidate()` calls your delegate back with an error even on the success
+path, so a host that reports from both places reports twice.
 
 Your app also needs `com.apple.developer.nfc.readersession.formats` and the
 `NFCReaderUsageDescription` key. If your profile ever selects by AID, that AID

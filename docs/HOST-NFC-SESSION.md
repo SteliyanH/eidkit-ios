@@ -37,15 +37,31 @@ ships.
 
 ## A complete host
 
-Compiled against this package's public API in Swift 6 language mode. It shows
-the four things that are easy to get wrong: the single-tag check, the connect,
-invalidation on failure, and the user-cancel path.
+Compiled against this package's public API in Swift 6 language mode, with no
+warnings. It shows the five things that are easy to get wrong, and the first of
+them is not on anybody's list until it has cost them an afternoon:
+
+1. **who keeps the session object alive** — CoreNFC does not;
+2. the single-tag check;
+3. the connect;
+4. **recording the typed reason before invalidating**, not inferring it after;
+5. the user-cancel path, and cancelling the awaiting task.
 
 ```swift
 import CoreNFC
 import EIDKit
 
 /// Owns one reader session for one operation, then is discarded.
+///
+/// **CoreNFC holds its delegate WEAKLY, and holds nothing else of yours.**
+/// After `SignChallengeSession(profile:…).begin()` returns, nothing in CoreNFC
+/// or in this class keeps the object alive, so it deallocates, the delegate
+/// becomes nil and the callbacks land nowhere: the sheet appears and reports
+/// nothing, forever. It therefore holds ITSELF from `begin()` until the
+/// session's final callback and lets go there — the two places, and the only
+/// two, where the hold is written. Storing it in a property of your view
+/// controller as well is fine and unnecessary; forgetting to is no longer a
+/// bug.
 ///
 /// Every mutable property is touched only on `queue` — both the queue CoreNFC
 /// delivers every callback on and the queue `begin()` hops to. That
@@ -60,6 +76,12 @@ final class SignChallengeSession: NSObject, @unchecked Sendable {
     private var session: NFCTagReaderSession?
     private var work: Task<Void, Never>?
     private var reported = false
+    /// The strong self-reference described above. Taken in `begin()`, dropped
+    /// in `releaseSelfHold()`, written nowhere else.
+    private var selfHold: SignChallengeSession?
+    /// The typed reason for an invalidation THIS class asked for, recorded
+    /// before asking. See `fail(_:message:)`.
+    private var pendingFailure: Error?
 
     init(profile: CardProfile,
          challenge: String,
@@ -72,14 +94,19 @@ final class SignChallengeSession: NSObject, @unchecked Sendable {
     }
 
     func begin() {
-        guard NFCTagReaderSession.readingAvailable else {
-            return report(.failure(TransportError.readingUnavailable))
-        }
         queue.async {
+            // Held until the last callback. Without this line a caller that
+            // writes `SignChallengeSession(…).begin()` gets no callbacks.
+            self.selfHold = self
+            guard NFCTagReaderSession.readingAvailable else {
+                self.report(.failure(TransportError.readingUnavailable))
+                return self.releaseSelfHold()
+            }
             guard let session = NFCTagReaderSession(pollingOption: [.iso14443],
                                                     delegate: self,
                                                     queue: self.queue) else {
-                return self.report(.failure(TransportError.readingUnavailable))
+                self.report(.failure(TransportError.readingUnavailable))
+                return self.releaseSelfHold()
             }
             self.session = session
             session.alertMessage = "Hold your card to the top of the phone."
@@ -87,6 +114,7 @@ final class SignChallengeSession: NSObject, @unchecked Sendable {
         }
     }
 
+    /// Reports the outcome AT MOST ONCE. First call wins.
     private func report(_ result: Result<SignedChallenge, Error>) {
         queue.async {
             guard !self.reported else { return }
@@ -95,6 +123,30 @@ final class SignChallengeSession: NSObject, @unchecked Sendable {
         }
     }
 
+    /// The session can produce no further callback: let go of the self-hold.
+    ///
+    /// Ordering is safe because everything here runs on `queue` in FIFO order,
+    /// so the `report` enqueued before this has already run.
+    private func releaseSelfHold() {
+        queue.async { self.selfHold = nil }
+    }
+
+    /// Refuses the card with a TYPED reason, recorded BEFORE the sheet is
+    /// invalidated.
+    ///
+    /// `didInvalidateWithError` cannot recover the reason afterwards.
+    /// Programmatic invalidation can arrive there carrying the same
+    /// `NFCReaderError` code as the user pressing Cancel, so a host that infers
+    /// the reason from that error reports its own validation failure to its
+    /// caller as a user cancellation. Record, then invalidate.
+    private func fail(_ reason: Error, message: String) {
+        queue.async {
+            if self.pendingFailure == nil { self.pendingFailure = reason }
+            self.session?.invalidate(errorMessage: message)
+        }
+    }
+
+    /// Ends the sheet AFTER the outcome has already been reported.
     private func end(_ failureMessage: String?) {
         queue.async {
             guard let session = self.session else { return }
@@ -106,6 +158,21 @@ final class SignChallengeSession: NSObject, @unchecked Sendable {
             }
         }
     }
+
+    /// The reasons that are NOT ours: only what CoreNFC alone can tell us.
+    private static func reason(forInvalidation error: Error) -> Error {
+        guard let readerError = error as? NFCReaderError else { return error }
+        switch readerError.code {
+        case .readerSessionInvalidationErrorUserCanceled:
+            return TransportError.cancelled
+        case .readerTransceiveErrorTagConnectionLost:
+            return TransportError.connectionLost
+        default:
+            // Unchanged. Inventing a typed case for an error we did not cause
+            // would be guessing, and guessing is what this taxonomy replaces.
+            return error
+        }
+    }
 }
 
 extension SignChallengeSession: NFCTagReaderSessionDelegate {
@@ -115,33 +182,35 @@ extension SignChallengeSession: NFCTagReaderSessionDelegate {
         self.session = nil
         work?.cancel()
         work = nil
-        if let reader = error as? NFCReaderError,
-           reader.code == .readerSessionInvalidationErrorUserCanceled {
-            report(.failure(TransportError.cancelled))
-        } else {
-            report(.failure(error))
-        }
+        // A reason we recorded WINS over anything read out of `error`.
+        report(.failure(pendingFailure ?? Self.reason(forInvalidation: error)))
+        releaseSelfHold()
     }
 
     func tagReaderSession(_ session: NFCTagReaderSession, didDetect tags: [NFCTag]) {
-        guard tags.count == 1, case let .iso7816(tag) = tags[0] else {
-            session.invalidate(errorMessage: "Present exactly one supported card.")
-            return
+        guard tags.count == 1 else {
+            // Zero and two are deliberately the same case.
+            return fail(TransportError.moreThanOneCardFound,
+                        message: "Present exactly one card.")
         }
+        guard case let .iso7816(tag) = tags[0] else {
+            return fail(TransportError.unsupportedCard,
+                        message: "This card is not supported.")
+        }
+        // Built here, before the connect, so the tag itself never crosses into
+        // a `@Sendable` closure. Nothing is sent to the card by this line.
+        nonisolated(unsafe) let transport = NFCCardTransport(tag: tag)
         session.connect(to: tags[0]) { error in
-            if let error {
-                session.invalidate(errorMessage: error.localizedDescription)
-                return
+            if error != nil {
+                return self.fail(TransportError.connectionLost,
+                                 message: "Could not connect to the card.")
             }
-            nonisolated(unsafe) let transport = NFCCardTransport(tag: tag)
-            self.work = Task { [profile = self.profile,
-                                challenge = self.challenge,
-                                pin = self.pin] in
-                let reader = EIDReader(profile: profile,
+            self.work = Task {
+                let reader = EIDReader(profile: self.profile,
                                        connection: DirectCardConnection(transport: transport))
                 do {
-                    let signed = try await reader.signChallenge(challenge: challenge,
-                                                                pin: pin,
+                    let signed = try await reader.signChallenge(challenge: self.challenge,
+                                                                pin: self.pin,
                                                                 keyType: .rsa)
                     self.report(.success(signed))
                     self.end(nil)
@@ -158,13 +227,49 @@ extension SignChallengeSession: NFCTagReaderSessionDelegate {
 }
 ```
 
-## What the four paths are, and why each is in the example
+## Who owns this object — read this before you copy it
+
+**`NFCTagReaderSession` holds its delegate weakly**, and it holds nothing else
+of yours. So this, which is the line everybody writes first, is broken:
+
+```swift
+SignChallengeSession(profile: profile, challenge: c, pin: pin) { result in
+    // never called
+}.begin()
+```
+
+The session object is deallocated as soon as `begin()` returns. The delegate
+reference goes nil, the sheet comes up, the user taps their card, and no
+callback reaches anything. There is no error and no warning: the operation just
+never finishes. The library cannot help you here — it never sees your delegate.
+
+The example takes the hold itself:
+
+```swift
+private var selfHold: SignChallengeSession?   // written in exactly two places
+```
+
+`begin()` sets it; `releaseSelfHold()` clears it, and the only call to that on
+the live path is at the end of `didInvalidateWithError`, which CoreNFC
+guarantees as the last callback of a session's life — after user cancel, after
+timeout, after an error, and after your own `invalidate()`. The two bail-outs in
+`begin()` release it too, because there no session was ever created and no
+callback will ever arrive. So the object lives exactly as long as the session
+and is then released; it does not leak, and it cannot be lost.
+
+Keeping your own strong reference as well is fine and unnecessary. Not keeping
+one is no longer a bug. **If you rewrite this class, keep that property**; it is
+the one part of the example whose absence produces no symptom you can debug.
+
+## What the paths are, and why each is in the example
 
 | Path | What the host must do |
 |---|---|
-| more than one tag, or a tag that is not ISO 7816 | `invalidate(errorMessage:)` without connecting. Asking for the transport before connecting is what makes "unsupported card" a refusal rather than a failed exchange. |
-| `connect` reports an error | `invalidate(errorMessage:)`. The tag was found but the link did not come up. |
-| the user dismisses the sheet | `didInvalidateWithError` with `readerSessionInvalidationErrorUserCanceled`. **Cancel the task.** Nothing else will; the awaiting operation is blocked on a tag that is gone. |
+| the object itself | keep it alive for the session's lifetime. CoreNFC will not. |
+| more than one tag | record `TransportError.moreThanOneCardFound`, then `invalidate(errorMessage:)` WITHOUT connecting. Zero and two are deliberately the same case. |
+| a tag that is not ISO 7816 | record `TransportError.unsupportedCard`, then invalidate. Refusing before connecting is what makes "unsupported card" a refusal rather than a failed exchange. |
+| `connect` reports an error | record `TransportError.connectionLost`, then invalidate. The tag was found but the link did not come up. |
+| the user dismisses the sheet | `didInvalidateWithError` with `readerSessionInvalidationErrorUserCanceled`, reported as `TransportError.cancelled`. **Cancel the task.** Nothing else will; the awaiting operation is blocked on a tag that is gone. |
 | the operation finishes | Report first, then invalidate. Invalidating fires `didInvalidateWithError`, so a host that reports from both places reports twice. |
 
 That last row is a real defect, not a hypothetical: `invalidate()` on the
@@ -173,6 +278,53 @@ outcome through one `report(_:)` that fires at most once, on the queue, first
 call wins. **Copy that funnel.** It is the same exactly-once property the
 deleted code spent four review rounds failing to establish, and at this size it
 is eight lines.
+
+## Report the reason you know, not the one you can infer
+
+Three of those rows are the host's own refusals: two cards, a card that does not
+speak ISO 7816, a connect that failed. All three end the same way — the host
+calls `invalidate(errorMessage:)` — and all three then arrive back in
+`didInvalidateWithError` as an `NFCReaderError`.
+
+**You cannot recover the reason from that error.** A programmatic invalidation
+can carry the same code as the user pressing Cancel, so a host that reads the
+reason out of `error` reports its own validation failure to its caller as a user
+cancellation. The caller then shows "you cancelled" to a user who did not, and
+the typed error vocabulary that exists for exactly these three conditions —
+`moreThanOneCardFound`, `unsupportedCard`, `connectionLost`, listed in
+`docs/API-NAMES.md` §2.1 — never appears anywhere.
+
+So the example records first and invalidates second:
+
+```swift
+private func fail(_ reason: Error, message: String) {
+    queue.async {
+        if self.pendingFailure == nil { self.pendingFailure = reason }
+        self.session?.invalidate(errorMessage: message)
+    }
+}
+```
+
+and `didInvalidateWithError` prefers what was recorded:
+
+```swift
+report(.failure(pendingFailure ?? Self.reason(forInvalidation: error)))
+```
+
+`reason(forInvalidation:)` translates only what CoreNFC alone can tell you —
+user cancellation, and a tag that left the field — and passes anything else
+through UNCHANGED. Inventing a typed case for an error you did not cause is
+guessing, and guessing is what the taxonomy replaces.
+
+## One operation at a time
+
+`DirectCardConnection` carries one operation at a time and refuses a second
+concurrent `withTransport` with `TransportError.sessionAlreadyInProgress`. A
+card is a single-session device: two operations interleaved on one tag corrupt
+the secure-messaging send-sequence counter and can burn PIN attempts, and the
+failure looks like a card fault rather than like your bug. One session object,
+one connection, one operation — and if you need a second, start a second
+session.
 
 ## The one unsafe transfer
 
@@ -184,9 +336,14 @@ nonisolated(unsafe) let transport = NFCCardTransport(tag: tag)
 CoreNFC called back on to the task that awaits the operation. The transfer is
 safe because CoreNFC does not touch the tag again after the connect completes
 and the task is its only remaining user — but the compiler cannot see that, and
-this is the honest way to say so. It is the only one in the example; if you find
-yourself adding a second, the state it guards probably wants to be on the queue
-instead.
+this is the honest way to say so.
+
+It is written before `session.connect`, one line earlier than it reads as if it
+belongs, so that the tag itself never crosses into the connect completion
+handler, which is `@Sendable`. Nothing is sent to the card by that line;
+`NFCCardTransport.init` only stores the tag. It is the only such marker in the
+example; if you find yourself adding a second, the state it guards probably
+wants to be on the queue instead.
 
 ## Entitlements
 
@@ -201,6 +358,6 @@ the entitlement does not list will fail against a card and pass every test.
 
 `EIDReader` takes a `CardConnection`. Give it a `DirectCardConnection` over your
 own stub `CardTransport` and the entire library runs with no CoreNFC in the
-picture — which is how EIDKit's own 229 tests run. The part you cannot test is
+picture — which is how EIDKit's own 233 tests run. The part you cannot test is
 now only the part the platform makes untestable, and it is in your application,
 where it is roughly forty lines long and does not decide anything.
