@@ -1,0 +1,58 @@
+# no-deprecated-openssl.sh allowlist
+#
+# Format: <symbol>|<exact path>|<reason>
+#
+# All three fields are REQUIRED. The path is matched EXACTLY, never as a
+# prefix or a whole-file wildcard — one entry names one symbol retained in
+# one file, so a new deprecated call anywhere else, or a new deprecated
+# symbol in an already-listed file, is still caught.
+#
+# This is the OpenSSL-Package half of the "deprecated code creeps in
+# silently" failure this project has already hit twice. Note that on the
+# currently resolved OpenSSL-Package / Xcode toolchain the Swift compiler DOES
+# surface these as build warnings (OSSL_DEPRECATEDIN_3_* expands to
+# __attribute__((deprecated)) unless suppressed) — but a warning is silent by
+# construction on an incremental build that never recompiles the file, and it
+# does not fail CI. This scan is the hard, allowlisted, git-diffable version
+# of the same fact.
+#
+# Populated 2026-09-06 by reading the OpenSSL 3.6 headers under
+# .build/artifacts and Sources/EIDKit/{OpenSSL,Protocols} directly — every
+# entry below is a call that exists in the tree today, each already carrying
+# its own retention rationale in the source as a comment; the reason field
+# here points at it rather than duplicating it at length.
+#
+# UPDATED 2026-09-06, same day: the DH_* / EVP_PKEY_{get0,get1,set1}_DH family
+# (9 entries: 7 in PACEMapping.swift's doDHMappingAgreement, 2 in
+# OpenSSLUtils.swift's legacy-key fallback) has been migrated to OSSL_PARAM /
+# EVP_PKEY_derive and removed from this allowlist — see commits
+# "refactor: the finite-field mapping needed no deprecated call after all" and
+# "fix: decode card-supplied C strings without silent repair". The measurement
+# behind that migration: EVP_PKEY_fromdata on a DHX key DOES store explicit p,
+# q and a caller-chosen g verbatim on OpenSSL 3.6.3, so the OSSL_PARAM route
+# this file previously assumed did not exist for a non-named DH generator
+# turned out to exist after all. The EC_KEY family below has NO such route —
+# EVP_PKEY_keygen over mapped curve parameters was separately MEASURED to
+# silently restore the curve's standard (named) generator, discarding the
+# mapped one — so it is not expected to shrink the same way.
+#
+# The EC_KEY_* family (13 entries, PACEHandler.swift + PACEMapping.swift, 9
+# distinct symbols) has no scheduled migration for the reason above. See the
+# file-level and call-site comments in PACEMapping.swift and PACEHandler.swift.
+
+# ── PACEHandler.swift — ephemeral EC key pair, ECDH Generic Mapping only ───
+EC_KEY_new|Sources/EIDKit/Protocols/PACEHandler.swift|generateEphemeralKeyPair; EC_KEY_set_group below is the reason this whole chain stays — see the "RETAINED DEPRECATION" comment at generateEphemeralKeyPair
+EC_KEY_free|Sources/EIDKit/Protocols/PACEHandler.swift|frees the EC_KEY generateEphemeralKeyPair allocates above
+EC_KEY_get0_group|Sources/EIDKit/Protocols/PACEHandler.swift|reads the mapped group off ephemeralParams so it can be copied, custom generator and all, onto the freshly created key
+EC_KEY_set_group|Sources/EIDKit/Protocols/PACEHandler.swift|copies the EC_GROUP structure including the MAPPED (non-standard) generator; EVP_PKEY_keygen was tried and measured to silently restore the curve's standard generator instead — see the call-site comment
+EC_KEY_generate_key|Sources/EIDKit/Protocols/PACEHandler.swift|generates the ephemeral private key over the group EC_KEY_set_group just installed
+EVP_PKEY_get0_EC_KEY|Sources/EIDKit/Protocols/PACEHandler.swift|reads the EC_KEY handle out of the mapped ephemeralParams so its group can be copied
+EVP_PKEY_set1_EC_KEY|Sources/EIDKit/Protocols/PACEHandler.swift|wraps the finished EC_KEY back into an EVP_PKEY for the rest of the PACE pipeline
+
+# ── PACEMapping.swift — PACE Generic Mapping, ECDH branch (no scheduled migration)
+EVP_PKEY_get1_EC_KEY|Sources/EIDKit/Protocols/PACEMapping.swift|reads the EC mapping key out of the card-supplied EVP_PKEY at the start of doECDHMappingAgreement; see "RETAINED DEPRECATIONS" at that function
+EC_KEY_dup|Sources/EIDKit/Protocols/PACEMapping.swift|duplicates the mapping key as the carrier for the mapped group, since EVP_PKEY_fromdata cannot express a non-named generator
+EC_KEY_get0_group|Sources/EIDKit/Protocols/PACEMapping.swift|reads the group to duplicate via EC_GROUP_dup before installing the mapped generator
+EC_KEY_set_group|Sources/EIDKit/Protocols/PACEMapping.swift|installs the group carrying the mapped generator G' onto the duplicated EC_KEY
+EC_KEY_free|Sources/EIDKit/Protocols/PACEMapping.swift|frees the EC_KEY values doECDHMappingAgreement reads (ecMappingKey) and builds (ephemeralKey)
+EVP_PKEY_set1_EC_KEY|Sources/EIDKit/Protocols/PACEMapping.swift|wraps the finished ephemeral EC_KEY, mapped group and all, back into an EVP_PKEY
