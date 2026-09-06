@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import os
 @testable import EIDKit
 
 /// A transport that answers from a script.
@@ -14,49 +15,70 @@ import Foundation
 /// there. Without an injectable transport the library would have exactly zero
 /// executable tests, which is why the seam was a design constraint and not a
 /// convenience.
+///
+/// `CardTransport` refines `Sendable`, so the double owes what a real transport
+/// owes, and it discharges it the same way the shipping ones do: the cursor and
+/// the log of sent commands live inside the lock, so the conformance is checked
+/// rather than asserted. NO ASSERTION AND NO EXPECTATION CHANGED — the
+/// scripted answers, their order and everything a test can observe are what
+/// they were.
 final class ScriptedCardTransport: CardTransport {
-    struct Exchange {
-        let expect: ((CommandAPDU) -> Bool)?
+    struct Exchange: Sendable {
+        let expect: (@Sendable (CommandAPDU) -> Bool)?
         let response: ResponseAPDU
-        let error: Error?
+        let error: (any Error)?
 
-        init(response: ResponseAPDU, expect: ((CommandAPDU) -> Bool)? = nil) {
+        init(response: ResponseAPDU, expect: (@Sendable (CommandAPDU) -> Bool)? = nil) {
             self.response = response
             self.expect = expect
             self.error = nil
         }
 
-        init(error: Error) {
+        init(error: any Error) {
             self.response = ResponseAPDU(data: [], sw1: 0x00, sw2: 0x00)
             self.expect = nil
             self.error = error
         }
     }
 
+    private struct State {
+        var sent: [CommandAPDU] = []
+        var script: [Exchange]
+    }
+
     let capabilities: CardTransportCapabilities
-    private(set) var sent: [CommandAPDU] = []
-    private var script: [Exchange]
+    private let state: OSAllocatedUnfairLock<State>
 
     init(script: [Exchange],
          capabilities: CardTransportCapabilities = .init(maxCommandLength: 65535,
                                                          maxResponseLength: 65536,
                                                          supportsExtendedLength: true,
                                                          isRemovable: false)) {
-        self.script = script
+        self.state = OSAllocatedUnfairLock(initialState: State(script: script))
         self.capabilities = capabilities
     }
 
-    var isScriptExhausted: Bool { script.isEmpty }
+    /// A snapshot, oldest first. Every assertion in the suite reads this and
+    /// none mutates it, so a copy is exactly what they were already getting.
+    var sent: [CommandAPDU] { state.withLock { $0.sent } }
+
+    var isScriptExhausted: Bool { state.withLock { $0.script.isEmpty } }
 
     func transceive(_ command: CommandAPDU) async throws -> ResponseAPDU {
-        sent.append(command)
-        guard !script.isEmpty else {
+        // Record and consume as one step, and report the index this command
+        // took — the same number the old `sent.count - 1` produced.
+        let claimed = state.withLock { state -> (exchange: Exchange?, index: Int) in
+            state.sent.append(command)
+            let index = state.sent.count - 1
+            guard !state.script.isEmpty else { return (nil, index) }
+            return (state.script.removeFirst(), index)
+        }
+        guard let exchange = claimed.exchange else {
             throw TransportError.notConnected
         }
-        let exchange = script.removeFirst()
         if let error = exchange.error { throw error }
         if let expect = exchange.expect, !expect(command) {
-            throw TransportError.malformedCommand(reason: "unexpected command at exchange \(sent.count - 1)")
+            throw TransportError.malformedCommand(reason: "unexpected command at exchange \(claimed.index)")
         }
         return exchange.response
     }

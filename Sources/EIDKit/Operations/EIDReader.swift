@@ -47,7 +47,15 @@ public struct CertificateChain: Hashable, Sendable {
 /// Every operation follows the same shape — connect, run the profile's
 /// `establishSession`, run the named operation, read the results out of the
 /// context. The card-specific part of each is entirely in the profile.
-public final class EIDReader {
+///
+/// `Sendable`, AND CHECKED. This is the type a host holds — in a view model, a
+/// coordinator, a property — and then calls from a `Task`. Stopping the
+/// sendable chain one layer below it would have left the host with the same
+/// `sending`-parameter error the API defect produced in the first place, just
+/// at a different line. Nothing is asserted to get here: every stored property
+/// is a `let` of a sendable type, which is true only because `CardProfile` is a
+/// sendable value and `CardConnection` now refines `Sendable`.
+public final class EIDReader: Sendable {
     private let profile: CardProfile
     private let connection: CardConnection
     private let recordTranscripts: Bool

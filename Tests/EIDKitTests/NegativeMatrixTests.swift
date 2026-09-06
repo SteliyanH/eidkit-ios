@@ -6,6 +6,7 @@
 //
 
 import Testing
+import os
 @testable import EIDKit
 
 /// TR-03105 Part 3.1 mines the failure shapes a hostile or simply broken card
@@ -60,15 +61,21 @@ struct NegativeMatrixTests {
 
     /// A transport that always answers "more data available", forever, and
     /// counts how many times it was asked.
+    ///
+    /// The counter is behind the lock for the same reason the shipping
+    /// transports' state is: `CardTransport` refines `Sendable`, and a checked
+    /// conformance is worth more than an asserted one even in a double. The
+    /// count it reports is unchanged, and so is the assertion below.
     private final class UnboundedMoreDataTransport: CardTransport {
         let capabilities = CardTransportCapabilities(maxCommandLength: 65535,
                                                       maxResponseLength: 65536,
                                                       supportsExtendedLength: true)
-        private(set) var exchangeCount = 0
+        private let exchanges = OSAllocatedUnfairLock(initialState: 0)
+        var exchangeCount: Int { exchanges.withLock { $0 } }
 
         func transceive(_ command: CommandAPDU) async throws -> ResponseAPDU {
             try Task.checkCancellation()
-            exchangeCount += 1
+            exchanges.withLock { $0 += 1 }
             return ResponseAPDU(data: [0xFF], sw1: 0x61, sw2: 0x01)
         }
     }

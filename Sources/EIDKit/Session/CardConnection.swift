@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import os
 
 /// Obtains a transport, keeps it alive for the duration of a body, and tears
 /// it down afterwards.
@@ -15,7 +16,23 @@ import Foundation
 /// invalidation dance that has nothing to do with sending an APDU. Keeping them
 /// apart is also what lets a test drive the whole library through
 /// `DirectCardConnection` with no CoreNFC anywhere in the picture.
-public protocol CardConnection: AnyObject {
+///
+/// ## `Sendable`, for the same reason `CardTransport` is
+///
+/// A connection is constructed by the host — often on a delegate queue, from a
+/// tag it has just been handed — and then handed to `EIDReader`, which runs
+/// `async`. It crosses a domain boundary on the ONLY path this library
+/// documents (`docs/HOST-NFC-SESSION.md`). A host that follows that document
+/// exactly used to have to write `nonisolated(unsafe)` to get past the
+/// compiler; that was the library making the host assert what the library
+/// should have guaranteed.
+///
+/// What an implementation owes: no unsynchronised mutable state, and a
+/// `withTransport` that is safe to CALL from any domain. It does not owe
+/// correctness under overlap — on the contrary, it owes a REFUSAL under
+/// overlap, which is the `sessionAlreadyInProgress` requirement below. That
+/// refusal is what lets `CardTransport.transceive` decline to be reentrant.
+public protocol CardConnection: AnyObject, Sendable {
     /// Connects, runs `body` with a live transport, and disconnects.
     ///
     /// PLAIN `throws`, and not a candidate for typing. `body` belongs to the
@@ -91,12 +108,28 @@ public enum CardSessionStatus: Hashable, Sendable {
 public final class DirectCardConnection: CardConnection {
     private let transport: CardTransport
 
-    /// Guards both the in-progress flag and the recorded statuses. A lock and
-    /// a Bool: exclusion here has no session lifecycle, no continuation and no
-    /// delegate to coordinate with, so it needs nothing beyond this.
-    private let lock = NSLock()
-    private var isBusy = false
-    private var recordedStatuses: [CardSessionStatus] = []
+    /// Everything this class can mutate, in one place, behind one lock.
+    private struct State {
+        var isBusy = false
+        var recordedStatuses: [CardSessionStatus] = []
+    }
+
+    /// Guards both the in-progress flag and the recorded statuses. Exclusion
+    /// here has no session lifecycle, no continuation and no delegate to
+    /// coordinate with, so it needs nothing beyond a lock and a struct.
+    ///
+    /// `OSAllocatedUnfairLock` RATHER THAN AN `NSLock` BESIDE TWO BARE
+    /// PROPERTIES, and the difference is the whole reason this file changed. An
+    /// `NSLock` next to `var isBusy` tells the compiler nothing about the
+    /// relationship between them, so the `Sendable` conformance this class now
+    /// owes could only be ASSERTED with `@unchecked`. Putting the same two
+    /// properties inside the lock's generic parameter makes that relationship a
+    /// TYPE: every stored property of this class is then immutable and
+    /// sendable, and the conformance is checked by the compiler rather than
+    /// promised by a comment. Identical exclusion, identical semantics, one
+    /// fewer thing taken on trust. iOS 16.0 / macOS 13.0, which is this
+    /// package's floor exactly.
+    private let state = OSAllocatedUnfairLock(initialState: State())
 
     /// The statuses this connection has been given, oldest first.
     ///
@@ -105,7 +138,7 @@ public final class DirectCardConnection: CardConnection {
     /// under the lock rather than handed out to be mutated underneath its
     /// reader.
     public var statuses: [CardSessionStatus] {
-        lock.withLock { recordedStatuses }
+        state.withLock { $0.recordedStatuses }
     }
 
     public init(transport: CardTransport) {
@@ -121,17 +154,17 @@ public final class DirectCardConnection: CardConnection {
     }
 
     public func report(_ status: CardSessionStatus) {
-        lock.withLock { recordedStatuses.append(status) }
+        state.withLock { $0.recordedStatuses.append(status) }
     }
 
     private func claim() throws {
-        try lock.withLock {
-            guard !isBusy else { throw TransportError.sessionAlreadyInProgress }
-            isBusy = true
+        try state.withLock {
+            guard !$0.isBusy else { throw TransportError.sessionAlreadyInProgress }
+            $0.isBusy = true
         }
     }
 
     private func release() {
-        lock.withLock { isBusy = false }
+        state.withLock { $0.isBusy = false }
     }
 }

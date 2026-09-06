@@ -6,6 +6,7 @@
 //
 
 import XCTest
+import os
 @testable import EIDKit
 
 /// `DirectCardConnection` is the host path, not a test helper, and a card is a
@@ -13,6 +14,18 @@ import XCTest
 /// the secure-messaging send-sequence counter and the PIN retry counter, and
 /// the result would look like a card fault rather than a programming error.
 /// These tests hold the refusal that prevents it.
+///
+/// THEY ALSO HOLD THE SENDABLE CONTRACT, and that is why this file changed.
+/// Xcode 26.3 rejected the `Task` capture below — "passing closure as a
+/// 'sending' parameter risks causing data races" — where 26.6 accepted it. The
+/// first repair swapped an `XCTestExpectation` for a sendable gate and the
+/// error simply moved, which was the evidence that the expectation was never
+/// the cause. The cause was that `CardConnection` and `CardTransport` were bare
+/// `AnyObject` protocols, so a connection could not legally cross a concurrency
+/// domain — in a test, or in the host that `docs/HOST-NFC-SESSION.md` tells
+/// people to write, which does exactly this with a real tag. Both protocols now
+/// refine `Sendable`; there is no `nonisolated(unsafe)` anywhere below, and
+/// there must not be one again.
 final class CardConnectionTests: XCTestCase {
 
     private func makeConnection() -> DirectCardConnection {
@@ -23,12 +36,11 @@ final class CardConnectionTests: XCTestCase {
         // A host in Swift 5 language mode reaches this concurrency with a
         // warning at most — two taps, two tasks, one connection — which is why
         // the refusal is in the library rather than in the host's discipline.
-        nonisolated(unsafe) let connection = makeConnection()
-        // AN AsyncGate RATHER THAN AN XCTestExpectation, because this closure is
-        // passed to a Task. Xcode 26.3's compiler treats that as a `sending`
-        // parameter and rejects the capture of a non-Sendable expectation;
-        // 26.6 accepts it. CI caught what this machine could not. The five
-        // second hang guard the expectation provided is kept below.
+        let connection = makeConnection()
+        // An AsyncGate rather than an XCTestExpectation: `XCTestExpectation` is
+        // not `Sendable`, and this closure is passed to a `Task`, whose
+        // parameter is `sending`. The five second hang guard the expectation
+        // provided is kept below.
         let entered = AsyncGate()
         let gate = AsyncGate()
 
@@ -58,6 +70,45 @@ final class CardConnectionTests: XCTestCase {
         gate.open()
         let value = try await first.value
         XCTAssertEqual(value, 7)
+    }
+
+    /// The regression, reduced to its smallest form.
+    ///
+    /// This is what a host does: build a connection in one domain, hand it to a
+    /// task that runs the operation. It is not an assertion about behaviour —
+    /// it is an assertion about the API, and the way it fails is that the suite
+    /// stops compiling. Which is what happened on Xcode 26.3.
+    func testAConnectionCrossesIntoATask() async throws {
+        let connection = makeConnection()
+        let value = try await Task {
+            try await connection.withTransport { _ in 42 }
+        }.value
+        XCTAssertEqual(value, 42)
+    }
+
+    /// Pins the Sendable contract to the types that owe it.
+    ///
+    /// Nothing here executes anything interesting; the point is that removing
+    /// `Sendable` from any of these declarations makes the TEST TARGET FAIL TO
+    /// BUILD, naming the type, instead of failing months later in somebody's
+    /// application on a compiler this machine cannot run. The list is the
+    /// contract recorded in `docs/API-NAMES.md`, and the two change together.
+    func testTheSendableContractIsPinned() {
+        requireSendable((any CardConnection).self)
+        requireSendable((any CardTransport).self)
+        requireSendable((any CardTransportWrapper).self)
+        requireSendable(DirectCardConnection.self)
+        requireSendable(EIDReader.self)
+        requireSendable(SecureMessagingWrapper.self)
+        requireSendable(RecordingWrapper.self)
+        requireSendable(ReplayTransport.self)
+        requireSendable(GetResponseWrapper.self)
+        requireSendable(ExtendedLengthAdapter.self)
+        requireSendable(WrongLengthRetryWrapper.self)
+        requireSendable(LoggingWrapper.self)
+        #if canImport(CoreNFC) && !os(macOS)
+        requireSendable(NFCCardTransport.self)
+        #endif
     }
 
     func testTheSlotIsReleasedAfterTheOperationCompletes() async throws {
@@ -92,25 +143,31 @@ final class CardConnectionTests: XCTestCase {
     }
 }
 
+/// Fails to compile if `T` is not `Sendable`. Has no runtime meaning.
+private func requireSendable<T: Sendable>(_: T.Type) {}
+
 /// Holds a body open until the test releases it.
 ///
-/// Every mutation is under the lock, which is what `@unchecked Sendable`
-/// asserts here.
-private final class AsyncGate: @unchecked Sendable {
-    private let lock = NSLock()
-    private var isOpen = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+/// Every piece of mutable state is inside the lock's own generic parameter, so
+/// this class stores nothing but immutable sendable values and its `Sendable`
+/// conformance is CHECKED — there is no `@unchecked` here, for the same reason
+/// there is none on `DirectCardConnection`. Continuations are resumed after the
+/// lock is released, never under it.
+private final class AsyncGate: Sendable {
+    private struct State {
+        var isOpen = false
+        var waiters: [CheckedContinuation<Void, Never>] = []
+    }
+    private let state = OSAllocatedUnfairLock(initialState: State())
 
     func wait() async {
         await withCheckedContinuation { continuation in
-            lock.lock()
-            if isOpen {
-                lock.unlock()
-                continuation.resume()
-            } else {
-                waiters.append(continuation)
-                lock.unlock()
+            let alreadyOpen = state.withLock { state -> Bool in
+                if state.isOpen { return true }
+                state.waiters.append(continuation)
+                return false
             }
+            if alreadyOpen { continuation.resume() }
         }
     }
 
@@ -129,11 +186,12 @@ private final class AsyncGate: @unchecked Sendable {
     }
 
     func open() {
-        lock.lock()
-        isOpen = true
-        let pending = waiters
-        waiters = []
-        lock.unlock()
+        let pending = state.withLock { state -> [CheckedContinuation<Void, Never>] in
+            state.isOpen = true
+            let waiters = state.waiters
+            state.waiters = []
+            return waiters
+        }
         pending.forEach { $0.resume() }
     }
 }

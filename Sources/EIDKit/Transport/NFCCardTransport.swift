@@ -20,7 +20,52 @@ import CoreNFC
 /// composed commands, `NFCISO7816APDU(data:)` for the finished byte strings
 /// secure messaging emits. EIDKit's own encoder is deliberately not in this
 /// path, so extraction cannot have changed what a card sees.
-public final class NFCCardTransport: CardTransport {
+///
+/// ## ONE OF THE TWO `@unchecked Sendable` IN THIS PACKAGE
+///
+/// The other is `SecureMessagingWrapper`, and the two are not the same kind of
+/// claim: that one guards a type this library has DECIDED must not be
+/// shareable, and could be removed by changing that decision. This one cannot
+/// be removed at all, by anybody, and the reason is not this class.
+///
+/// `CardTransport` refines `Sendable` because a transport crosses a concurrency
+/// domain on the only integration path this library documents. Every other
+/// conformer discharges that obligation to the compiler's satisfaction. This
+/// one cannot:
+///
+/// **CoreNFC declares no `Sendable` conformances, on any type, at all.**
+/// `NFCISO7816Tag` is an `@objc` protocol that predates the annotation and has
+/// never been audited for it. There is no supported way to obtain a sendable
+/// handle to a detected tag, no `@preconcurrency` import that helps, and no
+/// wrapper that can manufacture a guarantee the framework does not make. This
+/// is the same irreducible limit the deleted reader-session code hit, and it is
+/// the reason `docs/HOST-NFC-SESSION.md` used to instruct every host to write
+/// `nonisolated(unsafe)` with their own hand. The limit does not go away; the
+/// only question is WHERE the assertion is written and WHO has to justify it.
+/// It is written here, once, by the people who know what it rests on, instead
+/// of in every host application by people who do not.
+///
+/// What makes it safe, precisely — three claims, each independently checkable:
+///
+///   1. **This class adds no mutable state of its own.** Both stored properties
+///      are `let`, and `capabilities` is a sendable value type. There is
+///      nothing here for two threads to race over. The assertion covers the
+///      `tag` reference and nothing else.
+///   2. **The tag has exactly one user from the moment it is wrapped.** The
+///      host receives it in `didDetect`, connects, and hands it here; CoreNFC
+///      does not touch it again, and the documented host never reads it after
+///      `NFCCardTransport.init` stores it. `init` sends nothing to the card.
+///   3. **At most one `transceive` is in flight.** `DirectCardConnection`
+///      refuses a second concurrent `withTransport`, so the library never
+///      issues overlapping `sendCommand` calls on one tag. This is a card
+///      requirement before it is a threading one — a card is single-session —
+///      so it is enforced regardless of what CoreNFC would tolerate.
+///
+/// The residual risk this assertion carries is therefore exactly one thing: a
+/// host that keeps its own reference to the tag and uses it concurrently with
+/// an EIDKit operation. That host has a bug against CoreNFC's own single-tag
+/// model too, and no annotation on this class could have saved it.
+public final class NFCCardTransport: CardTransport, @unchecked Sendable {
     private let tag: NFCISO7816Tag
     public let capabilities: CardTransportCapabilities
 

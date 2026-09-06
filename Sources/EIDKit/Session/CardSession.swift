@@ -46,6 +46,16 @@ public struct ChunkedReadPolicy: Sendable {
 /// Resolves the profile's logical names to concrete commands, and maps every
 /// status word to a typed error. This is the layer that knows a card exists;
 /// it is also the layer that contains no card constants of its own.
+///
+/// DELIBERATELY NOT `Sendable`, and that is not an oversight left behind by the
+/// change that made `CardTransport` and `CardConnection` sendable. A session is
+/// constructed inside a `withTransport` body, used by one `StepInterpreter` on
+/// one task, and destroyed when the body returns — it never crosses a domain,
+/// so it owes no guarantee, and claiming one would invite a host to store it
+/// somewhere and reuse it across operations. Its state says why that would be
+/// wrong: `establishedCredentials` and `paceHandler` describe ONE authenticated
+/// session with ONE card. `StepInterpreter`, `PACEHandler` and `SecureMessaging`
+/// are session-scoped for the same reason and are not sendable either.
 public final class CardSession {
     public let profile: CardProfile
     private let chain: CardTransportChain
