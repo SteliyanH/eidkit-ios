@@ -48,10 +48,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Select Xcode 26.6
+      - name: Select Xcode (newest 26.x the runner has)
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: "26.6"
+          xcode-version: '^26.0'
       - name: Install swiftlint
         run: brew install swiftlint
       - name: Run swiftlint --strict
@@ -65,10 +65,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Select Xcode 26.6
+      - name: Select Xcode (newest 26.x the runner has)
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: "26.6"
+          xcode-version: '^26.0'
       # No Package.resolved is committed (it is gitignored on purpose — see
       # .gitignore and war-council.yaml). This build genuinely re-resolves
       # OpenSSL-Package and swift-asn1 to the latest version satisfying the
@@ -95,10 +95,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Select Xcode 26.6
+      - name: Select Xcode (newest 26.x the runner has)
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: "26.6"
+          xcode-version: '^26.0'
       - name: Resolve package dependencies
         run: swift package resolve
       - name: Run the no-deprecated-openssl gate
@@ -120,10 +120,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Select Xcode 26.6
+      - name: Select Xcode (newest 26.x the runner has)
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: "26.6"
+          xcode-version: '^26.0'
       # Piped through `tee` so the raw console output survives to be parsed
       # below — xcodebuild's own exit code alone cannot tell a fully
       # discovered suite from one where a whole test runner silently never
@@ -164,10 +164,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Select Xcode 26.6
+      - name: Select Xcode (newest 26.x the runner has)
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: "26.6"
+          xcode-version: '^26.0'
       # Same blindness as the tests job, same fix: capture the output and
       # assert both test-runner count lines instead of trusting the exit
       # code alone. TSan changes runtime behaviour (instrumentation, timing);
