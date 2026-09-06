@@ -77,17 +77,11 @@ try profile.validate(requiringOperations: [
     StandardOperation.signChallenge
 ])
 
-let connection = NFCCardConnection { status in
-    switch status {
-    case .waitingForCard: return NSLocalizedString("Hold your card to the top of the phone", comment: "")
-    case .establishingSecureChannel: return NSLocalizedString("Connecting…", comment: "")
-    case .readingCard: return NSLocalizedString("Reading…", comment: "")
-    case .success: return NSLocalizedString("Done", comment: "")
-    default: return nil
-    }
-}
-
-let reader = EIDReader(profile: profile, connection: connection)
+// YOUR APP OWNS THE READER SESSION. EIDKit is handed a tag you already hold.
+// See docs/HOST-NFC-SESSION.md for the complete delegate, which is where the
+// single-tag check, the cancel path and the invalidation live.
+let transport = NFCCardTransport(tag: iso7816Tag)
+let reader = EIDReader(profile: profile, connection: DirectCardConnection(transport: transport))
 
 do {
     let result = try await reader.signChallenge(challenge: challenge,
@@ -102,6 +96,27 @@ do {
     showBlocked()
 }
 ```
+
+### The library does not own a reader session
+
+`NFCTagReaderSession`, its delegate and its cancellation belong to your
+application. EIDKit's whole contactless surface is `NFCCardTransport`, which
+does APDU I/O over an `NFCISO7816Tag` and nothing else.
+
+This is deliberate and it is a change. The library used to own the session,
+behind a protocol seam whose only purpose was to let a test fake the delegate
+callbacks `NFCTagReaderSession` cannot deliver on a simulator. It was the one
+component no test could execute against the real thing, and four consecutive
+independent reviews each found a blocking defect in it. A component the platform
+makes untestable does not belong in a library whose claim is that it is
+verified. `eidkit-android` mirrors this: the host owns `IsoDep` and CCID there,
+which is what its predecessor application always did.
+
+**[`docs/HOST-NFC-SESSION.md`](docs/HOST-NFC-SESSION.md) has a complete,
+compiled host** — about forty lines — covering the single-tag check, connect,
+invalidation on error and the user-cancel path. Read the note about reporting
+before invalidating: `invalidate()` calls your delegate back with an error, so a
+host that reports from both places reports twice.
 
 Your app also needs `com.apple.developer.nfc.readersession.formats` and the
 `NFCReaderUsageDescription` key. If your profile ever selects by AID, that AID
@@ -123,7 +138,8 @@ Four layers. See [`docs/API-NAMES.md`](docs/API-NAMES.md) for the full surface.
 
 The transport is a protocol, and everything above it talks only to that
 protocol. CoreNFC compiles on the simulator and never functions there, so this
-is what makes the library testable at all.
+is what makes the library testable at all — and it is why the reader session is
+the host's, not the library's.
 
 The decorator chain, outermost last:
 
