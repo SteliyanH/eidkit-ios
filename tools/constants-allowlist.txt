@@ -84,3 +84,14 @@ keyReferenceBinding|Tests/EIDKitTests/InterpreterTests.swift|E2EC|A history-only
 # ── Prose ─────────────────────────────────────────────────────────────────
 keyReferenceBinding|docs/API-NAMES.md|EC|Two hex-looking characters inside the wire name "ec" on a line whose text is "It carries no byte value." The manifest is asserting the absence this rule is looking for.
 keyReferenceBinding|war-council.yaml|DF|The convention that forbids card constants, which has to say the words "DF paths" and "key refs" in order to forbid them. A rule about values, carrying none.
+
+# ── History-only, in earlier versions of this gate's own files ────────────
+# These four are reported against ADDED LINES in commits that predate the
+# rewrite of this gate. They cannot be answered with a `spec-cite` marker,
+# because the marker would have to be added to a commit that already happened.
+# All four survived the history purge because none of them is a card value: the
+# purge removed the values and left the prose that surrounded them.
+guardByteRun|tools/lib/scan.pl|1000|The numeric literal `1_000` in a comment about Swift and Kotlin underscore separators, read as a two-byte run once the underscore is normalised away. A thousand, not two bytes.
+guardByteRun|tools/lib/scan.pl|6F5E|The INVENTED status word from the engine's own test rule set, quoted in a comment as the example of a constant spread across named arguments. It is listed in tools/scanner-tests/rules.test as invented and belongs to no card.
+keyReferenceBinding|tools/no-card-constants.sh|04|The numeral 4 out of the heading "RULE 4", on the line that introduces the signing-key-reference rule in an earlier version of this script. The values that heading introduced were removed by the history purge; the rule NUMBER is what is left.
+keyReferenceBinding|tools/no-card-constants.sh|05|The numeral 5 out of the heading "RULE 5", introducing the PACE-password-reference rule in the same earlier version. Same reason.
