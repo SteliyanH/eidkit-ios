@@ -180,25 +180,27 @@ public enum OpenSSLUtils {
     public static func getPublicKeyData(from key: OpaquePointer) -> [UInt8]? {
         let keyType = EVP_PKEY_get_base_id(key)
         if keyType == EVP_PKEY_DH || keyType == EVP_PKEY_DHX {
+            // MIGRATED. `EVP_PKEY_get0_DH` + `DH_get0_key` stood here as a
+            // fallback for keys the parameter interface would not serve, on the
+            // belief that `doDHMappingAgreement` had to hand back a LEGACY key
+            // to carry its custom generator. It no longer does: the mapping is
+            // now provider-native (see PACEMapping), and `OSSL_PKEY_PARAM_PUB_KEY`
+            // was MEASURED to be readable even from a key built through
+            // `EVP_PKEY_set1_DH`, which is the only other shape that reaches
+            // here — the test fixtures build keys that way on purpose. The
+            // fallback was therefore unreachable in one direction and redundant
+            // in the other.
+            //
+            // A key carrying only domain PARAMETERS — which is exactly what the
+            // mapping returns — has no public value, and both the old code and
+            // this one answer nil for it.
             var publicValue: OpaquePointer?
-            if EVP_PKEY_get_bn_param(key, OSSLParameterName.publicKey, &publicValue) == 1,
-               let publicValue {
-                defer { BN_free(publicValue) }
-                return bignumToBytes(publicValue)
+            guard EVP_PKEY_get_bn_param(key, OSSLParameterName.publicKey, &publicValue) == 1,
+                  let publicValue else {
+                return nil
             }
-            // RETAINED DEPRECATION, as a fallback only. The parameter interface
-            // serves PROVIDER-NATIVE keys; it returns nothing for a key built
-            // through EVP_PKEY_set1_DH. Every DH key this library generates is
-            // provider-native and takes the branch above — but
-            // doDHMappingAgreement must hand back a legacy key, because
-            // carrying a custom generator is the one thing OSSL_PARAM cannot
-            // express. Reaching such a key here is legitimate, so it is read
-            // the old way rather than reported as an error.
-            guard let dh = EVP_PKEY_get0_DH(key) else { return nil }
-            var legacyPublicValue: OpaquePointer?
-            DH_get0_key(dh, &legacyPublicValue, nil)
-            guard let legacyPublicValue else { return nil }
-            return bignumToBytes(legacyPublicValue)
+            defer { BN_free(publicValue) }
+            return bignumToBytes(publicValue)
         }
         if keyType == EVP_PKEY_EC {
             var length = 0
@@ -377,6 +379,125 @@ public enum OpenSSLUtils {
         }
         guard generated, let key else {
             Logger.openSSL.error("EVP_PKEY_generate(\(groupName)): \(OpenSSLUtils.getOpenSSLError())")
+            return nil
+        }
+        return key
+    }
+
+    // MARK: - Finite-field domain parameters
+
+    /// The OpenSSL key-type name for a finite-field key: `DHX` or `DH`.
+    ///
+    /// It is read from the BASE ID rather than from `EVP_PKEY_get0_type_name`,
+    /// which answers the legacy ASN.1 method's name — `"X9.42 DH"`, with a
+    /// space — for a key built through `EVP_PKEY_set1_DH`. Both names happen to
+    /// resolve, but only one of them is the provider's, and the distinction is
+    /// not one to leave to luck.
+    ///
+    /// THE NAME MUST MATCH THE PRIVATE KEY'S. `EVP_PKEY_derive_set_peer` was
+    /// MEASURED to reject a `DH` peer against a `DHX` private key with
+    /// "operation not supported for this keytype" — the RFC 5114 groups PACE
+    /// uses are X9.42 parameters and are always `DHX`.
+    static func finiteFieldTypeName(of key: OpaquePointer) -> String? {
+        switch EVP_PKEY_get_base_id(key) {
+        case EVP_PKEY_DHX: return "DHX"
+        case EVP_PKEY_DH: return "DH"
+        default: return nil
+        }
+    }
+
+    /// The `p`, `q` and `g` of the finite-field group a key belongs to. The
+    /// caller owns the bignums and must free them.
+    ///
+    /// MIGRATED off `EVP_PKEY_get1_DH` + `DH_get0_pqg`.
+    ///
+    /// `EVP_PKEY_todata` rather than `EVP_PKEY_get_bn_param`, and that is not a
+    /// preference. `EVP_PKEY_get_bn_param(key, "p", …)` was MEASURED to FAIL on
+    /// a key built through `EVP_PKEY_set1_DH`, with
+    /// `get_dh_dsa_payload_p: unsupported key type` — while the very same key
+    /// answers `"pub"` happily. `EVP_PKEY_todata` exports both legacy and
+    /// provider-native keys, so it is the one reader that works on every shape
+    /// this library can be handed.
+    ///
+    /// `q` is optional: a safe-prime `DH` group has no separate subgroup order.
+    /// Every group TR-03110 Table 6 selects is X9.42 and does have one.
+    static func finiteFieldParameters(of key: OpaquePointer)
+        -> (p: OpaquePointer, q: OpaquePointer?, g: OpaquePointer)? {
+        var exported: UnsafeMutablePointer<OSSL_PARAM>?
+        guard EVP_PKEY_todata(key, EVPKeySelection.keyParameters, &exported) == 1,
+              let exported else {
+            Logger.openSSL.error("EVP_PKEY_todata: \(OpenSSLUtils.getOpenSSLError())")
+            return nil
+        }
+        defer { OSSL_PARAM_free(exported) }
+
+        func bignum(_ name: String) -> OpaquePointer? {
+            guard let entry = OSSL_PARAM_locate(exported, name) else { return nil }
+            var value: OpaquePointer?
+            guard OSSL_PARAM_get_BN(entry, &value) == 1 else { return nil }
+            return value
+        }
+
+        let subgroupOrder = bignum(OSSLParameterName.ffcQ)
+        guard let prime = bignum(OSSLParameterName.ffcP),
+              let generator = bignum(OSSLParameterName.ffcG) else {
+            if let subgroupOrder { BN_free(subgroupOrder) }
+            Logger.openSSL.error("the key carries no finite-field parameters")
+            return nil
+        }
+        return (prime, subgroupOrder, generator)
+    }
+
+    /// Builds a finite-field key from explicit `p`, `q` and `g`, optionally
+    /// carrying a public value. The caller owns the key and must free it.
+    ///
+    /// MIGRATED off `DHparams_dup` + `DH_set0_pqg` + `EVP_PKEY_set1_DH`.
+    ///
+    /// THIS IS WHERE THE PREVIOUS COUNCIL WAS WRONG. Its note recorded that
+    /// there is "no OSSL_PARAM route to the RFC 5114 group with a different g",
+    /// by analogy with the elliptic-curve case, where `EVP_PKEY_fromdata`
+    /// really does rebuild the group from its NAME and silently restore the
+    /// standard generator. MEASURED on OpenSSL 3.6.3: the finite-field keymgmt
+    /// does no such thing. Explicit `p`, `q` and `g` are stored as given, read
+    /// back identical, and `EVP_PKEY_generate` over them keeps the caller's
+    /// generator. The resulting key simply has no group NAME, which is correct
+    /// — a mapped group is not a named one.
+    ///
+    /// The analogy was the error. Elliptic-curve domain parameters carry a
+    /// named-curve encoding that TR-03110 makes the default for Brainpool, and
+    /// dropping it changes the key. Finite-field parameters are just three
+    /// integers.
+    static func finiteFieldKey(typeName: String,
+                               p: OpaquePointer,
+                               q: OpaquePointer?,
+                               g: OpaquePointer,
+                               publicValue: OpaquePointer?) -> OpaquePointer? {
+        guard let ctx = EVP_PKEY_CTX_new_from_name(nil, typeName, nil) else {
+            Logger.openSSL.error("EVP_PKEY_CTX_new_from_name(\(typeName)): \(OpenSSLUtils.getOpenSSLError())")
+            return nil
+        }
+        defer { EVP_PKEY_CTX_free(ctx) }
+        guard EVP_PKEY_fromdata_init(ctx) == 1 else {
+            Logger.openSSL.error("EVP_PKEY_fromdata_init: \(OpenSSLUtils.getOpenSSLError())")
+            return nil
+        }
+
+        var entries: [OSSLParameter] = [
+            .bignum(name: OSSLParameterName.ffcP, value: p),
+            .bignum(name: OSSLParameterName.ffcG, value: g)
+        ]
+        if let q { entries.append(.bignum(name: OSSLParameterName.ffcQ, value: q)) }
+        if let publicValue { entries.append(.bignum(name: OSSLParameterName.publicKey, value: publicValue)) }
+        let selection = publicValue == nil ? EVPKeySelection.keyParameters
+                                           : EVPKeySelection.publicKeyAndParameters
+
+        var key: OpaquePointer?
+        let built = withOSSLParameters(entries) { parameters -> Bool in
+            guard let parameters else { return false }
+            return EVP_PKEY_fromdata(ctx, &key, selection, parameters) == 1
+        }
+        guard built, let key else {
+            Logger.openSSL.error("EVP_PKEY_fromdata(\(typeName)): \(OpenSSLUtils.getOpenSSLError())")
             return nil
         }
         return key

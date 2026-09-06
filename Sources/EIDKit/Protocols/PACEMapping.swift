@@ -14,19 +14,33 @@
 //  They are here because Generic Mapping REPLACES THE GENERATOR of the domain
 //  parameters — G' = s.G + H over a curve, g' = g^s . H mod p over a finite
 //  field — and then has to hand the modified group onward as an EVP_PKEY.
-//  OpenSSL 3 has no OSSL_PARAM route to a group whose generator is not one of
-//  the named ones: EVP_PKEY_fromdata with explicit curve parameters works only
-//  for groups built by EC_GROUP_new_curve_GFp and silently drops the
-//  named-curve encoding that TR-03110 makes the default for Brainpool. The only
-//  carrier for a custom-generator group is an EC_KEY or a DH, so those stay.
+//
+//  THE TWO HALVES OF THIS FILE ANSWER THAT DIFFERENTLY, and the difference is
+//  the whole point.
+//
+//  ELLIPTIC CURVE — still deprecated. EVP_PKEY_fromdata with explicit curve
+//  parameters builds only groups made by EC_GROUP_new_curve_GFp and silently
+//  drops the named-curve encoding that TR-03110 makes the default for
+//  Brainpool; EVP_PKEY_keygen over mapped parameters was MEASURED to restore
+//  the curve's STANDARD generator and discard the mapped one. The only carrier
+//  for a custom-generator curve is an EC_KEY, so EC_KEY stays.
+//
+//  FINITE FIELD — migrated, and the earlier note claiming it could not be was
+//  WRONG. It reasoned by analogy from the curve case: "OpenSSL 3 accepts a
+//  caller-supplied generator only for groups it can also name." MEASURED on
+//  3.6.3, the finite-field keymgmt does nothing of the kind — explicit p, q
+//  and g go in, come back identical, and survive key generation. A curve's
+//  domain parameters carry an encoding that matters; finite-field parameters
+//  are three integers. doDHMappingAgreement now holds no deprecated call.
 //
 //  EC_POINT_* and EC_GROUP_* are NOT deprecated in OpenSSL 3 and are the right
 //  tools for the arithmetic itself. What is deprecated here is only the
-//  plumbing that moves a modified group into and out of an EVP_PKEY.
+//  plumbing that moves a modified CURVE into and out of an EVP_PKEY.
 //
 //  Each retention carries a comment naming the API considered and why it does
 //  not fit. GenericMappingTests and DHGenericMappingTests recompute both mapped
-//  generators from the specification and assert them.
+//  generators from the specification and assert them, and the finite-field one
+//  is additionally pinned byte for byte against its pre-migration output.
 //
 //  SPDX-License-Identifier: MIT
 //
@@ -40,95 +54,134 @@ extension PACEHandler {
 
     /// Diffie-Hellman Generic Mapping: g' = g^s · H mod p.
     ///
-    /// RETAINED DEPRECATIONS, and the reason for each.
+    /// FULLY MIGRATED. Nothing deprecated is left in this function.
     ///
-    /// `DH_compute_key` — considered `EVP_PKEY_derive`, and rejected. H is
-    /// wanted as a BIGNUM for the modular arithmetic below, not as a padded
-    /// octet string, and building a full peer EVP_PKEY to get it would be more
-    /// machinery for less clarity. The length it returns IS used here; see the
-    /// comment at the call.
+    ///   - `EVP_PKEY_get1_DH` + `DH_get0_pqg` -> `EVP_PKEY_todata`
+    ///   - `DH_size` + `DH_compute_key`        -> `EVP_PKEY_derive`, padded
+    ///   - `DHparams_dup` + `DH_set0_pqg` + `EVP_PKEY_set1_DH` + `DH_free`
+    ///                                         -> `EVP_PKEY_fromdata`
     ///
-    /// `DHparams_dup`, `DH_get0_pqg`, `DH_set0_pqg`, `EVP_PKEY_set1_DH` —
-    /// considered `EVP_PKEY_fromdata` with `OSSL_PKEY_PARAM_FFC_P`, `_Q` and
-    /// `_G`, and rejected. Those parameters describe a group, but OpenSSL 3
-    /// accepts a caller-supplied generator only for groups it can also name,
-    /// and this generator is by construction not one of them. There is no
-    /// OSSL_PARAM route to "the RFC 5114 group, but with a different g". The
-    /// only carrier is a `DH` structure.
+    /// THE PREVIOUS COUNCIL RETAINED ALL OF THESE, AND ITS REASON WAS WRONG.
+    /// The note read: OpenSSL 3 "accepts a caller-supplied generator only for
+    /// groups it can also name", so a mapped group could only be carried by a
+    /// raw `DH` structure. That is true of ELLIPTIC CURVES, where
+    /// `EVP_PKEY_fromdata` rebuilds the group from its name and silently
+    /// restores the standard generator — measured, and the reason the
+    /// elliptic-curve half of this file is still deprecated. It was assumed to
+    /// be true of finite fields by analogy. It is not. Measured on OpenSSL
+    /// 3.6.3: `EVP_PKEY_fromdata` on `DHX` stores explicit `p`, `q` and `g`
+    /// exactly as given, reads them back identical, and `EVP_PKEY_generate`
+    /// over them keeps the caller's generator. See
+    /// `OpenSSLUtils.finiteFieldKey`.
+    ///
+    /// A curve's domain parameters carry a named-curve encoding that TR-03110
+    /// makes the default for Brainpool; finite-field parameters are three
+    /// integers and nothing else. The analogy was the error.
+    ///
+    /// THE ZERO-STRIPPING HAZARD, in its second home. `DH_compute_key` writes
+    /// the mapping secret with no leading zero bytes and RETURNS how many it
+    /// wrote; the original source discarded that length and converted the whole
+    /// `DH_size` buffer, so a short secret was read as H multiplied by a power
+    /// of 256 — about one run in 256, and a mapped generator neither party
+    /// agrees on. `EVP_PKEY_derive` strips exactly the same way unless
+    /// `OSSL_EXCHANGE_PARAM_PAD` is set, so the naive substitution REPRODUCES
+    /// the bug rather than removing it. `computeSharedSecret` sets the pad, and
+    /// this function goes through it for that reason and no other.
+    ///
+    /// H is wanted as a BIGNUM, and `BN_bin2bn` reads leading zeros and the
+    /// absence of them to the same value — so the padded and the stripped
+    /// octet strings give the IDENTICAL H, and that is why the substitution is
+    /// byte-exact. It is not a reason to leave the pad off: an octet string
+    /// whose length depends on its value is a hazard waiting for the next
+    /// caller.
     ///
     /// The arithmetic itself is `BN_mod_exp` and `BN_mod_mul`, which are not
-    /// deprecated. DHGenericMappingTests recomputes g' from TR-03110 §3.4.1
-    /// and compares, including a deliberately short H.
+    /// deprecated and are unchanged. `DHGenericMappingTests` recomputes g' from
+    /// TR-03110 §3.4.1, pins it against the pre-migration bytes, and does both
+    /// with a searched-for short H in every one of the three RFC 5114 groups.
     func doDHMappingAgreement(mappingKey: OpaquePointer,
                               cardPublicKeyData: [UInt8],
                               nonce: OpaquePointer) throws(CardError) -> OpaquePointer {
-        guard let dhMappingKey = EVP_PKEY_get1_DH(mappingKey) else {
+        guard let typeName = OpenSSLUtils.finiteFieldTypeName(of: mappingKey) else {
+            throw CardError.paceFailed(step: .mapNonce, reason: "the mapping key is not a finite-field key")
+        }
+        guard let group = OpenSSLUtils.finiteFieldParameters(of: mappingKey) else {
             throw CardError.paceFailed(step: .mapNonce, reason: "unable to read the DH mapping key")
         }
-
-        let bn = BN_bin2bn(cardPublicKeyData, Int32(cardPublicKeyData.count), nil)
-        defer { BN_free(bn) }
-
-        // THE SAME LENGTH BUG THAT AFFLICTED computeSharedSecret, IN ITS SECOND
-        // HOME. DH_compute_key writes the shared secret with no leading zero
-        // bytes and RETURNS how many it wrote. The source discarded that
-        // return value and converted the whole DH_size buffer, so whenever the
-        // secret was short the trailing zeros were read as significant and H
-        // came out multiplied by a power of 256. That is roughly one run in
-        // 256, and it produces a mapped generator neither party agrees on.
-        //
-        // Here H is only ever a BIGNUM, so the stripping itself is harmless —
-        // taking the returned length is exactly right, and no padding is
-        // needed.
-        var secret = [UInt8](repeating: 0, count: Int(DH_size(dhMappingKey)))
-        let secretLength = DH_compute_key(&secret, bn, dhMappingKey)
-        guard secretLength > 0, Int(secretLength) <= secret.count else {
-            throw CardError.paceFailed(step: .mapNonce, reason: "unable to compute the DH mapping secret")
+        defer {
+            BN_free(group.p)
+            if let q = group.q { BN_free(q) }
+            BN_free(group.g)
         }
 
-        let bnH = BN_bin2bn(secret, secretLength, nil)
+        let bnH = try mappingSecret(mappingKey: mappingKey,
+                                    typeName: typeName,
+                                    group: group,
+                                    cardPublicKeyData: cardPublicKeyData)
         defer { BN_clear_free(bnH) }
 
-        guard let ephemeralKey = DHparams_dup(dhMappingKey) else {
-            throw CardError.paceFailed(step: .mapNonce,
-                                       reason: "unable to initialise ephemeral parameters from the DH mapping key")
-        }
-        defer { DH_free(ephemeralKey) }
-
-        var p: OpaquePointer?
-        var q: OpaquePointer?
-        var g: OpaquePointer?
-        DH_get0_pqg(dhMappingKey, &p, &q, &g)
-
-        guard let bnG = BN_new() else {
+        guard let bnG = BN_new(), let newG = BN_new(), let bnCtx = BN_CTX_new() else {
             throw CardError.paceFailed(step: .mapNonce, reason: "unable to allocate a bignum")
         }
-        defer { BN_free(bnG) }
-        guard let newG = BN_new() else {
-            throw CardError.paceFailed(step: .mapNonce, reason: "unable to allocate a bignum")
+        defer {
+            BN_free(bnG)
+            BN_free(newG)
+            BN_CTX_free(bnCtx)
         }
-        defer { BN_free(newG) }
 
         // bnG  = g^nonce mod p
-        // newG = bnG · h mod p
-        let bnCtx = BN_CTX_new()
-        defer { BN_CTX_free(bnCtx) }
-        guard BN_mod_exp(bnG, g, nonce, p, bnCtx) == 1,
-              BN_mod_mul(newG, bnG, bnH, p, bnCtx) == 1 else {
+        // newG = bnG · H mod p
+        guard BN_mod_exp(bnG, group.g, nonce, group.p, bnCtx) == 1,
+              BN_mod_mul(newG, bnG, bnH, group.p, bnCtx) == 1 else {
             throw CardError.paceFailed(step: .mapNonce, reason: "failed to generate the mapped parameters")
         }
-        guard DH_set0_pqg(ephemeralKey, BN_dup(p), BN_dup(q), BN_dup(newG)) == 1 else {
-            throw CardError.paceFailed(step: .mapNonce, reason: "unable to set the DH p, q and g parameters")
-        }
 
-        guard let ephemeralParams = EVP_PKEY_new() else {
+        // p and q are carried over unchanged; ONLY g moves. The mapped key has
+        // no group NAME, which is right — a mapped group is not a named one.
+        guard let ephemeralParams = OpenSSLUtils.finiteFieldKey(typeName: typeName,
+                                                                p: group.p,
+                                                                q: group.q,
+                                                                g: newG,
+                                                                publicValue: nil) else {
             throw CardError.paceFailed(step: .mapNonce, reason: "unable to create the ephemeral parameters")
         }
-        guard EVP_PKEY_set1_DH(ephemeralParams, ephemeralKey) == 1 else {
-            EVP_PKEY_free(ephemeralParams)
-            throw CardError.paceFailed(step: .mapNonce, reason: "unable to set the ephemeral parameters")
-        }
         return ephemeralParams
+    }
+
+    /// H, the mapping shared secret, as a BIGNUM.
+    ///
+    /// The peer key is built from the mapping key's OWN `p`, `q` and `g` rather
+    /// than from a group name, because the mapping key may carry explicit
+    /// parameters and no name at all. Its type name must match the private
+    /// key's: `EVP_PKEY_derive_set_peer` was MEASURED to reject a `DH` peer
+    /// against a `DHX` private key outright.
+    private func mappingSecret(mappingKey: OpaquePointer,
+                               typeName: String,
+                               group: (p: OpaquePointer, q: OpaquePointer?, g: OpaquePointer),
+                               cardPublicKeyData: [UInt8]) throws(CardError) -> OpaquePointer {
+        guard let cardPublicValue = BN_bin2bn(cardPublicKeyData, Int32(cardPublicKeyData.count), nil) else {
+            throw CardError.paceFailed(step: .mapNonce, reason: "unable to read the card's mapping public key")
+        }
+        defer { BN_free(cardPublicValue) }
+
+        guard let cardKey = OpenSSLUtils.finiteFieldKey(typeName: typeName,
+                                                        p: group.p,
+                                                        q: group.q,
+                                                        g: group.g,
+                                                        publicValue: cardPublicValue) else {
+            throw CardError.paceFailed(step: .mapNonce, reason: "unable to build the card's mapping public key")
+        }
+        defer { EVP_PKEY_free(cardKey) }
+
+        // Padded, by way of computeSharedSecret. See the note above.
+        let secret = OpenSSLUtils.computeSharedSecret(privateKeyPair: mappingKey, publicKey: cardKey)
+        guard !secret.isEmpty else {
+            throw CardError.paceFailed(step: .mapNonce, reason: "unable to compute the DH mapping secret")
+        }
+        guard let bnH = BN_bin2bn(secret, Int32(secret.count), nil) else {
+            throw CardError.paceFailed(step: .mapNonce, reason: "unable to read the DH mapping secret")
+        }
+        return bnH
     }
 
     /// Elliptic-curve Generic Mapping: G' = s·G + H.
