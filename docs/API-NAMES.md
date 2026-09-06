@@ -247,9 +247,24 @@ the main actor would force every caller of the public API to move values across
 a boundary they cannot cross, and would put a threading model into a contract
 that is meant to describe names.
 
-`DirectCardConnection` needs no synchronisation: it holds a transport the caller
-opened and hands it straight to the body. That is the whole of what the library
-ships now, and it is the same on both platforms.
+Unisolated is NOT unsynchronised, and the difference is the whole of
+`DirectCardConnection`'s state. It holds one card, and a card is a single-session
+device: PACE, the secure-messaging send-sequence counter and the PIN retry
+counter are card-side state that two interleaved operations corrupt, and the
+corruption presents as a card fault rather than as a programming error. So the
+class holds a lock, a Bool and its recorded statuses:
+
+* `withTransport` claims the slot before running the body and releases it in a
+  `defer`, whether the body returns or throws. A second concurrent call is
+  refused with `TransportError.sessionAlreadyInProgress`; the first is
+  undisturbed.
+* `report(_:)` appends under the same lock, and `statuses` hands back a copy.
+
+**Android owes both.** `IsoDep` is equally single-session, and a host that
+starts a second operation on one connection must be told so rather than allowed
+to interleave two ceremonies on one tag. A lock and a Bool is the entire
+mechanism — there is no session lifecycle here to model, and the deleted seam is
+the standing evidence of what modelling one costs.
 
 A host that wants progress on the system sheet implements `CardConnection`
 itself and turns `report(_:)` into sheet text. `CardSessionStatus` is an enum of
