@@ -2,8 +2,22 @@
 
 **Status:** binding for `eidkit-ios`; binding on `eidkit-android` when it is written.
 **Schema version covered:** 1.x
-**Last verified against the source tree:** 2026-09-01, after the API-shaping pass
-(swift-certificates, typed throws, the reader-session seam, finite-field PACE scope).
+**Last verified against the source tree:** 2026-09-06.
+
+> **MAJOR API CHANGE, 2026-09-06 — §2.1.** The library no longer owns a reader
+> session on either platform. The host owns `NFCTagReaderSession` on iOS and
+> `IsoDep`/CCID on Android, exactly as the existing Android application already
+> does. `NFCCardConnection`, the six-type reader-session seam a previous
+> revision made binding, and `OneShotContinuation` are deleted. The mirrored
+> surface is `CardTransport` + `CardConnection` + `EIDReader`.
+>
+> Why, briefly: `NFCTagReaderSession` cannot be constructed on a simulator, so
+> the seam could execute fakes but never the real path. Four consecutive
+> independent reviews each found a blocking defect in the component behind it,
+> each created by the previous round's fix. A component the platform makes
+> untestable does not belong in a library whose whole claim is that it is
+> verified. **Android must not implement the seam in order to match iOS;
+> matching iOS now means deleting it.** Full reasoning in §2.1.
 
 ---
 
@@ -45,16 +59,18 @@ rename across two repositories and every application that consumes them.
 Everything in this document, but these are the ones with a shape and not just a
 name, and the ones a translator is most likely to get wrong:
 
-- **The reader-session seam** (§2.1). Six types and eight rules, of which rule 8
-  — THE CONNECT LIFECYCLE AS ONE VALUE — is the one three consecutive reviews of
-  the iOS implementation were spent arriving at. Android has the identical
-  untestability problem with `IsoDep` and must solve it the same way.
+- **THAT THE HOST OWNS THE READER SESSION** (§2.1). The library owns no
+  `NFCTagReaderSession` and no `IsoDep`. This REPLACES the reader-session seam a
+  previous revision made binding; that seam and its six types are deleted, and
+  Android must not implement them. The mirrored surface is `CardTransport` +
+  `CardConnection` + `EIDReader`.
 - **`CardCertificate`** (§7) and its three field FORMATS. **One certificate
   reader, one rendering** — the reasoning in §7.1 applies to Android too.
 - **The typed-throws map** (§3.1), including the five places that are
   deliberately untyped.
-- **`TransportError.sessionAlreadyInProgress`** — `IsoDep` is equally
-  single-session.
+- **The reader `TransportError` cases the HOST now raises** (§2.1), including
+  `sessionAlreadyInProgress` — `IsoDep` is equally single-session — and that
+  zero cards and two cards are the same case.
 - **`constantTimeEquals`** (§5) — and Android must start using it in `checkMac`.
 - **Finite-field PACE is out of scope** (§5) on both platforms.
 - **The parity fixture** (§7.2), which is a shared artefact, not an iOS one.
@@ -106,193 +122,122 @@ as the raw device interface underneath it. That is also what YubiKit does.
 | `CardSession` | class | |
 | `CardConnection` | protocol / interface | `withTransport(_:)`, `report(_:)`. |
 | `CardSessionStatus` | enum / sealed class | `waitingForCard`, `connected`, `establishingSecureChannel`, `readingCard`, `writingCard`, `success`, `failed`. |
-| `DirectCardConnection` | class | Over an already-open transport. |
-| `NFCCardConnection` | class | **iOS only** as a name; its logic is now platform-neutral — see §2.1. |
+| `DirectCardConnection` | class | Over an already-open transport. **The host path** — see §2.1. |
 | `ChunkedReadPolicy` | struct / data class | `chunkSize`, `degradedChunkSize`, `degrade()`. |
 
-### 2.1 The reader-session seam — MIRROR THIS SHAPE
+### 2.1 THE LIBRARY DOES NOT OWN A READER SESSION — MIRROR THIS
 
-**This is the most important addition in this revision.** `NFCTagReaderSession`
-cannot be constructed on a simulator, so before this seam existed **not one** of
-the seven delegate paths through `NFCCardConnection` had ever been executed by a
-test. The exactly-once resume guarantee was proven on `OneShotContinuation` in
-isolation, while the WIRING into it was verified by reading — and four real bugs
-were found in that wiring the moment the invariant was written down.
+**This supersedes the reader-session seam, which is deleted on both platforms.**
+`CardReaderSession`, `CardReaderSessionDelegate`, `CardReaderSessionFactory`,
+`DetectedCard`, `ReaderSessionInvalidation`, `NFCReaderSessionFactory`,
+`ConnectLifecycle`, `NFCCardConnection` and `OneShotContinuation` are REMOVED
+from this manifest and from the library. Android must not implement them.
 
-**Android has the identical problem.** `IsoDep` needs a physical tag and
-`NfcAdapter.ReaderCallback` needs an `Activity`, so its callbacks are equally
-unreachable from a JVM test. It must adopt this shape, not merely a shape.
+**The host owns the reader session.** On iOS that is `NFCTagReaderSession`, its
+delegate and its cancellation. On Android it is `IsoDep` or the CCID handle,
+obtained through `NfcAdapter.ReaderCallback` or the USB permission flow, in an
+`Activity` the application owns. This is what the predecessor Android
+application always did, and the architecture document calls that abstraction —
+`IEIDDevice.transceiveData`, one method — genuinely good. Session ownership was
+added by the iOS extraction and is now given back.
 
-| Name | Kind | Members |
+The mirrored surface is three names, and it is the whole of it:
+
+| Name | Kind | Role |
 |---|---|---|
-| `CardReaderSession` | protocol / interface | `delegate`, `alertMessage`, `begin()`, `invalidate()`, `invalidate(errorMessage:)`, `connect(to:completionHandler:)` |
-| `CardReaderSessionDelegate` | protocol / interface | `readerSessionDidBecomeActive(_:)`, `readerSession(_:didInvalidateWith:)`, `readerSession(_:didDetect:)` |
-| `CardReaderSessionFactory` | protocol / interface | `isReadingAvailable`, `makeSession()` |
-| `DetectedCard` | protocol / interface | `makeTransport() -> CardTransport?` |
-| `ReaderSessionInvalidation` | enum / sealed class | `userCancelled`, `failed(reason:)` |
-| `NFCReaderSessionFactory` | struct / class | **iOS only.** The CoreNFC implementation of the factory. |
-| `ConnectLifecycle` | class | Internal to the connection, and NOT iOS-only. `claim()`, `release()`, `install(_:)`, `adopt(_:)`, `isAwaitingCard(on:)`, `takeForCard(on:)`, `takeForFailure(of:)`, `takeForReaderEnd(of:)`, `takeForAbandonment()`, `takeForFinish()`. See rule 8. |
+| `CardTransport` | protocol / interface | `transceive(_:)`. What the host's open link provides. |
+| `CardConnection` | protocol / interface | `withTransport(_:)`, `report(_:)`. The seam `EIDReader` takes. |
+| `DirectCardConnection` | class | A `CardConnection` over a transport that is already open. **This is the host path on both platforms.** |
 
-Eight rules go with the shape, and each exists because breaking it produced a
-concrete failure — four in the design, four found in review afterwards. RULE 8
-SUBSUMES 5, 6 AND 7: those three are stated separately because each names a real
-defect, but a translator who implements 5, 6 and 7 as three more ordering rules
-will reproduce the iOS implementation's history, which was three consecutive
-reviews each finding a new race in the seams between individually correct
-critical sections.
+A host builds a platform transport over the handle it already holds and passes
+it in:
 
-1. **`delegate` is set AFTER the session is created, never at construction.**
-   The owner records which session it is waiting on before any callback can
-   arrive, because every callback is matched against that record. A callback
-   from a not-yet-adopted session is indistinguishable from one belonging to an
-   already-torn-down session, and is dropped — so a reader that called back
-   synchronously from its constructor would resume nothing and hang the awaiting
-   task forever. This was found by a test, not by reading: the first version of
-   the seam passed the delegate to `makeSession()` and deadlocked.
-2. **`makeSession()` returns null when the platform refuses.** That is one of
-   the paths that must resume the awaiting task, and it is the one with no
-   callback at all.
-3. **`makeTransport()` is asked BEFORE connecting.** A card that does not speak
-   ISO 7816-4 is refused without a connect attempt. Returning null is how
-   "unsupported card" is expressed; it is not an error case.
-4. **The platform's error taxonomy is translated at the edge**, into
-   `ReaderSessionInvalidation`. `NFCReaderError` on iOS, and `TagLostException`
-   and friends on Android, never reach the logic that decides what to do about
-   them. Two cases is all the caller ever needed: the user closed the sheet, or
-   something else happened.
-5. **"A call is in flight" is EXPLICIT STATE, never derived from the
-   continuation.** This is the one that bit hardest. The guard was
-   `pendingConnect?.isPending`, and the continuation is not installed until
-   inside the suspension — after the guard has run. A second caller arriving in
-   that window passed the guard and overwrote the pending connect, and since a
-   claim only ever reaches the CURRENT one, the first caller's continuation
-   became unreachable and its task hung forever: the exact failure the seam
-   exists to prevent. The same guard also went false again the moment a card was
-   found, admitting a second connect while the first call's body was still
-   running. A flag taken before the connect begins and released when the whole
-   call ends closes both. **Android's `isPending` equivalent has the identical
-   trap.**
-6. **Teardown is IDENTITY-CHECKED.** A connect completion belonging to a session
-   that has already been abandoned arrives whenever the reader gets round to it.
-   An identity-blind teardown invalidates whichever session is current at that
-   moment — so a stale completion from call #1 kills call #2's live session.
-   Every teardown reached from a delegate callback must first confirm the
-   session is still the current one.
-7. **Cancellation is a resume path.** Cancelling the awaiting task must claim
-   the continuation and invalidate the reader. Without a cancellation handler it
-   is a ZERO-resume path: the task stays suspended until the reader happens to
-   fire something, with the system sheet still on screen. A path that resumes
-   zero times is exactly as bad as one that resumes twice, and the one-shot box
-   only ever guarded the second. On iOS this is `withTaskCancellationHandler`;
-   on Android, `suspendCancellableCoroutine`'s `invokeOnCancellation`.
-8. **THE CONNECT LIFECYCLE IS ONE VALUE UNDER ONE LOCK, and claiming the
-   continuation is the SAME TRANSITION as detaching the session it owns.** This
-   is the rule the other three were converging on, and it is the one to
-   implement.
+```swift
+let transport = NFCCardTransport(tag: iso7816Tag)               // iOS
+let reader = EIDReader(profile: profile,
+                       connection: DirectCardConnection(transport: transport))
+```
 
-   The iOS class kept three independent fields — an in-flight flag, the current
-   session, the pending connect — each mutated in its own small, individually
-   correct critical section. Three consecutive independent reviews each found a
-   new defect in it, and every one of them had the same shape: A CONTINUATION WAS
-   RESUMED WHILE THE SESSION IT OWNED WAS STILL REACHABLE BY SOMETHING ELSE.
+```kotlin
+val transport = NFCCardTransport(isoDep)                        // Android
+val reader = EIDReader(profile, DirectCardConnection(transport))
+```
 
-     * cancellation resumed the caller in one critical section and invalidated
-       the session in the next. The resumed task could throw out of the connect,
-       release the slot, and let a NEW call adopt a NEW session in between — and
-       the teardown, reaching for "the current session", took down the new one.
-     * cancellation landing after the continuation was installed and before the
-       session was adopted found nothing to tear down, resumed the caller, and
-       left the connect closure to adopt, attach and begin a reader nobody was
-       holding. On a phone that is a system sheet the user cannot dismiss.
+Only the transport's construction differs. `DirectCardConnection` and
+`EIDReader` are identical.
 
-   The remedy is not a fourth ordering rule. It is a state machine — `idle`,
-   `claimed`, `connecting(continuation, session?)`, `running(session?)`, `spent`
-   — in which the continuation exists ONLY inside `connecting`, beside the
-   session it owns, and every transition that ends the wait removes both in the
-   same critical section and returns them together. There is then no operation
-   that yields a continuation without also yielding, or deliberately forgetting,
-   its session: "resumed but not detached" stops being a sequence to avoid and
-   becomes a value the type cannot hold.
+#### Why, and it is not a style preference
 
-   Two further properties fall out of it and should be copied:
+`NFCTagReaderSession` cannot be constructed on a simulator. `IsoDep` needs a
+physical tag and `NfcAdapter.ReaderCallback` needs an `Activity`, so Android's
+callbacks are equally unreachable from a JVM test. The previous revision of this
+document treated that as a problem to be solved with a protocol seam, so that
+fakes could execute the delegate paths.
 
-     * `adopt` REFUSES when the operation is already over, which is what makes
-       the caller — the only thing holding a session it has just created — end
-       it rather than orphan it.
-     * releasing the slot at the end of the call hands back any session no path
-       took away, so "no session outlives the operation that created it" is a
-       property of the type rather than of an argument that every path was
-       covered. Three reviews were lost to that kind of argument.
+The seam worked as designed and the component it wrapped still failed four
+consecutive independent reviews, each with a blocking defect, each defect
+created by the previous round's fix:
 
-   Kotlin has everything needed: a sealed class for the state, one `Mutex` or
-   `synchronized` block, and `invokeOnCancellation` calling the same
-   take-everything transition. **A `CancellableContinuation` and an `IsoDep`
-   handle held in two separate fields is the same bug, and it will be found by
-   the same third review.**
-9. **A status message is addressed to the session the callback belongs to, never
-   to "the current session".** The late-completion guard was on the resume only,
-   so a connect that succeeded long after its session was abandoned still ran the
-   status report — and the report addressed whichever session was current, so
-   call #1's "connected" text appeared on call #2's sheet. Every message sent
-   from a delegate callback goes to the session named in that callback, after the
-   transition has confirmed it is still the operation's.
+1. a continuation reachable by two callers, resumed twice;
+2. a stale connect completion tearing down a session it did not own;
+3. a cancellation that resumed the caller and left a reader session nobody held
+   — a system sheet the user cannot dismiss;
+4. after the restructure into a single state machine, `release()` in
+   `connecting` extracted the session and DROPPED the continuation: a
+   representable zero-resume path, defended by a comment arguing about call
+   sequence, which is precisely what the state machine had been built to make
+   unnecessary.
 
-The seven delegate paths, all now executed on iOS by
-`NFCCardConnectionSeamTests`, and all of which Android must execute too:
+The seam let tests execute fakes. It could not make the real CoreNFC path
+executable, because nothing can. **A component the platform makes untestable
+does not belong in a library whose whole claim is that it is verified.** The
+untestable forty lines still exist — they are in the host application now, where
+they decide nothing, own no continuation and have no state machine, and where
+the host's own lifecycle already answers the questions the seam was inventing
+answers to.
 
-| Path | Result |
+**Android must not reproduce the seam in order to match iOS.** Matching iOS now
+means deleting it.
+
+#### What the host is responsible for, on both platforms
+
+Documented on iOS in `docs/HOST-NFC-SESSION.md`, with a complete delegate that
+is compiled against the public API. Android needs the same document with an
+`NfcAdapter.ReaderCallback`.
+
+| Responsibility | Note |
 |---|---|
-| became active | nothing; it is a progress notification |
-| invalidated, user cancelled | `TransportError.cancelled` |
-| invalidated, anything else | `TransportError.communicationFailed` |
-| detected zero cards | `TransportError.moreThanOneCardFound` |
-| detected two or more cards | `TransportError.moreThanOneCardFound` |
-| detected a non-ISO 7816 card | `TransportError.unsupportedCard` |
-| connect failed | `TransportError.connectionLost` |
-| connect succeeded | the `CardTransport` |
+| exactly one card | more than one, or a card that does not speak ISO 7816-4, is refused WITHOUT connecting |
+| connect | and report the failure if it does not come up |
+| invalidation on error | the platform sheet must be ended with a message |
+| the user-cancel path | and **cancel the awaiting task**; nothing else will |
+| report before invalidating | `invalidate()` calls the delegate back with an error. A host that reports the outcome from both places reports twice. Funnel every outcome through one first-wins report. |
 
-Plus four that are not delegate paths but complete the same call: session
-creation refused, reading unavailable, a second concurrent `withTransport`, and
-**task cancellation**.
+That last row is the exactly-once obligation, and it did not disappear — it
+moved to where it is eight lines long instead of a state machine. **Android has
+it identically**, and should state it in the same words.
 
-**What this class throws, exactly. Two spellings, and the line between them is
-WHERE the failure is raised.**
+#### The error vocabulary the host raises
 
-| Path | Error |
+These `TransportError` cases are no longer thrown by the library. They stay in
+the enum, on both platforms, because they are the vocabulary a host reports its
+own reader failures in, and a host that invents its own defeats the point of a
+typed error domain:
+
+| Case | Host raises it when |
 |---|---|
-| reading unavailable on this device | `TransportError.readingUnavailable` |
-| a call is already in flight | `TransportError.sessionAlreadyInProgress` |
-| the reader refused to make a session | `TransportError.readingUnavailable` |
-| anything a reader session completes, task cancellation included | `CardError.transport(...)` |
+| `readingUnavailable` | the device cannot read, or the platform refused to create a session |
+| `sessionAlreadyInProgress` | a second operation is started while one is live. `IsoDep` is equally single-session. |
+| `moreThanOneCardFound` | not exactly one card. **Zero and two are the same case; Android must not invent a third.** |
+| `unsupportedCard` | the card does not speak ISO 7816-4 |
+| `cancelled` | the user dismissed the sheet |
+| `connectionLost` | connect failed, or the card left the field |
 
-The first three are raised before any reader session can deliver a callback, and
-they are BARE `TransportError`s. A revision of this document briefly claimed the
-taxonomy was uniform and the implementation was changed to match it — every
-failure `CardError.transport(...)`. That was wrong, and it contradicted this
-manifest two sections below: the widening is legal, because `CardError` contains
-`TransportError`, but it changes the VALUE a caller catches, from
-`TransportError.readingUnavailable` to `CardError.transport(.readingUnavailable)`.
-§3.1 rules exactly that out for `transceive`, in those words. **Widening is an
-API change with a migration, not a refactor**, and inconsistent-but-compatible
-beats consistent-and-breaking. It was reverted.
+They are BARE `TransportError`s, not `CardError.transport(...)`. §3.1 rules the
+widening out for `transceive` in those words: it is legal, because `CardError`
+contains `TransportError`, but it changes the VALUE a caller catches, and that
+is an API change with a migration rather than a refactor.
 
-The tests assert the EXACT type on every path, in both directions — a bare
-`TransportError` is asserted not to be a `CardError` and the reverse — because an
-assertion that accepts either spelling is what let the drift go unnoticed in the
-first place. **Android must record the same split**, and must not tidy it away on
-one platform only.
-
-Errors thrown by the caller's body pass through untouched.
-
-**Zero cards and two cards deliberately produce the same error.** Both are "not
-exactly one card". Android must not invent a third case.
-
-**The exactly-once claim is proven by executing every path with every callback
-delivered twice**, including double invalidation and a late callback from a
-finished session. A second resume of a checked continuation traps the process,
-so a test run that completes has proven there was no second resume. Android
-should state and test the same claim; the JVM equivalent of the trap is an
-`IllegalStateException` from resuming a completed `CancellableContinuation`.
 
 ### `CardConnection` is deliberately NOT actor-isolated
 
@@ -302,22 +247,16 @@ the main actor would force every caller of the public API to move values across
 a boundary they cannot cross, and would put a threading model into a contract
 that is meant to describe names.
 
-Implementations synchronise themselves instead. `NFCCardConnection` guards its
-reader session and its pending connect with one lock, and funnels every path
-that can complete a connect through a single claim so the continuation is
-resumed exactly once. Android's counterpart faces the same shape and should
-solve it the same way rather than by isolating the interface.
+`DirectCardConnection` needs no synchronisation: it holds a transport the caller
+opened and hands it straight to the body. That is the whole of what the library
+ships now, and it is the same on both platforms.
 
-`NFCCardConnection.StatusMessageProvider` is `@Sendable`. The closure is called
-both from `report(_:)`, on the card session's executor, and from inside reader
-delegate callbacks, on the reader's queue. It always was; the annotation only
-makes the host aware of it. Kotlin has no equivalent annotation, so the Android
-counterpart carries the requirement in its documentation instead — **the fourth
-recorded platform difference**, and one of form only.
-
-`NFCCardConnection` has two initialisers. `init(sessionFactory:messageProvider:)`
-is the general one and is what a test uses; `init(messageProvider:)` is a CoreNFC
-convenience and exists only where CoreNFC does.
+A host that wants progress on the system sheet implements `CardConnection`
+itself and turns `report(_:)` into sheet text. `CardSessionStatus` is an enum of
+states rather than strings precisely so it can: the library does not own the
+user's language. `report(_:)` may arrive on the card session's executor, so a
+host implementation that touches UI must hop; `DirectCardConnection` only
+records the statuses it was given.
 
 `CardSession` commands, one per ISO instruction:
 
@@ -851,23 +790,25 @@ reason about random moduli.
 
 Anything not on this list must exist on both platforms with the same name.
 
-**iOS only:** `NFCCardTransport`, `NFCCardConnection`, `NFCReaderSessionFactory`,
-`OpenSSLUtils`, `OpenSSLError`, `OSSLParameter`,
+**iOS only:** `NFCCardTransport`, `OpenSSLUtils`, `OpenSSLError`, `OSSLParameter`,
 `CardTransportCapabilities.contactlessDefault`.
 
-**Android only, anticipated:** `CCIDCardTransport`, `NFCCardTransport`
-(its own implementation of the shared protocol), an `NfcAdapter`-backed
-`CardReaderSessionFactory`, a BouncyCastle-backed equivalent of `OpenSSLUtils`,
-and `CardProfileLoader.load(stream:)`.
+**Android only, anticipated:** `CCIDCardTransport`, `NFCCardTransport` (its own
+implementation of the shared protocol, over `IsoDep`), a BouncyCastle-backed
+equivalent of `OpenSSLUtils`, and `CardProfileLoader.load(stream:)`.
 
 USB CCID readers are Android-only. Per `war-council.yaml` that is modelled as a
 capability the transport advertises — `CardTransportCapabilities.isRemovable`
 and the length fields — and never as an assumption made by a layer above.
 
-**The reader-session seam itself is NOT platform-only.** `CardReaderSession`,
+**There is no reader-session seam.** `CardReaderSession`,
 `CardReaderSessionDelegate`, `CardReaderSessionFactory`, `DetectedCard`,
-`ReaderSessionInvalidation` and `ConnectLifecycle` are shared names with shared
-shapes. Only the concrete factory differs.
+`ReaderSessionInvalidation`, `ConnectLifecycle`, `NFCReaderSessionFactory`,
+`NFCCardConnection` and `OneShotContinuation` were REMOVED from this manifest
+and from the library, and Android must not implement them. The host owns the
+reader session on both platforms; see §2.1. The mirrored surface is
+`CardTransport` + `CardConnection` + `EIDReader`, and only the transport's
+construction is platform-specific.
 
 `ASN1Item` and `SimpleASN1DumpParser` were REMOVED from this manifest and from
 the library. They were a tree of nodes scraped out of the text that OpenSSL's
@@ -877,17 +818,19 @@ curve PACE negotiated. EF.CardAccess is now decoded as DER with `swift-asn1`,
 and the two names never need to exist on Android. Android's counterpart should
 decode with BouncyCastle's ASN.1 layer and must NOT grow an equivalent.
 
-### The five recorded platform differences
+### The four recorded platform differences
 
 1. `transceive(CommandAPDU) -> ResponseAPDU` rather than the byte-array
    signature the architecture document sketched (§1).
 2. `CardProfileLoader.load(contentsOf:)` becomes `load(stream:)` (§4).
 3. `PACEInfo` keeps `getX()` accessors rather than becoming properties (§5).
-4. `StatusMessageProvider` is `@Sendable`; Kotlin states the requirement in
-   documentation instead (§2.1).
-5. Typed throws has no Kotlin equivalent, so Android expresses the domain map in
+4. Typed throws has no Kotlin equivalent, so Android expresses the domain map in
    KDoc `@throws` (§3.1). The map itself, including which functions stay
    untyped and the fact that `EIDReader` throws three types, is identical.
+
+There were five. The fourth was `StatusMessageProvider` being `@Sendable` with
+Kotlin carrying the requirement in documentation instead; it belonged to
+`NFCCardConnection` and went with it (§2.1).
 
 ---
 
