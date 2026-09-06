@@ -40,14 +40,23 @@ public protocol CardConnection: AnyObject {
 /// Deliberately an enum of states rather than strings: the library does not own
 /// the user's language, and a host that wants to localise needs something it
 /// can switch over.
+///
+/// EXACTLY WHAT THE LIBRARY EMITS, AND NOTHING ELSE. It carried five further
+/// cases — `waitingForCard`, `connected`, `writingCard`, `success` and
+/// `failed(CardError)` — which the deleted reader-session owner used to send.
+/// Nothing in the library can produce them now: the host owns the sheet, so it
+/// already knows when it is waiting for a card and when one connected, and the
+/// outcome of an operation is the value `EIDReader` returns or the error it
+/// throws, not a status. A case a host can switch over but never receive is a
+/// promise the library does not keep, so they are gone rather than documented.
+///
+/// Adding one back is a two-platform change: it lands here, in the code that
+/// emits it, and in the Android mirror at the same time.
 public enum CardSessionStatus: Hashable, Sendable {
-    case waitingForCard
-    case connected
+    /// PACE is running. The card is present and the secure channel is not up yet.
     case establishingSecureChannel
+    /// The secure channel is up and the named operation is running.
     case readingCard
-    case writingCard
-    case success
-    case failed(CardError)
 }
 
 /// A connection over a transport that is already open.

@@ -68,9 +68,13 @@ name, and the ones a translator is most likely to get wrong:
   reader, one rendering** — the reasoning in §7.1 applies to Android too.
 - **The typed-throws map** (§3.1), including the five places that are
   deliberately untyped.
-- **The reader `TransportError` cases the HOST now raises** (§2.1), including
-  `sessionAlreadyInProgress` — `IsoDep` is equally single-session — and that
-  zero cards and two cards are the same case.
+- **The reader `TransportError` cases the HOST now raises** (§2.1), and that
+  zero cards and two cards are the same `moreThanOneCardFound`.
+- **THAT A CONNECTION CARRIES ONE OPERATION AT A TIME** (§2.1). Not host
+  advice: `DirectCardConnection` refuses a second concurrent `withTransport`
+  with `sessionAlreadyInProgress`. `IsoDep` is equally single-session.
+- **`CardSessionStatus` is two cases** (§2.2), and the other five are deleted
+  on both platforms.
 - **`constantTimeEquals`** (§5) — and Android must start using it in `checkMac`.
 - **Finite-field PACE is out of scope** (§5) on both platforms.
 - **The parity fixture** (§7.2), which is a shared artefact, not an iOS one.
@@ -121,7 +125,7 @@ as the raw device interface underneath it. That is also what YubiKit does.
 |---|---|---|
 | `CardSession` | class | |
 | `CardConnection` | protocol / interface | `withTransport(_:)`, `report(_:)`. |
-| `CardSessionStatus` | enum / sealed class | `waitingForCard`, `connected`, `establishingSecureChannel`, `readingCard`, `writingCard`, `success`, `failed`. |
+| `CardSessionStatus` | enum / sealed class | `establishingSecureChannel`, `readingCard`. **Two cases, and they are the two the library emits** — see §2.2. |
 | `DirectCardConnection` | class | Over an already-open transport. **The host path** — see §2.1. |
 | `ChunkedReadPolicy` | struct / data class | `chunkSize`, `degradedChunkSize`, `degrade()`. |
 
@@ -219,15 +223,15 @@ it identically**, and should state it in the same words.
 
 #### The error vocabulary the host raises
 
-These `TransportError` cases are no longer thrown by the library. They stay in
-the enum, on both platforms, because they are the vocabulary a host reports its
-own reader failures in, and a host that invents its own defeats the point of a
-typed error domain:
+These `TransportError` cases are, with one exception, no longer thrown by the
+library. They stay in the enum, on both platforms, because they are the
+vocabulary a host reports its own reader failures in, and a host that invents
+its own defeats the point of a typed error domain:
 
 | Case | Host raises it when |
 |---|---|
 | `readingUnavailable` | the device cannot read, or the platform refused to create a session |
-| `sessionAlreadyInProgress` | a second operation is started while one is live. `IsoDep` is equally single-session. |
+| `sessionAlreadyInProgress` | THE EXCEPTION — `DirectCardConnection` raises this itself, from `withTransport`, when a second operation is started while one is live. A host raises it too if it multiplexes its own reader. `IsoDep` is equally single-session. |
 | `moreThanOneCardFound` | not exactly one card. **Zero and two are the same case; Android must not invent a third.** |
 | `unsupportedCard` | the card does not speak ISO 7816-4 |
 | `cancelled` | the user dismissed the sheet |
@@ -272,6 +276,29 @@ states rather than strings precisely so it can: the library does not own the
 user's language. `report(_:)` may arrive on the card session's executor, so a
 host implementation that touches UI must hop; `DirectCardConnection` only
 records the statuses it was given.
+
+### 2.2 `CardSessionStatus` is two cases — MIRROR THE SUBTRACTION
+
+`establishingSecureChannel` and `readingCard`. Those are the two the library
+sends, from `EIDReader`, one before the profile's `establishSession` and one
+before the named operation.
+
+`waitingForCard`, `connected`, `writingCard`, `success` and `failed(CardError)`
+are REMOVED from this manifest and from the library. They were sent by the
+reader-session owner that no longer exists, and after its deletion no library
+code could produce any of them. The host owns the sheet, so it is the host that
+knows it is waiting for a card and that one connected; and the outcome of an
+operation is the value the operation returns or the error it throws, never a
+status. A case a host can switch over but never receive is a promise the
+library does not keep. **Android must drop the same five**, or the two enums
+stop being translations of each other.
+
+`writingCard` is the one worth naming, because it is not obviously dead:
+`changePin` and `unblockCard` do write, and they currently report `readingCard`
+like every other operation. Restoring a write-specific status means deciding
+per standard operation which are writes and emitting it from the code that runs
+them — a change to what the library says, on both platforms at once, not a case
+left lying in an enum against the day someone sends it.
 
 `CardSession` commands, one per ISO instruction:
 
@@ -382,11 +409,12 @@ it.
 `getResponseChainTooLong(exchanges:)` is raised by the `61 xx` chain bound in
 `GetResponseWrapper`.
 
-`sessionAlreadyInProgress`: a connection may hold one reader session at a time,
-and a second concurrent `withTransport` says so instead of orphaning the first
-caller on a continuation that will never be resumed. **Android's counterpart
-must raise the same case for the same reason: `IsoDep` is equally
-single-session.**
+`sessionAlreadyInProgress`: a connection carries one operation at a time, and a
+second concurrent `withTransport` is refused with this rather than allowed to
+interleave a second ceremony onto the same card. `DirectCardConnection` raises
+it, so this is library behaviour and not host advice — see the mechanism in
+§2.1, which is a lock and a Bool. **Android's counterpart must raise the same
+case for the same reason: `IsoDep` is equally single-session.**
 
 `readingUnavailable` covers two paths that are worth distinguishing in a log but
 not in the taxonomy: the device cannot read at all, and the reader refused to
