@@ -5,7 +5,7 @@
 //  SPDX-License-Identifier: MIT
 //
 
-import XCTest
+import Testing
 @testable import EIDKit
 
 /// TR-03105 Part 3.1 mines the failure shapes a hostile or simply broken card
@@ -17,11 +17,13 @@ import XCTest
 /// All APDU bytes are synthetic (war-council.yaml forbids anything else): the
 /// status words used are generic ISO 7816-4 ones, and every file/key/AID byte
 /// is invented for this test alone.
-final class NegativeMatrixTests: XCTestCase {
+@Suite
+struct NegativeMatrixTests {
 
     // MARK: - 6C xx: wrong Le
 
-    func testWrongLengthRetryDoesNotRetryASecondTime() async throws {
+    @Test
+    func wrongLengthRetryDoesNotRetryASecondTime() async throws {
         // ISO 7816-4 §5.3.4 prescribes exactly one retry with the corrected
         // length. A card that answers 6C xx to the RETRY as well must not
         // trigger a second retry — the wrapper is single-shot and the second
@@ -34,11 +36,12 @@ final class NegativeMatrixTests: XCTestCase {
         let response = try await wrapper.transceive(
             CommandAPDU(cla: 0x00, ins: 0xB0, p1: 0x00, p2: 0x00, data: nil, le: 0xFF)
         )
-        XCTAssertEqual(response.statusWord, StatusWord(0x6C10))
-        XCTAssertEqual(raw.sent.count, 2, "no third exchange may be issued")
+        #expect(response.statusWord == StatusWord(0x6C10))
+        #expect(raw.sent.count == 2, "no third exchange may be issued")
     }
 
-    func testWrongLengthRetryLeavesACommandWithNoLeAlone() async throws {
+    @Test
+    func wrongLengthRetryLeavesACommandWithNoLeAlone() async throws {
         // A command with no Le field at all (e.g. a bare SELECT) cannot be
         // corrected by resending with "the length the card asked for" —
         // there is nothing to correct. The 6C xx must pass straight through.
@@ -49,8 +52,8 @@ final class NegativeMatrixTests: XCTestCase {
         let response = try await wrapper.transceive(
             CommandAPDU(cla: 0x00, ins: 0xA4, p1: 0x08, p2: 0x00, data: [0x01, 0x02], le: nil)
         )
-        XCTAssertEqual(response.statusWord, StatusWord(0x6C20))
-        XCTAssertEqual(raw.sent.count, 1)
+        #expect(response.statusWord == StatusWord(0x6C20))
+        #expect(raw.sent.count == 1)
     }
 
     // MARK: - 61 xx: GET RESPONSE chaining
@@ -70,7 +73,8 @@ final class NegativeMatrixTests: XCTestCase {
         }
     }
 
-    func testGetResponseChainThatNeverTerminatesIsBoundedByTheWrapper() async throws {
+    @Test
+    func getResponseChainThatNeverTerminatesIsBoundedByTheWrapper() async throws {
         // A card that answers 61xx forever must not hang the read. The wrapper
         // stops on its own — no cancellation, no session timeout, no help from
         // the caller. Before the cap existed this ran until something killed it.
@@ -78,22 +82,24 @@ final class NegativeMatrixTests: XCTestCase {
         let wrapper = GetResponseWrapper(base: hostile, maximumChainLength: 8)
         do {
             _ = try await wrapper.transceive(CommandAPDU(cla: 0x00, ins: 0xB0, p1: 0x00, p2: 0x00))
-            XCTFail("expected the wrapper to abandon the chain")
+            Issue.record("expected the wrapper to abandon the chain")
         } catch let error as TransportError {
-            XCTAssertEqual(error, .getResponseChainTooLong(exchanges: 8))
+            #expect(error == .getResponseChainTooLong(exchanges: 8))
         }
         // Exactly the cap, and not one exchange more.
-        XCTAssertEqual(hostile.exchangeCount, 9, "one initial command plus eight GET RESPONSEs")
+        #expect(hostile.exchangeCount == 9, "one initial command plus eight GET RESPONSEs")
     }
 
-    func testGetResponseDefaultLimitIsBeyondAnyLegitimateCard() {
+    @Test
+    func getResponseDefaultLimitIsBeyondAnyLegitimateCard() {
         // An extended-length response caps at 65,536 bytes, which even 256-byte
         // chunks reach in 256 exchanges. The default must not cut a legitimate
         // long read short.
-        XCTAssertGreaterThanOrEqual(GetResponseWrapper.defaultMaximumChainLength, 256)
+        #expect(GetResponseWrapper.defaultMaximumChainLength >= 256)
     }
 
-    func testGetResponseChainOfExactlyOneStepStillWorks() async throws {
+    @Test
+    func getResponseChainOfExactlyOneStepStillWorks() async throws {
         // The boundary case next to the never-terminating one above: a single
         // 61xx hop must still concatenate correctly and stop.
         let raw = ScriptedCardTransport(script: [
@@ -102,20 +108,22 @@ final class NegativeMatrixTests: XCTestCase {
         ])
         let wrapper = GetResponseWrapper(base: raw)
         let response = try await wrapper.transceive(CommandAPDU(cla: 0x00, ins: 0xB0, p1: 0x00, p2: 0x00))
-        XCTAssertEqual(response.data, [0xAA, 0xBB])
+        #expect(response.data == [0xAA, 0xBB])
     }
 
     // MARK: - Truncated / data-free responses
 
-    func testResponseThatIsOnlyAStatusWordParsesToEmptyData() throws {
+    @Test
+    func responseThatIsOnlyAStatusWordParsesToEmptyData() throws {
         // A bare status word with no data field is a legal ISO 7816-4 "Case 1"
         // response, not an error by itself.
         let response = try ResponseAPDU(rawEncoding: [0x90, 0x00])
-        XCTAssertEqual(response.data, [])
-        XCTAssertTrue(response.statusWord.isSuccess)
+        #expect(response.data.isEmpty)
+        #expect(response.statusWord.isSuccess)
     }
 
-    func testReadBinaryHeaderShorterThanFourBytesIsATypedError() async throws {
+    @Test
+    func readBinaryHeaderShorterThanFourBytesIsATypedError() async throws {
         // The BER header READ BINARY starts with is expected to be at least
         // four bytes (tag, length, first two content bytes). A card that
         // answers with nothing but a status word must not be indexed into.
@@ -124,15 +132,18 @@ final class NegativeMatrixTests: XCTestCase {
                                   chain: CardTransportChain(raw: raw, recording: false, logging: false))
         do {
             _ = try await session.readBinary()
-            XCTFail("expected a malformed-response error")
+            Issue.record("expected a malformed-response error")
         } catch let error as CardError {
-            guard case .malformedResponse = error else {
-                return XCTFail("unexpected error \(error)")
+            if case .malformedResponse = error {
+                // expected
+            } else {
+                Issue.record("unexpected error \(error)")
             }
         }
     }
 
-    func testReadBinaryStopsWithATypedErrorWhenACardGoesSilentMidRead() async throws {
+    @Test
+    func readBinaryStopsWithATypedErrorWhenACardGoesSilentMidRead() async throws {
         // The header declares far more content than the script can ever
         // supply (a nested/declared length overrunning the buffer the card
         // actually has). The card is then removed / the transport drops.
@@ -148,13 +159,14 @@ final class NegativeMatrixTests: XCTestCase {
                                   chain: CardTransportChain(raw: raw, recording: false, logging: false))
         do {
             _ = try await session.readBinary()
-            XCTFail("expected the exhausted transport to surface as a typed error")
+            Issue.record("expected the exhausted transport to surface as a typed error")
         } catch let error as TransportError {
-            XCTAssertEqual(error, .notConnected)
+            #expect(error == .notConnected)
         }
     }
 
-    func testReadBinaryRejectsAZeroByteChunkWithoutLooping() async throws {
+    @Test
+    func readBinaryRejectsAZeroByteChunkWithoutLooping() async throws {
         // A card that answers a chunk request with data-free success and
         // still claims bytes remain must not be treated as progress: the
         // source's inline loop trusted `remaining` blindly. Zero new bytes
@@ -167,17 +179,20 @@ final class NegativeMatrixTests: XCTestCase {
                                   chain: CardTransportChain(raw: raw, recording: false, logging: false))
         do {
             _ = try await session.readBinary()
-            XCTFail("expected a malformed-response error, not a silent loop")
+            Issue.record("expected a malformed-response error, not a silent loop")
         } catch let error as CardError {
-            guard case .malformedResponse = error else {
-                return XCTFail("unexpected error \(error)")
+            if case .malformedResponse = error {
+                // expected
+            } else {
+                Issue.record("unexpected error \(error)")
             }
         }
     }
 
     // MARK: - Chunked read: fewer bytes than requested
 
-    func testReadBinaryContinuesAskingWhenACardUndershootsTheChunkSize() async throws {
+    @Test
+    func readBinaryContinuesAskingWhenACardUndershootsTheChunkSize() async throws {
         // A card is free to answer any chunk request with fewer bytes than
         // asked for. The chunked reader must keep asking for exactly what
         // remains rather than assuming the file ended.
@@ -189,26 +204,30 @@ final class NegativeMatrixTests: XCTestCase {
         let session = CardSession(profile: try Fixtures.profile(Fixtures.exampleCard),
                                   chain: CardTransportChain(raw: raw, recording: false, logging: false))
         let data = try await session.readBinary()
-        XCTAssertEqual(data, [0x30, 0x82, 0x00, 0x05, 0x01, 0x02, 0x03, 0x04, 0x05])
+        #expect(data == [0x30, 0x82, 0x00, 0x05, 0x01, 0x02, 0x03, 0x04, 0x05])
         // The second chunk request asked for the FULL remainder (5), not a
         // fixed size, and the third asked for exactly what was still short (3).
-        XCTAssertEqual(raw.sent[1].le, 5)
-        XCTAssertEqual(raw.sent[2].le, 3)
+        #expect(raw.sent[1].le == 5)
+        #expect(raw.sent[2].le == 3)
     }
 
     // MARK: - 0xE7 -> 0xA0 chunk-size degradation
 
-    func testChunkedReadPolicyDegradesExactlyOnceThenRefuses() {
+    @Test
+    func chunkedReadPolicyDegradesExactlyOnceThenRefuses() {
         var policy = ChunkedReadPolicy()
-        XCTAssertEqual(policy.chunkSize, 0xE7)
-        XCTAssertTrue(policy.degrade())
-        XCTAssertEqual(policy.chunkSize, 0xA0)
+        #expect(policy.chunkSize == 0xE7)
+        let firstDegrade = policy.degrade()
+        #expect(firstDegrade)
+        #expect(policy.chunkSize == 0xA0)
         // Nowhere further to back off to.
-        XCTAssertFalse(policy.degrade())
-        XCTAssertEqual(policy.chunkSize, 0xA0)
+        let secondDegrade = policy.degrade()
+        #expect(!secondDegrade)
+        #expect(policy.chunkSize == 0xA0)
     }
 
-    func testReduceReadChunkSizeActuallyChangesTheLeOfTheNextRead() async throws {
+    @Test
+    func reduceReadChunkSizeActuallyChangesTheLeOfTheNextRead() async throws {
         // Proves the degradation path is not just a value that changes in
         // isolation: a caller that backs the chunk size off sees the SMALLER
         // Le on the very next READ BINARY chunk request.
@@ -218,14 +237,15 @@ final class NegativeMatrixTests: XCTestCase {
         ])
         let session = CardSession(profile: try Fixtures.profile(Fixtures.exampleCard),
                                   chain: CardTransportChain(raw: raw, recording: false, logging: false))
-        XCTAssertTrue(session.reduceReadChunkSize())
+        #expect(session.reduceReadChunkSize())
         _ = try await session.readBinary()
-        XCTAssertEqual(raw.sent[1].le, 0xA0, "the degraded chunk size must reach the wire")
+        #expect(raw.sent[1].le == 0xA0, "the degraded chunk size must reach the wire")
     }
 
     // MARK: - Extended-length negotiation
 
-    func testExtendedLengthIsUsedUnclampedWhenTheLinkSupportsIt() async throws {
+    @Test
+    func extendedLengthIsUsedUnclampedWhenTheLinkSupportsIt() async throws {
         // The complement of the existing "clamps on an unsupporting link"
         // test: a link that DOES advertise extended-length support must not
         // have its Le clamped at all.
@@ -237,10 +257,11 @@ final class NegativeMatrixTests: XCTestCase {
         _ = try await wrapper.transceive(
             CommandAPDU(cla: 0x00, ins: 0xB0, p1: 0x00, p2: 0x00, data: nil, le: 65536)
         )
-        XCTAssertEqual(raw.sent.first?.le, 65536)
+        #expect(raw.sent.first?.le == 65536)
     }
 
-    func testExtendedLengthAdapterRejectsAnOverlongResponseRequestBoundary() async {
+    @Test
+    func extendedLengthAdapterRejectsAnOverlongResponseRequestBoundary() async {
         // Exactly at the boundary: a command body one byte over the
         // transport's advertised maximum must still be refused, not silently
         // truncated.
@@ -254,32 +275,37 @@ final class NegativeMatrixTests: XCTestCase {
                 CommandAPDU(cla: 0x00, ins: 0xA4, p1: 0x00, p2: 0x00,
                             data: [UInt8](repeating: 0x00, count: 17))
             )
-            XCTFail("expected the boundary-plus-one command to be refused")
+            Issue.record("expected the boundary-plus-one command to be refused")
         } catch {
-            XCTAssertEqual(error as? TransportError, .commandTooLong(length: 17, maximum: 16))
+            #expect(error as? TransportError == .commandTooLong(length: 17, maximum: 16))
         }
     }
 
     // MARK: - Malformed TLV in profile-driven paths
 
-    func testUnwrapDORejectsATruncatedTagWithNoLength() {
+    @Test
+    func unwrapDORejectsATruncatedTagWithNoLength() {
         // A single byte — the tag, with no length octet at all — must be
         // reported as a typed error, not indexed past the end of the buffer.
-        XCTAssertThrowsError(try unwrapDO(tag: 0x7C, wrappedData: [0x7C])) { error in
-            XCTAssertEqual(error as? CardError, .invalidASN1Value(expectedTag: 0x7C))
+        let error = #expect(throws: CardError.self) {
+            try unwrapDO(tag: 0x7C, wrappedData: [0x7C])
         }
+        #expect(error == .invalidASN1Value(expectedTag: 0x7C))
     }
 
-    func testUnwrapDORejectsANestedLengthExceedingTheOuterBuffer() {
+    @Test
+    func unwrapDORejectsANestedLengthExceedingTheOuterBuffer() {
         // Tag 0x7C, length byte claims 0x10 (16) bytes of content, but only
         // two are actually present. The nested length overruns what the
         // "parent" buffer can supply.
-        XCTAssertThrowsError(try unwrapDO(tag: 0x7C, wrappedData: [0x7C, 0x10, 0xAA, 0xBB])) { error in
-            XCTAssertEqual(error as? CardError, .invalidASN1Value(expectedTag: 0x7C))
+        let error = #expect(throws: CardError.self) {
+            try unwrapDO(tag: 0x7C, wrappedData: [0x7C, 0x10, 0xAA, 0xBB])
         }
+        #expect(error == .invalidASN1Value(expectedTag: 0x7C))
     }
 
-    func testGeneralAuthenticateRejectsAnEmptyDO7CBody() async throws {
+    @Test
+    func generalAuthenticateRejectsAnEmptyDO7CBody() async throws {
         // GENERAL AUTHENTICATE's response is expected to be wrapped in a
         // 0x7C container. A card that answers success with no data at all
         // must not crash the unwrap; it must produce a typed error.
@@ -288,23 +314,26 @@ final class NegativeMatrixTests: XCTestCase {
                                   chain: CardTransportChain(raw: raw, recording: false, logging: false))
         do {
             _ = try await session.generalAuthenticate(data: [0x01], expectedLength: 4, isLast: true)
-            XCTFail("expected an invalid ASN.1 value error")
+            Issue.record("expected an invalid ASN.1 value error")
         } catch let error as CardError {
-            XCTAssertEqual(error, .invalidASN1Value(expectedTag: 0x7C))
+            #expect(error == .invalidASN1Value(expectedTag: 0x7C))
         }
     }
 
-    func testAsn1LengthRejectsATruncatedTwoByteLengthField() {
+    @Test
+    func asn1LengthRejectsATruncatedTwoByteLengthField() {
         // 0x82 announces "the next two bytes are the length"; supplying only
         // one must not read past the end of the array.
-        XCTAssertThrowsError(try asn1Length([0x82, 0x01])) { error in
-            XCTAssertEqual(error as? CardError, .cannotDecodeASN1Length)
+        let error = #expect(throws: CardError.self) {
+            try asn1Length([0x82, 0x01])
         }
+        #expect(error == .cannotDecodeASN1Length)
     }
 
     // MARK: - Status words the profile does not map
 
-    func testUnmappedStatusWordThroughTheFullSessionSurfacesTyped() async throws {
+    @Test
+    func unmappedStatusWordThroughTheFullSessionSurfacesTyped() async throws {
         // 0x6F00 is not an ISO 7816-4 default, and this fixture's profile
         // does not map it either. It must reach the caller as
         // `.unexpectedStatusWord`, never as a crash and never compared by
@@ -316,16 +345,17 @@ final class NegativeMatrixTests: XCTestCase {
                                   chain: CardTransportChain(raw: raw, recording: false, logging: false))
         do {
             _ = try await session.transmit(CommandAPDU(cla: 0x00, ins: 0xB0, p1: 0x00, p2: 0x00))
-            XCTFail("expected an unexpected-status-word error")
+            Issue.record("expected an unexpected-status-word error")
         } catch let error as CardError {
-            XCTAssertEqual(error, .unexpectedStatusWord(StatusWord(0x6F00)))
+            #expect(error == .unexpectedStatusWord(StatusWord(0x6F00)))
         }
     }
 
     // MARK: - Step-local overrides must not shadow the profile table for
     // OTHER status words
 
-    func testStepLocalOverrideForOneStatusWordDoesNotShadowTheProfileTableForAnother() async throws {
+    @Test
+    func stepLocalOverrideForOneStatusWordDoesNotShadowTheProfileTableForAnother() async throws {
         // CardSession.transmit's own doc comment states the precedence:
         // "Step-local meanings win over the profile table, which wins over
         // ISO." A step that declares an override for status word A must not
@@ -345,19 +375,20 @@ final class NegativeMatrixTests: XCTestCase {
         ])
         let session = CardSession(profile: profile,
                                   chain: CardTransportChain(raw: raw, recording: false, logging: false))
-        let unrelatedOverride = (try XCTUnwrap(StatusWordPattern("6F01")), StatusWordMapping.custom(name: "UNRELATED"))
+        let unrelatedOverride = (try #require(StatusWordPattern("6F01")), StatusWordMapping.custom(name: "UNRELATED"))
         do {
             _ = try await session.transmit(CommandAPDU(cla: 0x00, ins: 0xB0, p1: 0x00, p2: 0x00),
                                            overrides: [unrelatedOverride])
-            XCTFail("expected the profile's own meaning for 6A82")
+            Issue.record("expected the profile's own meaning for 6A82")
         } catch let error as CardError {
-            XCTAssertEqual(error, .profileDefined(name: "EXAMPLE_SLOT_EMPTY", statusWord: StatusWord(0x6A82)))
+            #expect(error == .profileDefined(name: "EXAMPLE_SLOT_EMPTY", statusWord: StatusWord(0x6A82)))
         }
     }
 
     // MARK: - Card removed mid-session
 
-    func testTransceiveThrowingConnectionLostSurfacesUnchangedThroughTheSession() async throws {
+    @Test
+    func transceiveThrowingConnectionLostSurfacesUnchangedThroughTheSession() async throws {
         // The card moves out of the field mid-exchange. The transport throws
         // its own typed error; the session must not swallow it, rewrap it as
         // something else, or crash — it passes straight through.
@@ -366,13 +397,14 @@ final class NegativeMatrixTests: XCTestCase {
                                   chain: CardTransportChain(raw: raw, recording: false, logging: false))
         do {
             _ = try await session.transmit(CommandAPDU(cla: 0x00, ins: 0xB0, p1: 0x00, p2: 0x00))
-            XCTFail("expected the connection loss to propagate")
+            Issue.record("expected the connection loss to propagate")
         } catch let error as TransportError {
-            XCTAssertEqual(error, .connectionLost)
+            #expect(error == .connectionLost)
         }
     }
 
-    func testTransceiveThrowingPropagatesThroughTheInterpreterToo() async throws {
+    @Test
+    func transceiveThrowingPropagatesThroughTheInterpreterToo() async throws {
         // One layer up: the step interpreter must not catch and hide a
         // transport-level failure either.
         let raw = ScriptedCardTransport(script: [.init(error: TransportError.connectionLost)])
@@ -391,9 +423,9 @@ final class NegativeMatrixTests: XCTestCase {
         ])
         do {
             try await interpreter.run(operationNamed: "establishSession", context: &context)
-            XCTFail("expected the connection loss to propagate out of the interpreter")
+            Issue.record("expected the connection loss to propagate out of the interpreter")
         } catch let error as TransportError {
-            XCTAssertEqual(error, .connectionLost)
+            #expect(error == .connectionLost)
         }
     }
 }

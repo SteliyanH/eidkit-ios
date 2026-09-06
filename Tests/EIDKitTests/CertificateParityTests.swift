@@ -5,7 +5,7 @@
 //  SPDX-License-Identifier: MIT
 //
 
-import XCTest
+import Testing
 import X509
 @testable import EIDKit
 
@@ -31,7 +31,8 @@ import X509
 /// certificate here at run time from a freshly generated key; the repository
 /// carries no certificate bytes. Every distinguished name, serial and validity
 /// window is invented.
-final class CertificateParityTests: XCTestCase {
+@Suite
+struct CertificateParityTests {
 
     // MARK: - Vocabulary
 
@@ -58,35 +59,35 @@ final class CertificateParityTests: XCTestCase {
                             key: SynthesisedCertificates.KeyKind = .rsa2048,
                             serial: [UInt8] = [0x2A],
                             negative: Bool = false,
-                            file: StaticString = #filePath,
-                            line: UInt = #line) throws -> [UInt8] {
-        try XCTUnwrap(SynthesisedCertificates.certificate(subject: subject,
+                            sourceLocation: SourceLocation = #_sourceLocation) throws -> [UInt8] {
+        try #require(SynthesisedCertificates.certificate(subject: subject,
                                                           key: key,
                                                           serial: serial,
                                                           negativeSerial: negative),
                       "the synthesiser could not build a certificate",
-                      file: file, line: line)
+                      sourceLocation: sourceLocation)
     }
 
     // MARK: - Corroboration against the oracle
 
     /// Every field the oracle can also produce, compared against it, on every
     /// key kind the oracle can read.
-    func testEveryFieldMatchesTheIndependentOracle() throws {
+    @Test
+    func everyFieldMatchesTheIndependentOracle() throws {
         for (label, key) in oracleReadableKeys {
             let der = try synthesise(plainName, key: key, serial: [0x01, 0x02, 0x03, 0x04])
             let certificate = try CardCertificate(derEncoded: der)
             let oracle = try Certificate(derEncoded: der)
 
-            XCTAssertEqual(certificate.subjectName, String(describing: oracle.subject),
+            #expect(certificate.subjectName == String(describing: oracle.subject),
                            "subject differs from the oracle for \(label)")
-            XCTAssertEqual(certificate.issuerName, String(describing: oracle.issuer),
+            #expect(certificate.issuerName == String(describing: oracle.issuer),
                            "issuer differs from the oracle for \(label)")
-            XCTAssertEqual(certificate.serialNumber, binToHexRep(Array(oracle.serialNumber.bytes)),
+            #expect(certificate.serialNumber == binToHexRep(Array(oracle.serialNumber.bytes)),
                            "serial differs from the oracle for \(label)")
-            XCTAssertEqual(certificate.notBefore, oracle.notValidBefore,
+            #expect(certificate.notBefore == oracle.notValidBefore,
                            "notBefore differs from the oracle for \(label)")
-            XCTAssertEqual(certificate.notAfter, oracle.notValidAfter,
+            #expect(certificate.notAfter == oracle.notValidAfter,
                            "notAfter differs from the oracle for \(label)")
         }
     }
@@ -100,7 +101,8 @@ final class CertificateParityTests: XCTestCase {
     /// carry a DER sign-padding octet in the encoding; the reader must report
     /// the MAGNITUDE, without that octet, which is what `openssl x509 -serial`
     /// prints and what the oracle holds.
-    func testSerialsOfEveryWidthAgree() throws {
+    @Test
+    func serialsOfEveryWidthAgree() throws {
         let serials: [(String, [UInt8])] = [
             ("one octet", [0x2A]),
             ("eight octets, high bit clear", [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88]),
@@ -113,39 +115,41 @@ final class CertificateParityTests: XCTestCase {
             let der = try synthesise(plainName, key: .ellipticCurve("prime256v1"), serial: serial)
             let certificate = try CardCertificate(derEncoded: der)
             let oracle = try Certificate(derEncoded: der)
-            XCTAssertEqual(certificate.serialNumber, binToHexRep(serial),
+            #expect(certificate.serialNumber == binToHexRep(serial),
                            "the reader lost octets of a \(label) serial")
-            XCTAssertEqual(certificate.serialNumber, binToHexRep(Array(oracle.serialNumber.bytes)),
+            #expect(certificate.serialNumber == binToHexRep(Array(oracle.serialNumber.bytes)),
                            "the oracle disagrees about a \(label) serial")
         }
     }
 
     /// Validity is an instant, and both implementations land on the same one.
-    func testValidityIsAnInstantAndTheOracleAgrees() throws {
+    @Test
+    func validityIsAnInstantAndTheOracleAgrees() throws {
         let der = try synthesise(plainName)
         let certificate = try CardCertificate(derEncoded: der)
         let oracle = try Certificate(derEncoded: der)
 
-        XCTAssertEqual(certificate.notBefore.timeIntervalSince1970,
-                       oracle.notValidBefore.timeIntervalSince1970, accuracy: 0.5)
-        XCTAssertEqual(certificate.notAfter.timeIntervalSince1970,
-                       oracle.notValidAfter.timeIntervalSince1970, accuracy: 0.5)
+        #expect(abs(certificate.notBefore.timeIntervalSince1970 -
+                    oracle.notValidBefore.timeIntervalSince1970) <= 0.5)
+        #expect(abs(certificate.notAfter.timeIntervalSince1970 -
+                    oracle.notValidAfter.timeIntervalSince1970) <= 0.5)
         // The synthesiser asked for now-3600 to now+3600.
-        XCTAssertEqual(certificate.notAfter.timeIntervalSince(certificate.notBefore), 7200,
-                       accuracy: 2, "the validity window is not the one that was requested")
+        #expect(abs(certificate.notAfter.timeIntervalSince(certificate.notBefore) - 7200) <= 2,
+                       "the validity window is not the one that was requested")
         // And the rendering in `fields()` is unambiguous UTC, not a locale.
-        let rendered = try XCTUnwrap(certificate.fields()[.notBefore])
-        XCTAssertTrue(rendered.hasSuffix("Z"), "expected an ISO 8601 UTC instant, got \(rendered)")
+        let rendered = try #require(certificate.fields()[.notBefore])
+        #expect(rendered.hasSuffix("Z"), "expected an ISO 8601 UTC instant, got \(rendered)")
     }
 
     /// The fingerprint is computed over the received bytes with no parser in the
     /// path at all. For well-formed DER that must equal what `X509_digest`
     /// produced from OpenSSL's re-encoding.
-    func testTheFingerprintStillMatchesX509Digest() throws {
+    @Test
+    func theFingerprintStillMatchesX509Digest() throws {
         for (label, key) in oracleReadableKeys {
             let der = try synthesise(plainName, key: key)
             let certificate = try CardCertificate(derEncoded: der)
-            XCTAssertEqual(certificate.fingerprint,
+            #expect(certificate.fingerprint ==
                            LegacyX509Oracle.fingerprint(derEncoded: der),
                            "fingerprint differs from X509_digest for \(label)")
         }
@@ -153,12 +157,13 @@ final class CertificateParityTests: XCTestCase {
 
     /// PEM is built by swift-asn1 rather than by `PEM_write_bio_X509`.
     /// Re-reading it must give back exactly the bytes that went in.
-    func testPEMRoundTripsToTheSameCertificate() throws {
+    @Test
+    func pemRoundTripsToTheSameCertificate() throws {
         let der = try synthesise(plainName)
         let certificate = try CardCertificate(derEncoded: der)
         let reread = try CardCertificate(pemEncoded: certificate.pemString)
-        XCTAssertEqual(reread.derBytes, der, "PEM encoding did not round-trip")
-        XCTAssertEqual(reread.fields(), certificate.fields(), "PEM round-trip changed a field")
+        #expect(reread.derBytes == der, "PEM encoding did not round-trip")
+        #expect(reread.fields() == certificate.fields(), "PEM round-trip changed a field")
     }
 
     // MARK: - Why the oracle is only an oracle
@@ -173,13 +178,17 @@ final class CertificateParityTests: XCTestCase {
     ///
     /// If a future release fixes this, this test fails, and that is the point of
     /// it — the decision should be revisited when its premise changes.
-    func testSwiftCertificatesCannotReadABrainpoolCertificate() throws {
+    @Test
+    func swiftCertificatesCannotReadABrainpoolCertificate() throws {
         for curve in ["brainpoolP256r1", "brainpoolP384r1", "brainpoolP512r1"] {
             let der = try synthesise(plainName, key: .ellipticCurve(curve))
-            XCTAssertThrowsError(try Certificate(derEncoded: der),
-                                 "swift-certificates now parses \(curve) — revisit the decision " +
-                                 "recorded in CardCertificate.swift and docs/API-NAMES.md") { error in
-                XCTAssertTrue(error is CertificateError,
+            let error = #expect(throws: (any Error).self,
+                                Comment(rawValue: "swift-certificates now parses \(curve) — revisit the decision " +
+                                "recorded in CardCertificate.swift and docs/API-NAMES.md")) {
+                try Certificate(derEncoded: der)
+            }
+            if let error {
+                #expect(error is CertificateError,
                               "expected a CertificateError for \(curve), got \(error)")
             }
         }
@@ -187,23 +196,24 @@ final class CertificateParityTests: XCTestCase {
 
     /// And the library reads one perfectly well, because it never depended on
     /// that implementation.
-    func testABrainpoolCertificateIsFullyReadable() throws {
+    @Test
+    func aBrainpoolCertificateIsFullyReadable() throws {
         for curve in ["brainpoolP256r1", "brainpoolP384r1", "brainpoolP512r1"] {
             let der = try synthesise(plainName, key: .ellipticCurve(curve), serial: [0xAB, 0xCD])
             let certificate = try CardCertificate(derEncoded: der)
 
-            XCTAssertEqual(certificate.subjectName, "CN=Test Holder,OU=Example Certification Unit," +
+            #expect(certificate.subjectName == "CN=Test Holder,OU=Example Certification Unit," +
                            "O=Example Issuing Authority,C=ZZ")
-            XCTAssertEqual(certificate.issuerName, certificate.subjectName)
-            XCTAssertEqual(certificate.serialNumber, "ABCD")
-            XCTAssertEqual(certificate.publicKeyAlgorithm, "id-ecPublicKey")
-            XCTAssertEqual(certificate.signatureAlgorithm, "ecdsa-with-SHA256")
-            XCTAssertLessThan(certificate.notBefore, certificate.notAfter)
+            #expect(certificate.issuerName == certificate.subjectName)
+            #expect(certificate.serialNumber == "ABCD")
+            #expect(certificate.publicKeyAlgorithm == "id-ecPublicKey")
+            #expect(certificate.signatureAlgorithm == "ecdsa-with-SHA256")
+            #expect(certificate.notBefore < certificate.notAfter)
             // Every display field is populated: a citizen holding a Brainpool
             // card sees the same eight rows as anyone else.
             let fields = certificate.fields()
             for field in CertificateField.allCases {
-                XCTAssertFalse(fields[field]?.isEmpty ?? true, "\(field) is empty for \(curve)")
+                #expect(!(fields[field]?.isEmpty ?? true), "\(field) is empty for \(curve)")
             }
         }
     }
@@ -215,7 +225,8 @@ final class CertificateParityTests: XCTestCase {
     /// design could not have: the two render names differently, so a card
     /// holder's name would have been displayed one way or another depending on
     /// which curve their key happened to use.
-    func testTheRenderingDoesNotDependOnTheKeyAlgorithm() throws {
+    @Test
+    func theRenderingDoesNotDependOnTheKeyAlgorithm() throws {
         let name = [
             Attribute("C", "ZZ"),
             Attribute("O", "Example Issuing Authority"),
@@ -230,9 +241,9 @@ final class CertificateParityTests: XCTestCase {
         let rsa = try synthesise(name, key: .rsa2048)
         renderings.insert(try CardCertificate(derEncoded: rsa).subjectName)
 
-        XCTAssertEqual(renderings.count, 1,
-                       "the same distinguished name rendered \(renderings.count) different ways " +
-                       "depending on the key algorithm: \(renderings.sorted())")
+        #expect(renderings.count == 1,
+                       Comment(rawValue: "the same distinguished name rendered \(renderings.count) different ways " +
+                       "depending on the key algorithm: \(renderings.sorted())"))
     }
 
     // MARK: - The three fixed defects
@@ -244,7 +255,8 @@ final class CertificateParityTests: XCTestCase {
     /// Cyrillic, that is EVERY name, shown to its owner as unreadable
     /// hexadecimal. The flag is gone; `LegacyX509Oracle` keeps the old
     /// rendering so both are visible side by side.
-    func testNonASCIINamesAreNoLongerEscapedToHexadecimal() throws {
+    @Test
+    func nonASCIINamesAreNoLongerEscapedToHexadecimal() throws {
         let der = try synthesise([
             Attribute("C", "ZZ"),
             Attribute("O", "Example Issuing Authority"),
@@ -252,9 +264,9 @@ final class CertificateParityTests: XCTestCase {
         ])
         let certificate = try CardCertificate(derEncoded: der)
 
-        XCTAssertEqual(certificate.subjectName,
+        #expect(certificate.subjectName ==
                        "CN=Ünicode Hølder,O=Example Issuing Authority,C=ZZ")
-        XCTAssertEqual(LegacyX509Oracle.subjectName(derEncoded: der),
+        #expect(LegacyX509Oracle.subjectName(derEncoded: der) ==
                        "CN=\\C3\\9Cnicode H\\C3\\B8lder,O=Example Issuing Authority,C=ZZ",
                        "the defect this fix removes is not reproducing")
     }
@@ -266,15 +278,16 @@ final class CertificateParityTests: XCTestCase {
     /// octets and public CAs are required to use at least eight of entropy, so
     /// this was not an edge case — it was the normal case. The old path showed
     /// the user "-1" as the serial number of their own certificate.
-    func testTheOldSerialRenderingReturnedMinusOne() throws {
+    @Test
+    func theOldSerialRenderingReturnedMinusOne() throws {
         let twentyOctets: [UInt8] = [0x5A, 0x6B, 0x7C, 0x8D, 0x9E, 0x0F, 0x1A, 0x2B, 0x3C, 0x4D,
                                      0x5E, 0x6F, 0x70, 0x81, 0x92, 0x93, 0xA4, 0xB5, 0xC6, 0xD7]
         let der = try synthesise(plainName, serial: twentyOctets)
 
-        XCTAssertEqual(LegacyX509Oracle.serialNumber(derEncoded: der), "-1",
+        #expect(LegacyX509Oracle.serialNumber(derEncoded: der) == "-1",
                        "the defect this fix removes is not reproducing")
         let certificate = try CardCertificate(derEncoded: der)
-        XCTAssertEqual(certificate.serialNumber, "5A6B7C8D9E0F1A2B3C4D5E6F70819293A4B5C6D7")
+        #expect(certificate.serialNumber == "5A6B7C8D9E0F1A2B3C4D5E6F70819293A4B5C6D7")
     }
 
     // Defect 3, trailing bytes after a complete certificate, is held by
@@ -289,15 +302,16 @@ final class CertificateParityTests: XCTestCase {
     /// `BN_bn2bin` writes the magnitude only — so a reader that ignores the sign
     /// renders both as "01". This is the identifier a host shows a user as
     /// identity, and it comes off a card nobody controls.
-    func testSerialsOfOppositeSignDoNotCollide() throws {
+    @Test
+    func serialsOfOppositeSignDoNotCollide() throws {
         let positive = try CardCertificate(
             derEncoded: try synthesise(plainName, serial: [0x01], negative: false))
         let negative = try CardCertificate(
             derEncoded: try synthesise(plainName, serial: [0x01], negative: true))
 
-        XCTAssertEqual(positive.serialNumber, "01")
-        XCTAssertEqual(negative.serialNumber, "-01")
-        XCTAssertNotEqual(positive.serialNumber, negative.serialNumber,
+        #expect(positive.serialNumber == "01")
+        #expect(negative.serialNumber == "-01")
+        #expect(positive.serialNumber != negative.serialNumber,
                           "serial +1 and serial -1 render identically")
     }
 
@@ -306,18 +320,20 @@ final class CertificateParityTests: XCTestCase {
     /// `BN_num_bits` is 0 for zero, so the magnitude has no octets at all and a
     /// naive renderer produces "". RFC 5280 forbids a zero serial; this reads it
     /// anyway rather than refusing a card that would otherwise work.
-    func testAZeroSerialRendersAsZeroAndNotAsNothing() throws {
+    @Test
+    func aZeroSerialRendersAsZeroAndNotAsNothing() throws {
         let certificate = try CardCertificate(derEncoded: try synthesise(plainName, serial: [0x00]))
-        XCTAssertEqual(certificate.serialNumber, "00")
-        XCTAssertFalse(certificate.serialNumber.isEmpty)
-        XCTAssertEqual(certificate.fields()[.serialNumber], "00")
+        #expect(certificate.serialNumber == "00")
+        #expect(!certificate.serialNumber.isEmpty)
+        #expect(certificate.fields()[.serialNumber] == "00")
     }
 
     /// Every serial in a set of distinct values renders to a distinct string.
     ///
     /// Stated as the property rather than as a list of cases, because the
     /// property is what matters: no two distinct serials may collide.
-    func testDistinctSerialsRenderDistinctly() throws {
+    @Test
+    func distinctSerialsRenderDistinctly() throws {
         let cases: [([UInt8], Bool)] = [
             ([0x00], false),
             ([0x01], false), ([0x01], true),
@@ -332,16 +348,17 @@ final class CertificateParityTests: XCTestCase {
             let der = try synthesise(plainName, serial: magnitude, negative: negative)
             let text = try CardCertificate(derEncoded: der).serialNumber
             if let clash = rendered[text] {
-                XCTFail("serial \(label) and serial \(clash) both render as \"\(text)\"")
+                Issue.record("serial \(label) and serial \(clash) both render as \"\(text)\"")
             }
             rendered[text] = label
         }
-        XCTAssertEqual(rendered.count, cases.count)
+        #expect(rendered.count == cases.count)
     }
 
     /// The rendering matches `openssl x509 -serial`, which is the tool a user
     /// would check it against.
-    func testTheSerialRenderingMatchesTheReferenceTool() throws {
+    @Test
+    func theSerialRenderingMatchesTheReferenceTool() throws {
         let expectations: [([UInt8], Bool, String)] = [
             ([0x01], false, "01"),
             ([0x01], true, "-01"),
@@ -350,7 +367,7 @@ final class CertificateParityTests: XCTestCase {
         ]
         for (magnitude, negative, expected) in expectations {
             let der = try synthesise(plainName, serial: magnitude, negative: negative)
-            XCTAssertEqual(try CardCertificate(derEncoded: der).serialNumber, expected)
+            #expect(try CardCertificate(derEncoded: der).serialNumber == expected)
         }
     }
 
@@ -365,7 +382,8 @@ final class CertificateParityTests: XCTestCase {
     /// to see. The oracle prints `2.5.4.97=` for these, because it names only
     /// nine attribute types; that is a regression this library does NOT have and
     /// must not acquire, which is why it is asserted rather than assumed.
-    func testEIDASAttributeTypesAreNamedNotNumbered() throws {
+    @Test
+    func eIDASAttributeTypesAreNamedNotNumbered() throws {
         let der = try synthesise([
             Attribute("C", "ZZ"),
             Attribute("2.5.4.97", "VATZZ-999"),
@@ -374,15 +392,16 @@ final class CertificateParityTests: XCTestCase {
         ])
         let certificate = try CardCertificate(derEncoded: der)
 
-        XCTAssertEqual(certificate.subjectName,
+        #expect(certificate.subjectName ==
                        "CN=Test Holder,serialNumber=PNOZZ-12345,organizationIdentifier=VATZZ-999,C=ZZ")
-        XCTAssertFalse(certificate.subjectName.contains("2.5.4."),
+        #expect(!certificate.subjectName.contains("2.5.4."),
                        "an attribute type came out as a dotted OID: \(certificate.subjectName)")
     }
 
     /// The nine attribute types the oracle also names, plus comma escaping,
     /// render identically in both implementations.
-    func testCommonAttributeTypesAndEscapingMatchTheOracle() throws {
+    @Test
+    func commonAttributeTypesAndEscapingMatchTheOracle() throws {
         let der = try synthesise([
             Attribute("C", "ZZ"),
             Attribute("ST", "Example Province"),
@@ -394,8 +413,8 @@ final class CertificateParityTests: XCTestCase {
         let certificate = try CardCertificate(derEncoded: der)
         let oracle = try Certificate(derEncoded: der)
 
-        XCTAssertEqual(certificate.subjectName, String(describing: oracle.subject))
-        XCTAssertTrue(certificate.subjectName.contains("O=Comma\\, Incorporated"),
+        #expect(certificate.subjectName == String(describing: oracle.subject))
+        #expect(certificate.subjectName.contains("O=Comma\\, Incorporated"),
                       "the comma should be escaped, not dropped: \(certificate.subjectName)")
     }
 }

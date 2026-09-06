@@ -5,7 +5,7 @@
 //  SPDX-License-Identifier: MIT
 //
 
-import XCTest
+import Testing
 @testable import EIDKit
 
 /// EF.CardAccess comes off a card this library does not control, and what it
@@ -19,40 +19,42 @@ import XCTest
 ///      from "this card does not do PACE".
 ///
 /// These tests are the adversary. Every byte string here is invented.
-final class CardAccessHostileInputTests: XCTestCase {
+@Suite
+struct CardAccessHostileInputTests {
 
     private func assertThrowsCardError(_ bytes: [UInt8],
                                        expecting expected: CardError? = nil,
                                        because message: String,
-                                       file: StaticString = #filePath,
-                                       line: UInt = #line) {
-        XCTAssertThrowsError(try CardAccess(bytes), message, file: file, line: line) { error in
-            guard let cardError = error as? CardError else {
-                return XCTFail("\(message): expected a typed CardError, got \(error)", file: file, line: line)
-            }
-            if let expected {
-                XCTAssertEqual(cardError, expected, message, file: file, line: line)
-            }
+                                       sourceLocation: SourceLocation = #_sourceLocation) {
+        let error = #expect(throws: CardError.self, "\(message)", sourceLocation: sourceLocation) {
+            try CardAccess(bytes)
+        }
+        if let expected, let error {
+            #expect(error == expected, "\(message)", sourceLocation: sourceLocation)
         }
     }
 
     // MARK: - Nothing, and nearly nothing
 
-    func testEmptyInputThrows() {
+    @Test
+    func emptyInputThrows() {
         assertThrowsCardError([], because: "no bytes at all")
     }
 
-    func testATagWithNoLengthThrows() {
+    @Test
+    func aTagWithNoLengthThrows() {
         assertThrowsCardError([0x31], expecting: .cannotDecodeASN1Length, because: "a tag and nothing after it")
     }
 
-    func testASingleStrayByteThrows() {
+    @Test
+    func aSingleStrayByteThrows() {
         assertThrowsCardError([0xFF], because: "one byte that is neither a complete tag nor a length")
     }
 
     // MARK: - Lengths that lie
 
-    func testAnIndefiniteLengthIsRejected() {
+    @Test
+    func anIndefiniteLengthIsRejected() {
         // 0x80 is BER's indefinite form. DER forbids it, and accepting it would
         // mean scanning forward for an end-of-contents marker supplied by the
         // same card that supplied the length.
@@ -61,7 +63,8 @@ final class CardAccessHostileInputTests: XCTestCase {
                               because: "indefinite length")
     }
 
-    func testALengthNeedingMoreThanTwoOctetsIsRejected() {
+    @Test
+    func aLengthNeedingMoreThanTwoOctetsIsRejected() {
         // 0x83 announces a three-octet length: at least 64 KiB of SecurityInfos.
         assertThrowsCardError([0x31, 0x83, 0x01, 0x00, 0x00],
                               expecting: .cannotDecodeASN1Length,
@@ -71,16 +74,19 @@ final class CardAccessHostileInputTests: XCTestCase {
                               because: "four-octet length")
     }
 
-    func testAnAbsurdLengthWithNothingBehindItThrows() {
+    @Test
+    func anAbsurdLengthWithNothingBehindItThrows() {
         // Sixty-five thousand bytes promised, two delivered.
         assertThrowsCardError([0x31, 0x82, 0xFF, 0xFF, 0x30, 0x00], because: "declared 65535 content bytes")
     }
 
-    func testATruncatedSetThrows() {
+    @Test
+    func aTruncatedSetThrows() {
         assertThrowsCardError([0x31, 0x0A, 0x30, 0x08, 0x06], because: "the SET stops mid-element")
     }
 
-    func testATruncatedLengthPrefixThrows() {
+    @Test
+    func aTruncatedLengthPrefixThrows() {
         assertThrowsCardError([0x31, 0x82, 0x01],
                               expecting: .cannotDecodeASN1Length,
                               because: "two-octet length with one octet")
@@ -88,16 +94,19 @@ final class CardAccessHostileInputTests: XCTestCase {
 
     // MARK: - Structures that are not EF.CardAccess
 
-    func testANonContainerTopLevelObjectThrows() {
+    @Test
+    func aNonContainerTopLevelObjectThrows() {
         // An OCTET STRING where a SET OF SecurityInfo should be.
         assertThrowsCardError([0x04, 0x02, 0xAB, 0xCD], because: "top-level OCTET STRING")
     }
 
-    func testAnIntegerTopLevelObjectThrows() {
+    @Test
+    func anIntegerTopLevelObjectThrows() {
         assertThrowsCardError([0x02, 0x01, 0x07], because: "top-level INTEGER")
     }
 
-    func testAnElementThatOverrunsItsContainerThrows() {
+    @Test
+    func anElementThatOverrunsItsContainerThrows() {
         // The SET says its contents are 4 bytes; the SEQUENCE inside says it is
         // 16. The extra bytes exist in the buffer, so only the container check
         // catches this — and it must, because those bytes belong to whatever
@@ -109,7 +118,8 @@ final class CardAccessHostileInputTests: XCTestCase {
 
     // MARK: - Structures that are hostile but survivable
 
-    func testTrailingBytesAfterAValidSetAreIgnored() throws {
+    @Test
+    func trailingBytesAfterAValidSetAreIgnored() throws {
         // A card that pads EF.CardAccess to the file's allocated size returns
         // the padding. The parameters are inside the SET; the padding is not
         // this library's business, and refusing the file over it would break a
@@ -117,13 +127,14 @@ final class CardAccessHostileInputTests: XCTestCase {
         let valid = try validCardAccess()
         for padding in [[0x00] as [UInt8], [0xFF, 0xFF, 0xFF, 0xFF], [UInt8](repeating: 0x00, count: 64)] {
             let access = try CardAccess(valid + padding)
-            XCTAssertEqual(access.paceInfo?.oid, SecurityInfo.idPACEECDHGMAESCBCCMAC128,
+            #expect(access.paceInfo?.oid == SecurityInfo.idPACEECDHGMAESCBCCMAC128,
                            "padding of \(padding.count) byte(s)")
-            XCTAssertEqual(access.paceInfo?.parameterId, 13)
+            #expect(access.paceInfo?.parameterId == 13)
         }
     }
 
-    func testAnUnreadableElementIsSkippedAndItsNeighboursSurvive() throws {
+    @Test
+    func anUnreadableElementIsSkippedAndItsNeighboursSurvive() throws {
         // A SEQUENCE whose declared length is right but whose contents are not
         // valid DER. The old text-scraping parser skipped what it could not
         // read; this one must too, or one unimplemented protocol on a card
@@ -134,11 +145,12 @@ final class CardAccessHostileInputTests: XCTestCase {
         let bytes = try [0x31] + toAsn1Length(body.count) + body
 
         let access = try CardAccess(bytes)
-        XCTAssertEqual(access.securityInfos.count, 1, "the readable neighbour survives")
-        XCTAssertEqual(access.paceInfo?.oid, SecurityInfo.idPACEECDHGMAESCBCCMAC128)
+        #expect(access.securityInfos.count == 1, "the readable neighbour survives")
+        #expect(access.paceInfo?.oid == SecurityInfo.idPACEECDHGMAESCBCCMAC128)
     }
 
-    func testADeeplyNestedElementIsSkippedRatherThanExhaustingTheStack() throws {
+    @Test
+    func aDeeplyNestedElementIsSkippedRatherThanExhaustingTheStack() throws {
         // A thousand nested SEQUENCEs in place of a SecurityInfo. The splitter
         // is iterative and never descends; swift-asn1 bounds its own nesting.
         // Neither may be persuaded to recurse a thousand deep on a card's say-so.
@@ -151,11 +163,12 @@ final class CardAccessHostileInputTests: XCTestCase {
         let bytes = try [0x31] + toAsn1Length(body.count) + body
 
         let access = try CardAccess(bytes)
-        XCTAssertEqual(access.securityInfos.count, 1, "the bomb is skipped, the real entry is found")
-        XCTAssertEqual(access.paceInfo?.parameterId, 13)
+        #expect(access.securityInfos.count == 1, "the bomb is skipped, the real entry is found")
+        #expect(access.paceInfo?.parameterId == 13)
     }
 
-    func testAHighTagNumberElementIsSteppedOverNotMisread() throws {
+    @Test
+    func aHighTagNumberElementIsSteppedOverNotMisread() throws {
         // Tag 0x3F introduces a multi-octet tag number. Nothing in TR-03110
         // uses one, so the requirement is only that the splitter can MEASURE it
         // and carry on to the element after it.
@@ -165,11 +178,12 @@ final class CardAccessHostileInputTests: XCTestCase {
         let bytes = try [0x31] + toAsn1Length(body.count) + body
 
         let access = try CardAccess(bytes)
-        XCTAssertEqual(access.securityInfos.count, 1)
-        XCTAssertEqual(access.paceInfo?.oid, SecurityInfo.idPACEECDHGMAESCBCCMAC128)
+        #expect(access.securityInfos.count == 1)
+        #expect(access.paceInfo?.oid == SecurityInfo.idPACEECDHGMAESCBCCMAC128)
     }
 
-    func testAnUnterminatedHighTagNumberThrows() {
+    @Test
+    func anUnterminatedHighTagNumberThrows() {
         // Every octet has bit 8 set, so the tag never ends. The loop must be
         // bounded by the buffer, not by the card's cooperation.
         assertThrowsCardError([0x31, 0x04, 0x3F, 0xFF, 0xFF, 0xFF], because: "a tag number that never terminates")
@@ -184,7 +198,8 @@ final class CardAccessHostileInputTests: XCTestCase {
     /// this library actually implements — because a `PACEInfo` built from bytes
     /// the parser did not understand is precisely the silently-wrong PACE
     /// configuration this migration exists to make impossible.
-    func testNoSingleByteMutationCrashesOrProducesAnUnknownProtocol() throws {
+    @Test
+    func noSingleByteMutationCrashesOrProducesAnUnknownProtocol() throws {
         let valid = try validCardAccess()
         var parsed = 0
         var rejected = 0
@@ -197,25 +212,26 @@ final class CardAccessHostileInputTests: XCTestCase {
                     let access = try CardAccess(mutated)
                     parsed += 1
                     for info in access.securityInfos {
-                        XCTAssertTrue(PACEInfo.allowedIdentifiers.contains(info.oid),
+                        #expect(PACEInfo.allowedIdentifiers.contains(info.oid),
                                       "byte \(index) := \(replacement) produced protocol \(info.oid)")
                     }
                 } catch is CardError {
                     rejected += 1
                 } catch {
-                    XCTFail("byte \(index) := \(replacement) threw an untyped \(error)")
+                    Issue.record("byte \(index) := \(replacement) threw an untyped \(error)")
                 }
             }
         }
         // Both outcomes must actually occur, or this test is measuring nothing.
-        XCTAssertGreaterThan(parsed, 0, "some mutations should still parse")
-        XCTAssertGreaterThan(rejected, 0, "some mutations should be rejected")
+        #expect(parsed > 0, "some mutations should still parse")
+        #expect(rejected > 0, "some mutations should be rejected")
     }
 
     /// Pseudo-random byte strings, from a fixed seed so a failure is
     /// reproducible. Same obligation: no crash, no untyped error, no protocol
     /// this library does not implement.
-    func testRandomBytesNeverCrashAndNeverConfigurePACE() {
+    @Test
+    func randomBytesNeverCrashAndNeverConfigurePACE() {
         var state: UInt64 = 0x5EED_1234_ABCD_0001
         func next() -> UInt8 {
             // xorshift64*, deterministic and dependency-free.
@@ -231,13 +247,13 @@ final class CardAccessHostileInputTests: XCTestCase {
             do {
                 let access = try CardAccess(bytes)
                 for info in access.securityInfos {
-                    XCTAssertTrue(PACEInfo.allowedIdentifiers.contains(info.oid),
+                    #expect(PACEInfo.allowedIdentifiers.contains(info.oid),
                                   "iteration \(iteration) produced protocol \(info.oid)")
                 }
             } catch is CardError {
                 continue
             } catch {
-                XCTFail("iteration \(iteration) threw an untyped \(error)")
+                Issue.record("iteration \(iteration) threw an untyped \(error)")
             }
         }
     }

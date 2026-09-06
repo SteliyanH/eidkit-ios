@@ -5,7 +5,7 @@
 //  SPDX-License-Identifier: MIT
 //
 
-import XCTest
+import Testing
 @testable import EIDKit
 
 /// End-to-end over a scripted transport: the profile drives the interpreter,
@@ -15,7 +15,8 @@ import XCTest
 ///
 /// Four of these tests are the regression tests for the four defects the
 /// extraction was required to fix.
-final class InterpreterTests: XCTestCase {
+@Suite
+struct InterpreterTests {
 
     private func makeSession(script: [ScriptedCardTransport.Exchange],
                              json: String = Fixtures.exampleCard,
@@ -69,7 +70,8 @@ final class InterpreterTests: XCTestCase {
 
     // MARK: - Defect 1: the signing key type was hard-coded
 
-    func testSigningKeyReferenceFollowsTheCallerSuppliedKeyType() async throws {
+    @Test
+    func signingKeyReferenceFollowsTheCallerSuppliedKeyType() async throws {
         // The source hard-coded RSA at both call sites, behind an enum whose
         // raw value WAS the card's key reference byte. A card with EC keys
         // would have failed with no diagnosis. Here the key type is a
@@ -91,19 +93,20 @@ final class InterpreterTests: XCTestCase {
 
             // MSE carries the key reference inside a 0x84 control reference
             // template data object.
-            let mse = try XCTUnwrap(transport.sent.first { $0.ins == 0x22 })
-            XCTAssertEqual(mse.data, [0x84, 0x01, expectedReference], "key type \(keyType)")
+            let mse = try #require(transport.sent.first { $0.ins == 0x22 })
+            #expect(mse.data == [0x84, 0x01, expectedReference], "key type \(keyType)")
 
             // PSO asks for the signature length the profile gives that slot.
-            let pso = try XCTUnwrap(transport.sent.first { $0.ins == 0x2A })
-            XCTAssertEqual(pso.le, expectedLe, "key type \(keyType)")
-            XCTAssertEqual(pso.data, [0xDE, 0xAD, 0xBE, 0xEF])
+            let pso = try #require(transport.sent.first { $0.ins == 0x2A })
+            #expect(pso.le == expectedLe, "key type \(keyType)")
+            #expect(pso.data == [0xDE, 0xAD, 0xBE, 0xEF])
         }
     }
 
     // MARK: - Defect 2: the replacement PIN was hard-coded
 
-    func testUnblockUsesTheCallerSuppliedReplacementPIN() async throws {
+    @Test
+    func unblockUsesTheCallerSuppliedReplacementPIN() async throws {
         // The source wrote a fixed literal into the card here, so every
         // unblocked card in the field ended up with the same PIN.
         let (_, interpreter, transport) = try makeSession(script: [.init(response: success([]))],
@@ -113,14 +116,15 @@ final class InterpreterTests: XCTestCase {
         ])
         try await interpreter.run(operationNamed: "unblockCard", context: &context)
 
-        let change = try XCTUnwrap(transport.sent.first { $0.ins == 0x24 })
-        XCTAssertEqual(change.data, Array("246813".utf8))
-        XCTAssertNotEqual(change.data, Array("000000".utf8))
+        let change = try #require(transport.sent.first { $0.ins == 0x24 })
+        #expect(change.data == Array("246813".utf8))
+        #expect(change.data != Array("000000".utf8))
     }
 
     // MARK: - Defect 3: string comparison as control flow
 
-    func testStatusWordsBecomeTypedErrorsNotStrings() async throws {
+    @Test
+    func statusWordsBecomeTypedErrorsNotStrings() async throws {
         let (_, interpreter, _) = try makeSession(
             script: [.init(response: ResponseAPDU(data: [], sw1: 0x63, sw2: 0xC2))],
             established: ["resetCode"]
@@ -128,15 +132,16 @@ final class InterpreterTests: XCTestCase {
         var context = OperationContext(keyType: .rsa, values: [ContextKey.newPin: .text("111111")])
         do {
             try await interpreter.run(operationNamed: "unblockCard", context: &context)
-            XCTFail("expected a typed error")
+            Issue.record("expected a typed error")
         } catch let error as CardError {
             // Switchable, with the retry counter intact. Nothing anywhere needs
             // to look at the message text.
-            XCTAssertEqual(error, .wrongPin(attemptsLeft: 2))
+            #expect(error == .wrongPin(attemptsLeft: 2))
         }
     }
 
-    func testProfileDefinedStatusWordSurfacesByName() async throws {
+    @Test
+    func profileDefinedStatusWordSurfacesByName() async throws {
         let (_, interpreter, _) = try makeSession(
             script: [.init(response: ResponseAPDU(data: [], sw1: 0x6F, sw2: 0x01))],
             established: ["resetCode"]
@@ -144,31 +149,35 @@ final class InterpreterTests: XCTestCase {
         var context = OperationContext(keyType: .rsa, values: [ContextKey.newPin: .text("111111")])
         do {
             try await interpreter.run(operationNamed: "unblockCard", context: &context)
-            XCTFail("expected a typed error")
+            Issue.record("expected a typed error")
         } catch let error as CardError {
-            XCTAssertEqual(error, .profileDefined(name: "EXAMPLE_CARD_ASLEEP",
+            #expect(error == .profileDefined(name: "EXAMPLE_CARD_ASLEEP",
                                                   statusWord: StatusWord(0x6F01)))
         }
     }
 
     // MARK: - Preconditions and resolution
 
-    func testAnOperationRefusesToRunWithoutItsCredential() async throws {
+    @Test
+    func anOperationRefusesToRunWithoutItsCredential() async throws {
         let (_, interpreter, transport) = try makeSession(script: signChallengeScript(signature: [0xAA]))
         var context = OperationContext(keyType: .rsa, values: [ContextKey.challenge: .text("c")])
         do {
             // signChallenge requires pace:userPin, which has not been established.
             try await interpreter.run(operationNamed: "signChallenge", context: &context)
-            XCTFail("expected the requirement to be enforced")
+            Issue.record("expected the requirement to be enforced")
         } catch let error as ProfileError {
-            guard case .requiredCapabilityMissing = error else {
-                return XCTFail("unexpected error \(error)")
+            if case .requiredCapabilityMissing = error {
+                // expected
+            } else {
+                Issue.record("unexpected error \(error)")
             }
         }
-        XCTAssertTrue(transport.sent.isEmpty, "nothing may reach the card before its precondition holds")
+        #expect(transport.sent.isEmpty, "nothing may reach the card before its precondition holds")
     }
 
-    func testFileGroupIsReadInProfileOrder() async throws {
+    @Test
+    func fileGroupIsReadInProfileOrder() async throws {
         let (_, interpreter, _) = try makeSession(
             script: establishSessionScript + signChallengeScript(signature: [0xAA])
         )
@@ -178,24 +187,26 @@ final class InterpreterTests: XCTestCase {
         ])
         try await interpreter.run(operationNamed: "establishSession", context: &context)
         try await interpreter.run(operationNamed: "signChallenge", context: &context)
-        XCTAssertEqual(context[ContextKey.certificate]?.bytesValue, [0x11, 0x22])
-        XCTAssertEqual(context[ContextKey.certificateChain]?.groupsValue, [[0x33], [0x44]])
+        #expect(context[ContextKey.certificate]?.bytesValue == [0x11, 0x22])
+        #expect(context[ContextKey.certificateChain]?.groupsValue == [[0x33], [0x44]])
     }
 
-    func testUnresolvedVariableIsReportedByName() async throws {
+    @Test
+    func unresolvedVariableIsReportedByName() async throws {
         let (_, interpreter, _) = try makeSession(script: [.init(response: success([]))],
                                                   established: ["resetCode"])
         var context = OperationContext(keyType: .rsa)
         // newPin was never supplied.
         do {
             try await interpreter.run(operationNamed: "unblockCard", context: &context)
-            XCTFail("expected an unresolved variable")
+            Issue.record("expected an unresolved variable")
         } catch let error as ProfileError {
-            XCTAssertEqual(error, .unresolvedVariable("newPin"))
+            #expect(error == .unresolvedVariable("newPin"))
         }
     }
 
-    func testUnregisteredNativeOperationIsReported() async throws {
+    @Test
+    func unregisteredNativeOperationIsReported() async throws {
         let profile = try Fixtures.profile(Fixtures.nativeOnly)
         let transport = ScriptedCardTransport(script: [])
         let session = CardSession(profile: profile,
@@ -205,25 +216,28 @@ final class InterpreterTests: XCTestCase {
         var context = OperationContext(keyType: .rsa)
         do {
             try await interpreter.run(operationNamed: "establishSession", context: &context)
-            XCTFail("expected the missing native operation to be reported")
+            Issue.record("expected the missing native operation to be reported")
         } catch let error as ProfileError {
-            XCTAssertEqual(error, .unregisteredNativeOperation("parseCardAccess"))
+            #expect(error == .unregisteredNativeOperation("parseCardAccess"))
         }
     }
 
-    func testEIDReaderRejectsATemplateProfileBeforeTouchingTheCard() async throws {
+    @Test
+    func eIDReaderRejectsATemplateProfileBeforeTouchingTheCard() async throws {
         let transport = ScriptedCardTransport(script: [])
         let reader = EIDReader(profile: try CardProfileLoader.template(),
                                connection: DirectCardConnection(transport: transport))
         do {
             _ = try await reader.signChallenge(challenge: "c", pin: "123456", keyType: .rsa)
-            XCTFail("expected the template to be refused")
+            Issue.record("expected the template to be refused")
         } catch let error as ProfileError {
-            guard case .undefinedOperation = error else {
-                return XCTFail("unexpected error \(error)")
+            if case .undefinedOperation = error {
+                // expected
+            } else {
+                Issue.record("unexpected error \(error)")
             }
         }
-        XCTAssertTrue(transport.sent.isEmpty)
+        #expect(transport.sent.isEmpty)
     }
 }
 

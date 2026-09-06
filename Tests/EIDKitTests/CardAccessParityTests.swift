@@ -5,7 +5,7 @@
 //  SPDX-License-Identifier: MIT
 //
 
-import XCTest
+import Testing
 @testable import EIDKit
 
 /// Proves the DER parser and the text-scraping parser it replaced read
@@ -20,7 +20,8 @@ import XCTest
 /// Table 4 and the parameter identifiers are TR-03110 Table 6 — specification
 /// vocabulary, not any card's. Nothing here was recorded from a card and
 /// nothing here identifies one.
-final class CardAccessParityTests: XCTestCase {
+@Suite
+struct CardAccessParityTests {
 
     // MARK: - Builders
 
@@ -67,11 +68,10 @@ final class CardAccessParityTests: XCTestCase {
 
     private func assertParity(_ bytes: [UInt8],
                               _ message: String,
-                              file: StaticString = #filePath,
-                              line: UInt = #line) throws {
+                              sourceLocation: SourceLocation = #_sourceLocation) throws {
         let expected = try LegacyCardAccess.securityInfos(from: bytes)
         let actual = decoded(try CardAccess(bytes))
-        XCTAssertEqual(actual, expected, message, file: file, line: line)
+        #expect(actual == expected, "\(message)", sourceLocation: sourceLocation)
     }
 
     // MARK: - The matrix
@@ -84,7 +84,8 @@ final class CardAccessParityTests: XCTestCase {
     /// parameter-less form: 285 EF.CardAccess files, each parsed twice.
     /// "Multiple algorithm/mapping combinations" is the requirement; this is
     /// all of them.
-    func testEveryProtocolAndDomainParameterParsesIdentically() throws {
+    @Test
+    func everyProtocolAndDomainParameterParsesIdentically() throws {
         let parameterIds: [Int?] = [nil] + Array(0...2) + Array(8...18)
         for oid in PACEInfo.allowedIdentifiers {
             for parameterId in parameterIds {
@@ -98,7 +99,8 @@ final class CardAccessParityTests: XCTestCase {
     /// that supports two PACE variants advertises both, and `paceInfo` takes
     /// the first. Order has to survive the migration or PACE negotiates a
     /// different cipher.
-    func testMultipleSecurityInfosKeepTheirOrder() throws {
+    @Test
+    func multipleSecurityInfosKeepTheirOrder() throws {
         let bytes = try cardAccess([
             securityInfo(oid: SecurityInfo.idPACEECDHGMAESCBCCMAC128, version: 2, parameterId: 13),
             securityInfo(oid: SecurityInfo.idPACEECDHGMAESCBCCMAC256, version: 2, parameterId: 16),
@@ -107,16 +109,17 @@ final class CardAccessParityTests: XCTestCase {
         try assertParity(bytes, "three PACEInfos in one file")
 
         let access = try CardAccess(bytes)
-        XCTAssertEqual(access.securityInfos.count, 3)
-        XCTAssertEqual(access.paceInfo?.oid, SecurityInfo.idPACEECDHGMAESCBCCMAC128)
-        XCTAssertEqual(access.paceInfo?.parameterId, 13)
+        #expect(access.securityInfos.count == 3)
+        #expect(access.paceInfo?.oid == SecurityInfo.idPACEECDHGMAESCBCCMAC128)
+        #expect(access.paceInfo?.parameterId == 13)
     }
 
     /// SecurityInfos for protocols this library does not implement are skipped
     /// by both parsers, and must not stop the PACE entry beside them from being
     /// found. A card that also advertises Chip Authentication is the ordinary
     /// case, not an edge one.
-    func testUnknownProtocolsAreSkippedByBothParsers() throws {
+    @Test
+    func unknownProtocolsAreSkippedByBothParsers() throws {
         let chipAuthentication = SecurityInfo.idBSI + ".2.2.3.2.4"
         let terminalAuthentication = SecurityInfo.idBSI + ".2.2.2"
         let bytes = try cardAccess([
@@ -127,15 +130,16 @@ final class CardAccessParityTests: XCTestCase {
         try assertParity(bytes, "two unimplemented protocols around one PACEInfo")
 
         let access = try CardAccess(bytes)
-        XCTAssertEqual(access.securityInfos.count, 1)
-        XCTAssertEqual(access.paceInfo?.oid, SecurityInfo.idPACEECDHGMAESCBCCMAC128)
+        #expect(access.securityInfos.count == 1)
+        #expect(access.paceInfo?.oid == SecurityInfo.idPACEECDHGMAESCBCCMAC128)
     }
 
     /// A SecurityInfo with four elements: the third is not a parameter
     /// identifier, and neither parser may read it as one. This is the shape
     /// that would silently mis-select a curve if the rule were "take element
     /// three if it is there".
-    func testAFourElementSecurityInfoYieldsNoParameterId() throws {
+    @Test
+    func aFourElementSecurityInfoYieldsNoParameterId() throws {
         var body = OpenSSLUtils.asn1EncodeOID(oid: SecurityInfo.idPACEECDHGMAESCBCCMAC128)
         body += try integer(2)
         body += try integer(13)
@@ -144,32 +148,35 @@ final class CardAccessParityTests: XCTestCase {
         let bytes = try cardAccess([sequence])
         try assertParity(bytes, "four-element SecurityInfo")
 
-        XCTAssertNil(try CardAccess(bytes).paceInfo?.parameterId)
+        #expect(try CardAccess(bytes).paceInfo?.parameterId == nil)
     }
 
     /// A SecurityInfo with only a protocol identifier and nothing else. Both
     /// parsers skip it rather than inventing a version.
-    func testAProtocolOnlySecurityInfoIsSkipped() throws {
+    @Test
+    func aProtocolOnlySecurityInfoIsSkipped() throws {
         let body = OpenSSLUtils.asn1EncodeOID(oid: SecurityInfo.idPACEECDHGMAESCBCCMAC128)
         let sequence = try [0x30] + toAsn1Length(body.count) + body
         let bytes = try cardAccess([sequence])
         try assertParity(bytes, "SecurityInfo with no required data")
 
-        XCTAssertTrue(try CardAccess(bytes).securityInfos.isEmpty)
+        #expect(try CardAccess(bytes).securityInfos.isEmpty)
     }
 
     /// An empty SET. A card with nothing to say says it in valid DER.
-    func testAnEmptySetYieldsNoSecurityInfos() throws {
+    @Test
+    func anEmptySetYieldsNoSecurityInfos() throws {
         let bytes: [UInt8] = [0x31, 0x00]
         try assertParity(bytes, "empty SET OF SecurityInfo")
-        XCTAssertTrue(try CardAccess(bytes).securityInfos.isEmpty)
-        XCTAssertNil(try CardAccess(bytes).paceInfo)
+        #expect(try CardAccess(bytes).securityInfos.isEmpty)
+        #expect(try CardAccess(bytes).paceInfo == nil)
     }
 
     /// Versions 0 through 9 agree exactly. Above that they do not, and the
     /// reason is a defect in the parser being replaced — see
     /// `testTheVersionDivergenceIsTheOldParsersBug`.
-    func testVersionsZeroThroughNineParseIdentically() throws {
+    @Test
+    func versionsZeroThroughNineParseIdentically() throws {
         for version in 0...9 {
             let bytes = try cardAccess([
                 securityInfo(oid: SecurityInfo.idPACEECDHGMAESCBCCMAC128, version: version, parameterId: 13)
@@ -193,7 +200,8 @@ final class CardAccessParityTests: XCTestCase {
     /// the value at 2 — inside the agreeing range — so no PACE configuration
     /// can turn on this. Reproducing a -1 to preserve a scrape's arithmetic
     /// would be preserving nothing but the scrape.
-    func testTheVersionDivergenceIsTheOldParsersBug() throws {
+    @Test
+    func theVersionDivergenceIsTheOldParsersBug() throws {
         let oid = SecurityInfo.idPACEECDHGMAESCBCCMAC128
 
         // 10 through 15: hex digits A-F, which `Int(_:)` refuses outright.
@@ -201,16 +209,16 @@ final class CardAccessParityTests: XCTestCase {
             let bytes = try cardAccess([securityInfo(oid: oid, version: version, parameterId: 13)])
             let old = try LegacyCardAccess.securityInfos(from: bytes)
             let new = decoded(try CardAccess(bytes))
-            XCTAssertEqual(old.first?.version, -1, "the old parser cannot read version \(version)")
-            XCTAssertEqual(new.first?.version, version, "the new parser reads it correctly")
-            XCTAssertEqual(old.first?.oid, new.first?.oid)
-            XCTAssertEqual(old.first?.parameterId, new.first?.parameterId)
+            #expect(old.first?.version == -1, "the old parser cannot read version \(version)")
+            #expect(new.first?.version == version, "the new parser reads it correctly")
+            #expect(old.first?.oid == new.first?.oid)
+            #expect(old.first?.parameterId == new.first?.parameterId)
         }
 
         // 16: the old parser reads it as ten and does not notice.
         let bytes = try cardAccess([securityInfo(oid: oid, version: 16, parameterId: 13)])
-        XCTAssertEqual(try LegacyCardAccess.securityInfos(from: bytes).first?.version, 10)
-        XCTAssertEqual(decoded(try CardAccess(bytes)).first?.version, 16)
+        #expect(try LegacyCardAccess.securityInfos(from: bytes).first?.version == 10)
+        #expect(decoded(try CardAccess(bytes)).first?.version == 16)
     }
 
     /// A SecurityInfo whose elements are not the types PACEInfo declares.
@@ -218,7 +226,8 @@ final class CardAccessParityTests: XCTestCase {
     /// A card is not obliged to be well-formed, and the parser's job on these
     /// is to agree with its predecessor about what it could not read — which,
     /// for all of these, is "nothing usable".
-    func testMisTypedElementsDegradeIdentically() throws {
+    @Test
+    func misTypedElementsDegradeIdentically() throws {
         let oid = OpenSSLUtils.asn1EncodeOID(oid: SecurityInfo.idPACEECDHGMAESCBCCMAC128)
         let cases: [(String, [[UInt8]])] = [
             ("an OCTET STRING where the version should be", [[0x04, 0x02, 0xAA, 0xBB], [0x02, 0x01, 0x0D]]),
@@ -251,26 +260,29 @@ final class CardAccessParityTests: XCTestCase {
     /// The new parser decodes an INTEGER or reports nothing, and nothing here
     /// becomes `CardError.unsupportedDomainParameters` at `getDomainId()` —
     /// which is what a card sending a BOOLEAN deserves.
-    func testABooleanParameterIdIsRefusedRatherThanInvented() throws {
+    @Test
+    func aBooleanParameterIdIsRefusedRatherThanInvented() throws {
         let body = OpenSSLUtils.asn1EncodeOID(oid: SecurityInfo.idPACEECDHGMAESCBCCMAC128)
             + [0x02, 0x01, 0x02] + [0x01, 0x01, 0xFF]
         let sequence = try [0x30] + toAsn1Length(body.count) + body
         let bytes = try cardAccess([sequence])
 
-        XCTAssertEqual(try LegacyCardAccess.securityInfos(from: bytes).first?.parameterId, 597,
+        #expect(try LegacyCardAccess.securityInfos(from: bytes).first?.parameterId == 597,
                        "the old parser invented a domain parameter from a BOOLEAN")
-        let paceInfo = try XCTUnwrap(try CardAccess(bytes).paceInfo)
-        XCTAssertNil(paceInfo.parameterId, "the new parser reports no domain parameter")
-        XCTAssertThrowsError(try paceInfo.getDomainId()) { error in
-            XCTAssertEqual(error as? CardError, .unsupportedDomainParameters(-1))
+        let paceInfo = try #require(try CardAccess(bytes).paceInfo)
+        #expect(paceInfo.parameterId == nil, "the new parser reports no domain parameter")
+        let error = #expect(throws: CardError.self) {
+            try paceInfo.getDomainId()
         }
+        #expect(error == .unsupportedDomainParameters(-1))
     }
 
     /// Parameter identifiers are the value PACE actually uses — they select the
     /// curve — so they are checked across the whole byte range, not just the
     /// fourteen TR-03110 defines. The old parser read these correctly; the new
     /// one must not regress them.
-    func testEverySingleByteParameterIdParsesIdentically() throws {
+    @Test
+    func everySingleByteParameterIdParsesIdentically() throws {
         for parameterId in 0...255 {
             let bytes = try cardAccess([
                 securityInfo(oid: SecurityInfo.idPACEECDHGMAESCBCCMAC128, version: 2, parameterId: parameterId)

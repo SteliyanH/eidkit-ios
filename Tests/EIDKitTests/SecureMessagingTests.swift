@@ -5,7 +5,7 @@
 //  SPDX-License-Identifier: MIT
 //
 
-import XCTest
+import Testing
 @testable import EIDKit
 
 /// Secure messaging was transplanted, not rewritten, so these tests assert its
@@ -13,7 +13,8 @@ import XCTest
 /// advances — rather than pinning cryptographic output. Byte-parity against the
 /// pre-extraction implementation and known-answer vectors from TR-03110 are
 /// wave 2's, and are what the proof ladder requires before a push.
-final class SecureMessagingTests: XCTestCase {
+@Suite
+struct SecureMessagingTests {
 
     private func makeSecureMessaging() -> SecureMessaging {
         SecureMessaging(algorithm: .aes,
@@ -22,21 +23,23 @@ final class SecureMessagingTests: XCTestCase {
                         ssc: [UInt8](repeating: 0x00, count: 8))
     }
 
-    func testProtectedCommandHasSecureMessagingClassAndAChecksum() throws {
+    @Test
+    func protectedCommandHasSecureMessagingClassAndAChecksum() throws {
         let secureMessaging = makeSecureMessaging()
         let protected = try secureMessaging.protect(
             apdu: CommandAPDU(cla: 0x00, ins: 0xA4, p1: 0x08, p2: 0x00, data: [0x01, 0x02], le: nil)
         )
-        let bytes = try XCTUnwrap(protected.rawEncoding)
+        let bytes = try #require(protected.rawEncoding)
         // Class byte carries the secure messaging indication.
-        XCTAssertEqual(bytes[0], 0x0C)
-        XCTAssertEqual(bytes[1], 0xA4)
+        #expect(bytes[0] == 0x0C)
+        #expect(bytes[1] == 0xA4)
         // DO'87' for the encrypted body, then DO'8E' for the checksum.
-        XCTAssertEqual(bytes[5], 0x87)
-        XCTAssertTrue(bytes.contains(0x8E))
+        #expect(bytes[5] == 0x87)
+        #expect(bytes.contains(0x8E))
     }
 
-    func testACommandWithNoBodyGetsNoDO87() throws {
+    @Test
+    func aCommandWithNoBodyGetsNoDO87() throws {
         // This is the reason CommandAPDU normalises an empty body to nil, the
         // way CoreNFC does. A chunked read carries no data field, and adding a
         // DO'87' to it would be a command no card has ever answered.
@@ -44,52 +47,61 @@ final class SecureMessagingTests: XCTestCase {
         let protected = try secureMessaging.protect(
             apdu: CommandAPDU(cla: 0x00, ins: 0xB0, p1: 0x00, p2: 0x00, data: [], le: 0xE7)
         )
-        let bytes = try XCTUnwrap(protected.rawEncoding)
-        XCTAssertEqual(bytes[0], 0x0C)
+        let bytes = try #require(protected.rawEncoding)
+        #expect(bytes[0] == 0x0C)
         // First data object is DO'97' (expected length), not DO'87'.
-        XCTAssertEqual(bytes[5], 0x97)
+        #expect(bytes[5] == 0x97)
     }
 
-    func testSendSequenceCounterAdvancesEveryCommand() throws {
+    @Test
+    func sendSequenceCounterAdvancesEveryCommand() throws {
         let secureMessaging = makeSecureMessaging()
         let command = CommandAPDU(cla: 0x00, ins: 0xA4, p1: 0x08, p2: 0x00, data: [0x01, 0x02], le: nil)
-        let first = try XCTUnwrap(try secureMessaging.protect(apdu: command).rawEncoding)
-        let second = try XCTUnwrap(try secureMessaging.protect(apdu: command).rawEncoding)
+        let first = try #require(try secureMessaging.protect(apdu: command).rawEncoding)
+        let second = try #require(try secureMessaging.protect(apdu: command).rawEncoding)
         // Same plaintext, different counter, therefore different ciphertext and
         // a different checksum. A counter that failed to advance would show up
         // here as identical bytes.
-        XCTAssertNotEqual(first, second)
+        #expect(first != second)
     }
 
-    func testSecureMessagingErrorPassesThroughUnwrapped() throws {
+    @Test
+    func secureMessagingErrorPassesThroughUnwrapped() throws {
         let secureMessaging = makeSecureMessaging()
         let failure = ResponseAPDU(data: [], sw1: 0x69, sw2: 0x88)
-        XCTAssertEqual(try secureMessaging.unprotect(rapdu: failure), failure)
+        #expect(try secureMessaging.unprotect(rapdu: failure) == failure)
     }
 
-    func testMalformedDataObjectThrowsRatherThanTrapping() {
+    @Test
+    func malformedDataObjectThrowsRatherThanTrapping() {
         let secureMessaging = makeSecureMessaging()
         // DO'87' claiming far more content than the response contains.
         let malformed = ResponseAPDU(data: [0x87, 0x40, 0x01, 0xAA], sw1: 0x90, sw2: 0x00)
-        XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: malformed)) { error in
-            XCTAssertEqual(error as? CardError, .secureMessagingDataObjectMalformed(tag: 0x87))
+        let error = #expect(throws: CardError.self) {
+            try secureMessaging.unprotect(rapdu: malformed)
         }
+        #expect(error == .secureMessagingDataObjectMalformed(tag: 0x87))
     }
 
-    func testDataObjectWithABadPaddingIndicatorIsRejected() {
+    @Test
+    func dataObjectWithABadPaddingIndicatorIsRejected() {
         let secureMessaging = makeSecureMessaging()
         // The byte after the length must be 0x01.
         let malformed = ResponseAPDU(data: [0x87, 0x03, 0x02, 0xAA, 0xBB], sw1: 0x90, sw2: 0x00)
-        XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: malformed))
+        #expect(throws: (any Error).self) {
+            try secureMessaging.unprotect(rapdu: malformed)
+        }
     }
 
-    func testMissingChecksumIsRejected() {
+    @Test
+    func missingChecksumIsRejected() {
         let secureMessaging = makeSecureMessaging()
         // DO'99' present, DO'8E' absent.
         let response = ResponseAPDU(data: [0x99, 0x02, 0x90, 0x00, 0x00], sw1: 0x90, sw2: 0x00)
-        XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: response)) { error in
-            XCTAssertEqual(error as? CardError, .secureMessagingMissingMandatoryObject)
+        let error = #expect(throws: CardError.self) {
+            try secureMessaging.unprotect(rapdu: response)
         }
+        #expect(error == .secureMessagingMissingMandatoryObject)
     }
 
     /// THIS TEST USED TO ASSERT THE BUG. It required `unprotect` to return
@@ -100,11 +112,13 @@ final class SecureMessagingTests: XCTestCase {
     ///
     /// The full argument and the forgery it permitted are in
     /// SecureMessagingIntegrityTests.
-    func testTruncatedResponseThrowsRatherThanTrapping() {
+    @Test
+    func truncatedResponseThrowsRatherThanTrapping() {
         let secureMessaging = makeSecureMessaging()
         let response = ResponseAPDU(data: [0x99], sw1: 0x90, sw2: 0x00)
-        XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: response)) { error in
-            XCTAssertEqual(error as? CardError, .secureMessagingDataObjectMalformed(tag: 0x99))
+        let error = #expect(throws: CardError.self) {
+            try secureMessaging.unprotect(rapdu: response)
         }
+        #expect(error == .secureMessagingDataObjectMalformed(tag: 0x99))
     }
 }

@@ -5,12 +5,13 @@
 //  SPDX-License-Identifier: MIT
 //
 
-import XCTest
+import Testing
 @testable import EIDKit
 
 /// The typed-error rework, tested at the point that matters: no code path may
 /// need an error's TEXT to decide what to do next.
-final class StatusWordTests: XCTestCase {
+@Suite
+struct StatusWordTests {
 
     private func table(_ entries: [(String, StatusWordMapping)] = []) -> StatusWordTable {
         StatusWordTable(profileEntries: entries.compactMap { pattern, mapping in
@@ -18,57 +19,65 @@ final class StatusWordTests: XCTestCase {
         })
     }
 
-    func testRetryCounterIsRecoveredFromTheWildcardNibble() {
+    @Test
+    func retryCounterIsRecoveredFromTheWildcardNibble() {
         let table = table()
-        XCTAssertEqual(table.error(for: StatusWord(0x63C2)), .wrongPin(attemptsLeft: 2))
-        XCTAssertEqual(table.error(for: StatusWord(0x63C1)), .wrongPin(attemptsLeft: 1))
-        XCTAssertEqual(table.error(for: StatusWord(0x63C0)), .wrongPin(attemptsLeft: 0))
+        #expect(table.error(for: StatusWord(0x63C2)) == .wrongPin(attemptsLeft: 2))
+        #expect(table.error(for: StatusWord(0x63C1)) == .wrongPin(attemptsLeft: 1))
+        #expect(table.error(for: StatusWord(0x63C0)) == .wrongPin(attemptsLeft: 0))
     }
 
-    func testGenericISOMappings() {
+    @Test
+    func genericISOMappings() {
         let table = table()
-        XCTAssertEqual(table.error(for: StatusWord(0x6983)), .authenticationMethodBlocked)
-        XCTAssertEqual(table.error(for: StatusWord(0x6985)), .conditionsOfUseNotSatisfied)
-        XCTAssertEqual(table.error(for: StatusWord(0x6982)), .securityStatusNotSatisfied)
-        XCTAssertEqual(table.error(for: StatusWord(0x6A82)), .fileNotFound)
-        XCTAssertEqual(table.error(for: StatusWord(0x6300)), .verificationFailed)
+        #expect(table.error(for: StatusWord(0x6983)) == .authenticationMethodBlocked)
+        #expect(table.error(for: StatusWord(0x6985)) == .conditionsOfUseNotSatisfied)
+        #expect(table.error(for: StatusWord(0x6982)) == .securityStatusNotSatisfied)
+        #expect(table.error(for: StatusWord(0x6A82)) == .fileNotFound)
+        #expect(table.error(for: StatusWord(0x6300)) == .verificationFailed)
     }
 
-    func testSuccessIsNotAnError() {
-        XCTAssertNil(table().error(for: .success))
+    @Test
+    func successIsNotAnError() {
+        #expect(table().error(for: .success) == nil)
     }
 
-    func testUnmappedStatusWordSurfacesAsItself() {
+    @Test
+    func unmappedStatusWordSurfacesAsItself() {
         // Never as a sentence, and never as "unknown". The caller gets the
         // bytes and can decide.
-        XCTAssertEqual(table().error(for: StatusWord(0x6F00)), .unexpectedStatusWord(StatusWord(0x6F00)))
+        #expect(table().error(for: StatusWord(0x6F00)) == .unexpectedStatusWord(StatusWord(0x6F00)))
     }
 
-    func testProfileCanGiveAStatusWordACardSpecificMeaning() {
+    @Test
+    func profileCanGiveAStatusWordACardSpecificMeaning() {
         // The mechanism that keeps card knowledge out of the library: the
         // profile names the meaning, and the library carries it opaquely.
         let table = table([("6F01", .custom(name: "EXAMPLE_CARD_ASLEEP"))])
-        XCTAssertEqual(table.error(for: StatusWord(0x6F01)),
+        #expect(table.error(for: StatusWord(0x6F01)) ==
                        .profileDefined(name: "EXAMPLE_CARD_ASLEEP", statusWord: StatusWord(0x6F01)))
     }
 
-    func testProfileEntryOverridesTheGenericMeaning() {
+    @Test
+    func profileEntryOverridesTheGenericMeaning() {
         let table = table([("6A82", .custom(name: "EXAMPLE_SLOT_EMPTY"))])
-        XCTAssertEqual(table.error(for: StatusWord(0x6A82)),
+        #expect(table.error(for: StatusWord(0x6A82)) ==
                        .profileDefined(name: "EXAMPLE_SLOT_EMPTY", statusWord: StatusWord(0x6A82)))
     }
 
-    func testAnExactPatternBeatsAWildcardOne() {
+    @Test
+    func anExactPatternBeatsAWildcardOne() {
         let table = table([("63C0", .known(.authenticationMethodBlocked))])
-        XCTAssertEqual(table.error(for: StatusWord(0x63C0)), .authenticationMethodBlocked)
-        XCTAssertEqual(table.error(for: StatusWord(0x63C3)), .wrongPin(attemptsLeft: 3))
+        #expect(table.error(for: StatusWord(0x63C0)) == .authenticationMethodBlocked)
+        #expect(table.error(for: StatusWord(0x63C3)) == .wrongPin(attemptsLeft: 3))
     }
 
-    func testPatternValidation() {
-        XCTAssertNil(StatusWordPattern("63C"))
-        XCTAssertNil(StatusWordPattern("63C22"))
-        XCTAssertNil(StatusWordPattern("63CZ"))
-        XCTAssertNotNil(StatusWordPattern("????"))
-        XCTAssertEqual(StatusWordPattern("63C?")?.specificity, 3)
+    @Test
+    func patternValidation() {
+        #expect(StatusWordPattern("63C") == nil)
+        #expect(StatusWordPattern("63C22") == nil)
+        #expect(StatusWordPattern("63CZ") == nil)
+        #expect(StatusWordPattern("????") != nil)
+        #expect(StatusWordPattern("63C?")?.specificity == 3)
     }
 }

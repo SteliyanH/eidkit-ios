@@ -18,10 +18,12 @@
 //  SPDX-License-Identifier: MIT
 //
 
-import XCTest
+import Foundation
+import Testing
 @testable import EIDKit
 
-final class SecureMessagingIntegrityTests: XCTestCase {
+@Suite
+struct SecureMessagingIntegrityTests {
 
     // Invented key material. Nothing here came off a card.
     private let ksenc = [UInt8](repeating: 0x11, count: 16)
@@ -57,54 +59,64 @@ final class SecureMessagingIntegrityTests: XCTestCase {
     /// THE REGRESSION TEST. A response carrying a checksum the card could not
     /// have computed must be rejected. Against the pre-fix implementation this
     /// assertion does not fire: `unprotect` returned normally.
-    func testForgedChecksumIsRejectedUnderAES() {
+    @Test
+    func forgedChecksumIsRejectedUnderAES() {
         let secureMessaging = makeSecureMessaging(algorithm: .aes)
         let forged = response(checksum: [0xDE, 0xAD, 0xBE, 0xEF, 0xDE, 0xAD, 0xBE, 0xEF])
-        XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: forged)) { error in
-            XCTAssertEqual(error as? CardError, .secureMessagingChecksumMismatch)
+        let error = #expect(throws: CardError.self) {
+            try secureMessaging.unprotect(rapdu: forged)
         }
+        #expect(error == .secureMessagingChecksumMismatch)
     }
 
     /// Every single-byte alteration of an otherwise valid checksum must be
     /// rejected. The pre-fix code accepted all sixty-four of these.
-    func testEverySingleBitFlipInTheChecksumIsRejectedUnderAES() {
+    @Test
+    func everySingleBitFlipInTheChecksumIsRejectedUnderAES() {
         let honest = honestChecksum(algorithm: .aes, ssc: 1)
         for byteIndex in 0..<8 {
             for bit in 0..<8 {
                 var tampered = honest
                 tampered[byteIndex] ^= UInt8(1 << bit)
                 let secureMessaging = makeSecureMessaging(algorithm: .aes)
-                XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: response(checksum: tampered)),
-                                     "byte \(byteIndex) bit \(bit) was accepted") { error in
-                    XCTAssertEqual(error as? CardError, .secureMessagingChecksumMismatch)
+                let error = #expect(throws: CardError.self, "byte \(byteIndex) bit \(bit) was accepted") {
+                    try secureMessaging.unprotect(rapdu: response(checksum: tampered))
                 }
+                #expect(error == .secureMessagingChecksumMismatch)
             }
         }
     }
 
     /// The other half of the proof: the fix must not reject honest responses.
     /// A verifier that throws on everything would pass the test above.
-    func testHonestChecksumIsAcceptedUnderAES() throws {
+    @Test
+    func honestChecksumIsAcceptedUnderAES() throws {
         let secureMessaging = makeSecureMessaging(algorithm: .aes)
         let honest = response(checksum: honestChecksum(algorithm: .aes, ssc: 1))
         let unprotected = try secureMessaging.unprotect(rapdu: honest)
-        XCTAssertEqual(unprotected.sw1, 0x90)
-        XCTAssertEqual(unprotected.sw2, 0x00)
-        XCTAssertTrue(unprotected.data.isEmpty)
+        #expect(unprotected.sw1 == 0x90)
+        #expect(unprotected.sw2 == 0x00)
+        #expect(unprotected.data.isEmpty)
     }
 
     /// The 3DES path was never broken — its retail MAC is already 8 bytes, so
     /// the truncation branch never ran. Pinned so the fix did not regress it.
-    func testHonestChecksumIsAcceptedUnderTripleDES() throws {
+    @Test
+    func honestChecksumIsAcceptedUnderTripleDES() throws {
         let secureMessaging = makeSecureMessaging(algorithm: .des)
         let honest = response(checksum: honestChecksum(algorithm: .des, ssc: 1))
-        XCTAssertNoThrow(try secureMessaging.unprotect(rapdu: honest))
+        #expect(throws: Never.self) {
+            try secureMessaging.unprotect(rapdu: honest)
+        }
     }
 
-    func testForgedChecksumIsRejectedUnderTripleDES() {
+    @Test
+    func forgedChecksumIsRejectedUnderTripleDES() {
         let secureMessaging = makeSecureMessaging(algorithm: .des)
         let forged = response(checksum: [0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07])
-        XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: forged))
+        #expect(throws: (any Error).self) {
+            try secureMessaging.unprotect(rapdu: forged)
+        }
     }
 
     /// A checksum of the wrong LENGTH is rejected ON LENGTH, before any
@@ -115,15 +127,16 @@ final class SecureMessagingIntegrityTests: XCTestCase {
     /// the wrong CONTENT, and a 16-byte checksum was in fact being ACCEPTED for
     /// comparison against the full untruncated CMAC. The distinction matters
     /// because it decides what the accepted set actually is.
-    func testChecksumOfTheWrongLengthIsRejectedOnLength() {
+    @Test
+    func checksumOfTheWrongLengthIsRejectedOnLength() {
         for length in [0, 1, 4, 7, 9, 16, 32] {
             let secureMessaging = makeSecureMessaging(algorithm: .aes)
             let forged = response(checksum: [UInt8](repeating: 0xAA, count: length))
-            XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: forged),
-                                 "a \(length)-byte checksum was accepted") { error in
-                XCTAssertEqual(error as? CardError, .secureMessagingDataObjectMalformed(tag: 0x8E),
-                               "a \(length)-byte checksum was rejected for the wrong reason")
+            let error = #expect(throws: CardError.self, "a \(length)-byte checksum was accepted") {
+                try secureMessaging.unprotect(rapdu: forged)
             }
+            #expect(error == .secureMessagingDataObjectMalformed(tag: 0x8E),
+                           "a \(length)-byte checksum was rejected for the wrong reason")
         }
     }
 
@@ -134,26 +147,29 @@ final class SecureMessagingIntegrityTests: XCTestCase {
     ///
     /// This is the case the old test could not distinguish, and the one the
     /// implementation used to wave through.
-    func testTheFullUntruncatedCMACIsRejectedEvenThoughItsContentIsCorrect() {
+    @Test
+    func theFullUntruncatedCMACIsRejectedEvenThoughItsContentIsCorrect() {
         let sscBytes = withUnsafeBytes(of: UInt64(1).bigEndian, Array.init)
         let paddedSSC = [UInt8](repeating: 0, count: 8) + sscBytes
         let K = pad(paddedSSC + do99(), blockSize: 16)
         let fullCMAC = mac(algorithm: .aes, key: ksmac, msg: K)
-        XCTAssertEqual(fullCMAC.count, 16, "the AES CMAC should be 16 bytes before truncation")
+        #expect(fullCMAC.count == 16, "the AES CMAC should be 16 bytes before truncation")
 
         // Sanity: its first eight bytes ARE the checksum a card would send.
-        XCTAssertEqual([UInt8](fullCMAC[0..<8]), honestChecksum(algorithm: .aes, ssc: 1))
+        #expect([UInt8](fullCMAC[0..<8]) == honestChecksum(algorithm: .aes, ssc: 1))
 
         let secureMessaging = makeSecureMessaging(algorithm: .aes)
-        XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: response(checksum: fullCMAC))) { error in
-            XCTAssertEqual(error as? CardError, .secureMessagingDataObjectMalformed(tag: 0x8E))
+        let error = #expect(throws: CardError.self) {
+            try secureMessaging.unprotect(rapdu: response(checksum: fullCMAC))
         }
+        #expect(error == .secureMessagingDataObjectMalformed(tag: 0x8E))
     }
 
     /// A response whose ENCRYPTED BODY has been altered must be rejected even
     /// though the checksum bytes themselves were left alone: DO'87' is inside
     /// the MAC input.
-    func testTamperedCipherTextIsRejected() throws {
+    @Test
+    func tamperedCipherTextIsRejected() throws {
         let plaintext: [UInt8] = [0x01, 0x02, 0x03, 0x04]
         let sscBytes = withUnsafeBytes(of: UInt64(1).bigEndian, Array.init)
         let paddedSSC = [UInt8](repeating: 0, count: 8) + sscBytes
@@ -166,15 +182,16 @@ final class SecureMessagingIntegrityTests: XCTestCase {
         // Honest first, so the fixture is known to be well-formed.
         let honest = ResponseAPDU(data: do87 + do99() + [0x8E, 0x08] + checksum, sw1: 0x90, sw2: 0x00)
         let recovered = try makeSecureMessaging().unprotect(rapdu: honest)
-        XCTAssertEqual(recovered.data, plaintext)
+        #expect(recovered.data == plaintext)
 
         // Now flip one bit of ciphertext and leave the checksum untouched.
         var tamperedDO87 = do87
         tamperedDO87[tamperedDO87.count - 1] ^= 0x01
         let tampered = ResponseAPDU(data: tamperedDO87 + do99() + [0x8E, 0x08] + checksum, sw1: 0x90, sw2: 0x00)
-        XCTAssertThrowsError(try makeSecureMessaging().unprotect(rapdu: tampered)) { error in
-            XCTAssertEqual(error as? CardError, .secureMessagingChecksumMismatch)
+        let error = #expect(throws: CardError.self) {
+            try makeSecureMessaging().unprotect(rapdu: tampered)
         }
+        #expect(error == .secureMessagingChecksumMismatch)
     }
 
     // MARK: - Unauthenticated returns
@@ -186,12 +203,14 @@ final class SecureMessagingIntegrityTests: XCTestCase {
     ///
     /// Any operation whose outcome the caller reads from the status word could
     /// be faked outright: a PIN change accepted, a card unblocked.
-    func testAShortResponseCannotForgeAnUnauthenticatedSuccess() {
+    @Test
+    func aShortResponseCannotForgeAnUnauthenticatedSuccess() {
         let secureMessaging = makeSecureMessaging(algorithm: .aes)
         let forged = ResponseAPDU(data: [0x90, 0x00], sw1: 0x90, sw2: 0x00)
-        XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: forged)) { error in
-            XCTAssertEqual(error as? CardError, .secureMessagingDataObjectMalformed(tag: 0x99))
+        let error = #expect(throws: CardError.self) {
+            try secureMessaging.unprotect(rapdu: forged)
         }
+        #expect(error == .secureMessagingDataObjectMalformed(tag: 0x99))
     }
 
     /// The same hole with a DO'87' in front of it, which is what made the
@@ -200,28 +219,32 @@ final class SecureMessagingIntegrityTests: XCTestCase {
     /// offset pushed past a DO'87' those sit anywhere in an attacker-supplied
     /// body. Here they are `63 C0` — "PIN wrong, no attempts left" — but any
     /// pair would do, including a success.
-    func testAnArbitraryStatusWordCannotBeForgedBehindADO87() throws {
+    @Test
+    func anArbitraryStatusWordCannotBeForgedBehindADO87() throws {
         let cipher = [UInt8](repeating: 0x00, count: 16)
         let do87 = try [0x87] + toAsn1Length(cipher.count + 1) + [0x01] + cipher
         // Four body bytes after DO'87', so the response stops one short of the
         // five the DO'99' guard requires.
         let forged = ResponseAPDU(data: do87 + [0xAA, 0xBB, 0x63, 0xC0], sw1: 0x90, sw2: 0x00)
         let secureMessaging = makeSecureMessaging(algorithm: .aes)
-        XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: forged)) { error in
-            XCTAssertEqual(error as? CardError, .secureMessagingDataObjectMalformed(tag: 0x99))
+        let error = #expect(throws: CardError.self) {
+            try secureMessaging.unprotect(rapdu: forged)
         }
+        #expect(error == .secureMessagingDataObjectMalformed(tag: 0x99))
     }
 
     /// Every length short of a complete DO'99' plus a DO'8E' tag must throw,
     /// not return.
-    func testEveryTruncatedProtectedResponseThrows() {
+    @Test
+    func everyTruncatedProtectedResponseThrows() {
         for bodyLength in 0...4 {
             let secureMessaging = makeSecureMessaging(algorithm: .aes)
             let body = [UInt8](repeating: 0x99, count: bodyLength)
-            XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: ResponseAPDU(data: body,
-                                                                                   sw1: 0x90,
-                                                                                   sw2: 0x00)),
-                                 "a \(bodyLength)-byte body returned instead of throwing")
+            #expect(throws: (any Error).self, "a \(bodyLength)-byte body returned instead of throwing") {
+                try secureMessaging.unprotect(rapdu: ResponseAPDU(data: body,
+                                                                   sw1: 0x90,
+                                                                   sw2: 0x00))
+            }
         }
     }
 
@@ -232,7 +255,8 @@ final class SecureMessagingIntegrityTests: XCTestCase {
     ///
     /// Both shapes the `&&` let through are covered: right tag with a wrong
     /// length, and wrong tag with the right length.
-    func testEveryMalformedDO99Throws() {
+    @Test
+    func everyMalformedDO99Throws() {
         let checksum: [UInt8] = [0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07]
         let shapes: [(name: String, do99: [UInt8])] = [
             ("both wrong", [0xAA, 0x07, 0x63, 0xC0]),
@@ -243,23 +267,25 @@ final class SecureMessagingIntegrityTests: XCTestCase {
         for shape in shapes {
             let secureMessaging = makeSecureMessaging(algorithm: .aes)
             let forged = ResponseAPDU(data: shape.do99 + [0x8E, 0x08] + checksum, sw1: 0x90, sw2: 0x00)
-            XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: forged),
-                                 "DO'99' shape \"\(shape.name)\" was accepted") { error in
-                XCTAssertEqual(error as? CardError, .secureMessagingDataObjectMalformed(tag: 0x99),
-                               "DO'99' shape \"\(shape.name)\" failed for the wrong reason")
+            let error = #expect(throws: CardError.self, "DO'99' shape \"\(shape.name)\" was accepted") {
+                try secureMessaging.unprotect(rapdu: forged)
             }
+            #expect(error == .secureMessagingDataObjectMalformed(tag: 0x99),
+                           "DO'99' shape \"\(shape.name)\" failed for the wrong reason")
         }
     }
 
     /// A well-formed DO'99' with NO DO'8E' after it must throw. This is the
     /// path `needCC` used to guard, and which neither early return ever
     /// reached.
-    func testAWellFormedDO99WithoutAChecksumThrows() {
+    @Test
+    func aWellFormedDO99WithoutAChecksumThrows() {
         let secureMessaging = makeSecureMessaging(algorithm: .aes)
         let forged = ResponseAPDU(data: do99() + [0x00], sw1: 0x90, sw2: 0x00)
-        XCTAssertThrowsError(try secureMessaging.unprotect(rapdu: forged)) { error in
-            XCTAssertEqual(error as? CardError, .secureMessagingMissingMandatoryObject)
+        let error = #expect(throws: CardError.self) {
+            try secureMessaging.unprotect(rapdu: forged)
         }
+        #expect(error == .secureMessagingMissingMandatoryObject)
     }
 
     /// THE INVARIANT, stated directly. Once secure messaging is established,
@@ -269,7 +295,8 @@ final class SecureMessagingIntegrityTests: XCTestCase {
     ///
     /// Swept over every body up to four bytes drawn from the tag alphabet that
     /// matters, which is enough to reach both former early returns.
-    func testNoSuccessfulResponseIsEverReturnedUnverified() {
+    @Test
+    func noSuccessfulResponseIsEverReturnedUnverified() {
         let alphabet: [UInt8] = [0x87, 0x8E, 0x99, 0x02, 0x90, 0x00]
         var checked = 0
         for first in alphabet {
@@ -281,35 +308,37 @@ final class SecureMessagingIntegrityTests: XCTestCase {
                         checked += 1
                         // No body of four bytes can carry a DO'99' AND a
                         // DO'8E', so every one of these must throw.
-                        XCTAssertThrowsError(
+                        #expect(throws: (any Error).self, "body \(binToHexRep(body)) was returned unverified") {
                             try secureMessaging.unprotect(rapdu: ResponseAPDU(data: body,
                                                                               sw1: 0x90,
-                                                                              sw2: 0x00)),
-                            "body \(binToHexRep(body)) was returned unverified")
+                                                                              sw2: 0x00))
+                        }
                     }
                 }
             }
         }
-        XCTAssertEqual(checked, 1296)
+        #expect(checked == 1296)
     }
 
     /// A failure status word still passes through in the clear, unverified and
     /// on purpose: a secure messaging error is reported outside the channel.
     /// The fix must not have swallowed that.
-    func testAFailureStatusWordStillPassesThroughInTheClear() throws {
+    @Test
+    func aFailureStatusWordStillPassesThroughInTheClear() throws {
         let secureMessaging = makeSecureMessaging(algorithm: .aes)
         let failure = ResponseAPDU(data: [], sw1: 0x69, sw2: 0x88)
-        XCTAssertEqual(try secureMessaging.unprotect(rapdu: failure), failure)
+        #expect(try secureMessaging.unprotect(rapdu: failure) == failure)
     }
 
     // MARK: - The comparison primitive
 
-    func testConstantTimeEqualsAgreesWithEqualityOnEveryShape() {
-        XCTAssertTrue(constantTimeEquals([], []))
-        XCTAssertTrue(constantTimeEquals([0x00], [0x00]))
-        XCTAssertFalse(constantTimeEquals([], [0x00]))
-        XCTAssertFalse(constantTimeEquals([0x00], []))
-        XCTAssertFalse(constantTimeEquals([0x00, 0x01], [0x00, 0x01, 0x02]))
+    @Test
+    func constantTimeEqualsAgreesWithEqualityOnEveryShape() {
+        #expect(constantTimeEquals([], []))
+        #expect(constantTimeEquals([0x00], [0x00]))
+        #expect(!constantTimeEquals([], [0x00]))
+        #expect(!constantTimeEquals([0x00], []))
+        #expect(!constantTimeEquals([0x00, 0x01], [0x00, 0x01, 0x02]))
 
         // Differences at the first, middle and last byte must all be caught —
         // the failure mode of a length-only or prefix-only comparison.
@@ -317,8 +346,8 @@ final class SecureMessagingIntegrityTests: XCTestCase {
         for index in base.indices {
             var other = base
             other[index] ^= 0xFF
-            XCTAssertFalse(constantTimeEquals(base, other), "difference at index \(index) was missed")
+            #expect(!constantTimeEquals(base, other), "difference at index \(index) was missed")
         }
-        XCTAssertTrue(constantTimeEquals(base, base))
+        #expect(constantTimeEquals(base, base))
     }
 }
