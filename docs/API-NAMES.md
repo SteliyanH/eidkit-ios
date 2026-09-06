@@ -125,7 +125,7 @@ as the raw device interface underneath it. That is also what YubiKit does.
 |---|---|---|
 | `CardSession` | class | |
 | `CardConnection` | protocol / interface | `withTransport(_:)`, `report(_:)`. |
-| `CardSessionStatus` | enum / sealed class | `establishingSecureChannel`, `readingCard`. **Two cases, and they are the two the library emits** — see §2.2. |
+| `CardSessionStatus` | enum / sealed class | `establishingSecureChannel`, `running(operation:)`. **Two cases, and they are the two the library emits** — see §2.2. |
 | `DirectCardConnection` | class | Over an already-open transport. **The host path** — see §2.1. |
 | `ChunkedReadPolicy` | struct / data class | `chunkSize`, `degradedChunkSize`, `degrade()`. |
 
@@ -279,9 +279,9 @@ records the statuses it was given.
 
 ### 2.2 `CardSessionStatus` is two cases — MIRROR THE SUBTRACTION
 
-`establishingSecureChannel` and `readingCard`. Those are the two the library
-sends, from `EIDReader`, one before the profile's `establishSession` and one
-before the named operation.
+`establishingSecureChannel` and `running(operation:)`. Those are the two the
+library sends, from `EIDReader`, one before the profile's `establishSession` and
+one before the named operation, carrying that operation's own name.
 
 `waitingForCard`, `connected`, `writingCard`, `success` and `failed(CardError)`
 are REMOVED from this manifest and from the library. They were sent by the
@@ -293,12 +293,23 @@ status. A case a host can switch over but never receive is a promise the
 library does not keep. **Android must drop the same five**, or the two enums
 stop being translations of each other.
 
-`writingCard` is the one worth naming, because it is not obviously dead:
-`changePin` and `unblockCard` do write, and they currently report `readingCard`
-like every other operation. Restoring a write-specific status means deciding
-per standard operation which are writes and emitting it from the code that runs
-them — a change to what the library says, on both platforms at once, not a case
-left lying in an enum against the day someone sends it.
+`writingCard` was the one worth naming, because it was not obviously dead:
+`changePin` and `unblockCard` do write, and the old `readingCard` was emitted
+for them like every other operation. **It was resolved by naming the operation
+rather than categorising it**, which is why this enum now has
+`running(operation:)` and no read/write pair at all.
+
+The reasoning matters for the mirror, so do not re-derive it. The library CANNOT
+know whether an operation writes: operations are named by the PROFILE, which the
+host supplies and may define freely, so a read/write split would have to be
+declared in configuration and then trusted by the library for the sake of a
+progress message. The operation's name is already at the call site, it is what
+the host asked for, and it stays true for operations the library has never heard
+of. The iOS implementation this was extracted from agrees — it had
+`changingCardPin` and `validatingIdentity`, not a read/write pair.
+
+**Android mirrors `running(operation: String)`**, carrying the same profile
+operation name, and must not introduce a write status of its own.
 
 `CardSession` commands, one per ISO instruction:
 

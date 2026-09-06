@@ -169,7 +169,7 @@ public final class EIDReader {
             connection.report(.establishingSecureChannel)
             try await interpreter.run(operationNamed: StandardOperation.establishSession,
                                       context: &capturedContext)
-            connection.report(.readingCard)
+            connection.report(.running(operation: name))
             try await interpreter.run(operationNamed: name, context: &capturedContext)
         }
         context = capturedContext

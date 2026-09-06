@@ -79,8 +79,8 @@ final class CardConnectionTests: XCTestCase {
     func testReportedStatusesAreRecordedInOrder() {
         let connection = makeConnection()
         connection.report(.establishingSecureChannel)
-        connection.report(.readingCard)
-        XCTAssertEqual(connection.statuses, [.establishingSecureChannel, .readingCard])
+        connection.report(.running(operation: "signChallenge"))
+        XCTAssertEqual(connection.statuses, [.establishingSecureChannel, .running(operation: "signChallenge")])
     }
 }
 

@@ -55,8 +55,23 @@ public protocol CardConnection: AnyObject {
 public enum CardSessionStatus: Hashable, Sendable {
     /// PACE is running. The card is present and the secure channel is not up yet.
     case establishingSecureChannel
-    /// The secure channel is up and the named operation is running.
-    case readingCard
+    /// The secure channel is up and the named profile operation is running.
+    ///
+    /// NAMES THE OPERATION RATHER THAN CATEGORISING IT. This case replaced
+    /// `readingCard`, which was emitted for every operation — including
+    /// `changePin` and `unblockCard`, which write. The obvious repair was to add
+    /// `writingCard`, and it is the wrong one: THIS LIBRARY CANNOT KNOW WHETHER
+    /// AN OPERATION WRITES. Operations are named by the PROFILE, which the host
+    /// supplies and may define freely, so a read/write split would have to be
+    /// declared in configuration and then trusted by the library for the sake of
+    /// a progress message.
+    ///
+    /// The operation's own name is already at the call site, it is what the host
+    /// asked for, and it stays true for operations this library has never heard
+    /// of. The implementation this was extracted from agrees, which is the
+    /// reason to trust the shape: it had `changingCardPin` and
+    /// `validatingIdentity`, not a read/write pair.
+    case running(operation: String)
 }
 
 /// A connection over a transport that is already open.
