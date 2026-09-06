@@ -306,6 +306,7 @@ extension PACEHandler {
             throw CardError.paceFailed(step: .keyAgreement, reason: "unable to read the public key data")
         }
         let keyType = EVP_PKEY_get_base_id(key)
+        // spec-cite BSI TR-03110 part 3 B.11 — the control reference and dynamic authentication data object tags.
         let tag: TKTLVTag = (keyType == EVP_PKEY_DH || keyType == EVP_PKEY_DHX) ? 0x84 : 0x86
         guard let encOid = TKBERTLVRecord(from: Data(encodedOid)) else {
             throw CardError.invalidASN1Value(expectedTag: nil)
@@ -315,6 +316,7 @@ extension PACEHandler {
         return [UInt8](record.data)
     }
 
+    // spec-cite BSI TR-03110 part 3 B.11 — the control reference and dynamic authentication data object tags.
     /// Derives the PACE password key from the credential octets.
     func createPaceKey(fromKey key: String) throws(CardError) -> [UInt8] {
         let keyBytes: [UInt8] = Array(key.utf8)

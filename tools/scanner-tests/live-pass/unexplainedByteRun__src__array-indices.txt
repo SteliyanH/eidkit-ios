@@ -1,0 +1,3 @@
+let first = bytes[0]
+let second = other[1]
+let third = tail[2]

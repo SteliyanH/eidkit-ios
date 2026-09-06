@@ -14,12 +14,73 @@
 # allowlist.
 #
 # THE BAR IS HIGH. An entry is justified only when the matched value is a
-# citation of a published specification or an obviously invented example.
-# Never when it is a real value someone wants to keep. Prefer an inline
-# `spec-cite` marker on the line itself, which is scoped to ten lines and needs
-# no entry here at all.
+# citation of a published specification or an obviously invented example. Never
+# when it is a real value someone wants to keep.
 #
-# Rules: fileIdentifiers, commandHeaders, statusWordOverride,
-#        signingKeyRef, paceKeyRef
+# WHEN TO USE AN ENTRY HERE AND WHEN TO USE AN INLINE MARKER.
+#   * `spec-cite` on the line, or within the ten lines above it, is preferred
+#     for library SOURCE. It sits next to the bytes it explains and needs no
+#     entry here. There are 58 of them across 17 files in Sources/.
+#   * An entry here is required when the finding is reported against HISTORY as
+#     well as the tree. A marker added to the working tree today is not present
+#     in the added lines of a commit from last week, and the history scan reads
+#     those added lines with their neighbours stripped. Every entry below covers
+#     both, which is why the context and wording findings are handled here and
+#     not with markers.
+#   * An entry here is also required for Schema/card-profile.schema.json, which
+#     is JSON — it has nowhere to put a comment — and which is a SHARED
+#     ARTEFACT, byte-identical to the copy in eidkit-android and pinned there by
+#     a SHA-256 parity test. Editing it to satisfy this gate would break that
+#     test in the other repository.
 #
-# (No entries. Every exemption currently needed is an inline spec-cite marker.)
+# Rules: unexplainedByteRun, schemaByteRun, guardByteRun, proseByteRun,
+#        keyReferenceBinding, fileIdentifierBinding, profileDataBinding,
+#        statusWordOverride, namedCard
+#
+# THIRTY ENTRIES. Each names one path and one value. None of them is a card
+# value; the reasons say why, one by one.
+
+# ── The shared JSON Schema ────────────────────────────────────────────────
+# Not editable here: eidkit-android pins this file's SHA-256 against this copy.
+schemaByteRun|Schema/card-profile.schema.json|2099|Two hex-looking characters inside the invented example card identifier "example-card-2099", which the schema publishes on purpose as the example of the `id` field. A year, not a byte.
+schemaByteRun|Schema/card-profile.schema.json|FA11|An invented example file identifier the schema publishes to show the syntax of a two-byte identifier. Deliberately not any card's.
+schemaByteRun|Schema/card-profile.schema.json|FA117E57|The same invented example extended to a four-byte path, in the adjacent `examples` array. Deliberately not any card's.
+schemaByteRun|Schema/card-profile.schema.json|9000|The ISO/IEC 7816-4 success status word, named in prose in a `description` to say what `acceptStatusWords` adds to. Generic to every ISO card.
+keyReferenceBinding|Schema/card-profile.schema.json|BE|Two hex-looking characters inside the English word "byte", in a prose description of the literal-or-reference syntax. There is no value on that line at all.
+profileDataBinding|Schema/card-profile.schema.json|DF|The two-letter token "DF" as an enum member of the `select` field — the NAME of a selection mode, not a file identifier. The schema lists it beside "FID".
+profileDataBinding|Schema/card-profile.schema.json|01|Two hex-looking characters out of `"minLength": 1` on the `id` property line. A length constraint, not a value.
+profileDataBinding|Schema/card-profile.schema.json|00029AFA|The `p1` property's own validation pattern, a hexadecimal character class that reads as a byte run to any hex scanner. There is no value on the line; the schema is describing the shape a value must have.
+
+# ── Library source ────────────────────────────────────────────────────────
+fileIdentifierBinding|Sources/EIDKit/Profile/CardProfile.swift|DF|The wire string "DF" as the raw value of a `FileReferenceKind` case — the NAME of a selection mode read from a profile, not a file identifier. The neighbouring case is "FID".
+keyReferenceBinding|Sources/EIDKit/Protocols/PACEHandler.swift|00|The initial value of `paceKeyReference`, which is zero because nothing has been selected yet. A card's reference is written into it at runtime from the profile.
+keyReferenceBinding|Sources/EIDKit/Protocols/SecureMessagingSessionKeyGenerator.swift|00|`noPACEKeyReference` — the sentinel for "no PACE key reference was used", defined as 0x00 by ICAO Doc 9303 part 11 key derivation. The absence of a reference, not one.
+keyReferenceBinding|Sources/EIDKit/Profile/CardProfileLoader.swift|00|A history-only hit. The loader line reads the `keyRef` field out of a profile cursor; the only numeral on it is a zero from an optional. The loader carries no reference value of its own — that is the whole point of a profile.
+keyReferenceBinding|Sources/EIDKit/Session/CardSession.swift|84|BSI TR-03110 part 3 tag 0x84, the key reference data object of a control reference template, named in a comment. The tag, not the reference it carries.
+keyReferenceBinding|Sources/EIDKit/Session/CardSession.swift|83|BSI TR-03110 part 3 tag 0x83, the password reference data object of a control reference template. Again the tag; the reference inside it comes from the profile at runtime.
+keyReferenceBinding|Sources/EIDKit/Session/CardSession.swift|808384|The same two tags plus 0x80, the protocol OID data object, listed together in one doc comment describing what MSE:Set AT puts in its body. Three TR-03110 tag numbers.
+
+# ── Tests ─────────────────────────────────────────────────────────────────
+# The synthesised profile in TestSupport.swift is the compensating control for
+# the whole test tree working as intended: it is profile-SHAPED, so the context
+# rules see it, and every value in it is invented. That is the correct outcome —
+# a real profile pasted here would be reported the same way, and the entry
+# needed to silence it would have to claim, in writing, that a real value is an
+# invented one.
+keyReferenceBinding|Tests/EIDKitTests/TestSupport.swift|06F1|Invented PACE key reference F1 with length 6, in the synthesised test profile. No card uses it; it was chosen to look nothing like a real reference.
+keyReferenceBinding|Tests/EIDKitTests/TestSupport.swift|06F2|Invented PACE key reference F2 with length 6, in the same synthesised profile.
+keyReferenceBinding|Tests/EIDKitTests/TestSupport.swift|08F3|Invented PACE key reference F3 with length 8, in the same synthesised profile.
+keyReferenceBinding|Tests/EIDKitTests/TestSupport.swift|2941A1|Invented MSE step parameters p1=41 p2=A1 in the synthesised profile's script, on a line that also names `keyRef` as a `$keys.signing.ref` REFERENCE rather than a value.
+profileDataBinding|Tests/EIDKitTests/TestSupport.swift|2941A1|The same synthesised MSE step line, reported a second time by the profile-vocabulary rule because it carries a `p1` key. Same invented values.
+profileDataBinding|Tests/EIDKitTests/TestSupport.swift|AAAE|Invented PSO step parameters p1=AE p2=AA in the synthesised profile's script.
+profileDataBinding|Tests/EIDKitTests/TestSupport.swift|A1A7|Invented CHANGE REFERENCE DATA step parameters p1=A1 p2=A7 in the synthesised profile's script.
+profileDataBinding|Tests/EIDKitTests/TestSupport.swift|DF|The invented application entry { "select": "DF", "id": "7E57" }. "DF" is the selection mode NAME and 7E57 spells "TEST" in hexadecimal, which is how it was chosen.
+keyReferenceBinding|Tests/EIDKitTests/InterpreterTests.swift|01|The numeral 1 out of the section heading "Defect 1: the signing key type was hard-coded". A defect number in a comment.
+keyReferenceBinding|Tests/EIDKitTests/InterpreterTests.swift|EC|Two hex-looking characters inside the English abbreviation "EC keys" in a comment explaining the defect. The wire name of a key TYPE, not a reference.
+keyReferenceBinding|Tests/EIDKitTests/InterpreterTests.swift|84|BSI TR-03110 tag 0x84 named in a comment saying where MSE carries a key reference. The tag, not the reference.
+keyReferenceBinding|Tests/EIDKitTests/InterpreterTests.swift|E1|A history-only hit. Invented key reference 0xE1, paired with CardKeyType.rsa in the test's own case table. Chosen to be recognisably not a real reference; the current tree splits the table across lines so only history reports it.
+keyReferenceBinding|Tests/EIDKitTests/InterpreterTests.swift|E2EC|A history-only hit, the same invented case table: 0xE2 paired with CardKeyType.ec, where "ec" also reads as hexadecimal.
+
+# ── Prose ─────────────────────────────────────────────────────────────────
+keyReferenceBinding|docs/API-NAMES.md|EC|Two hex-looking characters inside the wire name "ec" on a line whose text is "It carries no byte value." The manifest is asserting the absence this rule is looking for.
+keyReferenceBinding|war-council.yaml|DF|The convention that forbids card constants, which has to say the words "DF paths" and "key refs" in order to forbid them. A rule about values, carrying none.

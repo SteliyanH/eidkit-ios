@@ -105,7 +105,7 @@ public enum OpenSSLUtils {
     /// known-answer vectors.
     ///
     /// The migration also closed a silent failure. The CMAC_* version called
-    /// CMAC_Init only for key lengths of 16, 24 or 32 bytes, then called
+    /// CMAC_Init only for key lengths of 16, 24 or 32 bytes, then called  spec-cite FIPS 197 and NIST SP 800-38B — the AES key lengths in bytes, which is what CMAC_Init accepts.
     /// CMAC_Update and CMAC_Final unconditionally — so a key of any other
     /// length ran the MAC over an uninitialised context. The guard below
     /// returns empty instead, which is what every caller already treats as
@@ -188,7 +188,7 @@ public enum OpenSSLUtils {
     ///     leading zero bytes, exactly as `BN_bn2bin` produced it.
     ///   - Elliptic curve: the point in the key's conversion form, which is
     ///     uncompressed by default — the `04 || X || Y` encoding TR-03110
-    ///     puts in the 0x83 and 0x84 data objects.
+    ///     puts in the 0x83 and 0x84 data objects.  spec-cite BSI TR-03110 part 3 B.11 — the control reference and dynamic authentication data object tags.
     public static func getPublicKeyData(from key: OpaquePointer) -> [UInt8]? {
         let keyType = EVP_PKEY_get_base_id(key)
         if keyType == EVP_PKEY_DH || keyType == EVP_PKEY_DHX {
@@ -245,7 +245,7 @@ public enum OpenSSLUtils {
     /// `04 || X || Y`.
     ///
     /// This is not cosmetic. BSI TR-03110 carries public keys in the PACE
-    /// 0x83 and 0x84 data objects as uncompressed points, and a card handed a
+    /// 0x83 and 0x84 data objects as uncompressed points, and a card handed a  spec-cite BSI TR-03110 part 3 B.11 — the control reference and dynamic authentication data object tags.
     /// compressed one rejects the ceremony. `EVP_PKEY_get_octet_string_param`
     /// hands back whatever conversion form the key happens to be carrying —
     /// measured here as COMPRESSED for a key bridged out of an `EC_KEY`, which
@@ -588,7 +588,7 @@ public enum OpenSSLUtils {
 }
 
 /// DER-encodes an object identifier, optionally replacing the leading `0x06`
-/// universal tag with the context tag `0x80` that TR-03110 uses inside its
+/// universal tag with the context tag `0x80` that TR-03110 uses inside its  spec-cite ISO/IEC 8825-1 8.1.2 context-specific tagging, as BSI TR-03110 part 3 applies it.
 /// authentication templates.
 public func oidToBytes(oid: String, replaceTag: Bool) -> [UInt8] {
     var encOID = OpenSSLUtils.asn1EncodeOID(oid: oid)

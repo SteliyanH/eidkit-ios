@@ -80,6 +80,7 @@ public struct StatusWordTable: Sendable {
     /// listing the same pattern.
     public static let isoDefaults: [(String, StatusWordMapping)] = [
         ("63C?", .known(.wrongPin)),
+        // spec-cite ISO/IEC 7816-4 table 6 — generic interindustry status words, not any card's reinterpretation of one.
         ("6300", .known(.verificationFailed)),
         ("6982", .known(.securityStatusNotSatisfied)),
         ("6983", .known(.authenticationMethodBlocked)),

@@ -1,0 +1,1 @@
+fix: the applet answers 113, 92, 58 instead of a status word

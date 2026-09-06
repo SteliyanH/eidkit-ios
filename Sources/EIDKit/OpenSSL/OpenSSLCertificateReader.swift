@@ -61,6 +61,7 @@ struct CertificateSerialNumber: Hashable, Sendable {
     /// when negative and `00` for zero.
     ///
     /// This is exactly what `openssl x509 -serial` prints — verified against it
+    /// spec-cite RFC 5280 4.1.2.2 serial numbers; the magnitudes shown are invented examples of the rendering, taken from no certificate.
     /// for -1 (`-01`), 0 (`00`), 1 (`01`) and -0xD1E2 (`-D1E2`) — so a user
     /// comparing what this library shows against the reference tool sees the
     /// same string.
@@ -240,6 +241,7 @@ enum OpenSSLCertificateReader {
     ///
     /// Through `ASN1_TIME_to_tm`, which decodes the field. The predecessor
     /// printed it with `ASN1_TIME_print` and handed the caller the resulting
+    /// spec-cite RFC 5280 4.1.2.5 UTCTime; the timestamp is an example of OpenSSL's rendering, not a value read from a card.
     /// English text — `"Sep  1 19:46:31 2026 GMT"` — which no caller could
     /// compare, sort or localise. `timegm` and not `mktime`: an X.509 time is
     /// UTC, and reading it in the device's local zone would shift every

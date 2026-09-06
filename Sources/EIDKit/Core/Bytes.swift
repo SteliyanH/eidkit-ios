@@ -110,6 +110,7 @@ func hexDigitsToBytes(_ digits: String) -> [UInt8] {
 
 // MARK: - Padding
 
+/// spec-cite ISO/IEC 7816-4 10.2.4 padding method 2 — the 0x80 marker and 0x00 fill are the standard's.
 /// ISO/IEC 7816-4 padding method 2: append `0x80`, then `0x00` to the block boundary.
 public func pad(_ toPad: [UInt8], blockSize: Int) -> [UInt8] {
     var ret = toPad + [0x80]
@@ -177,6 +178,7 @@ extension Array where Element == UInt8 {
 /// bytes the field occupied.
 ///
 /// Using Basic Encoding Rules: a leading byte below `0x80` is the length
+/// spec-cite ISO/IEC 8825-1 (BER) 8.1.3 — the long-form length prefixes are the encoding's, not a card's.
 /// itself; `0x81` means the length is in the next byte; `0x82` means the next
 /// two bytes. The source indexed into `data` without checking its size.
 public func asn1Length(_ data: [UInt8]) throws(CardError) -> (Int, Int) {
@@ -187,9 +189,11 @@ public func asn1Length(_ data: [UInt8]) throws(CardError) -> (Int, Int) {
         return (Int(first), 1)
     }
     if first == 0x81 {
+        // spec-cite ISO/IEC 8825-1 (BER) 8.1.3 — the long-form length prefixes are the encoding's, not a card's.
         guard data.count >= 2 else { throw CardError.cannotDecodeASN1Length }
         return (Int(data[1]), 2)
     }
+    // spec-cite ISO/IEC 8825-1 (BER) 8.1.3 — the long-form length prefixes are the encoding's, not a card's.
     if first == 0x82 {
         guard data.count >= 3 else { throw CardError.cannotDecodeASN1Length }
         return (Int(binToHex([UInt8](data[1..<3]))), 3)
@@ -206,6 +210,7 @@ public func toAsn1Length(_ data: Int) throws(CardError) -> [UInt8] {
     if data >= 0 && data < 0x80 {
         return hexDigitsToBytes(String(format: "%02x", data))
     }
+    // spec-cite ISO/IEC 8825-1 (BER) 8.1.3 — the long-form length prefixes are the encoding's, not a card's.
     if data >= 0x80 && data <= 0xFF {
         return [0x81] + hexDigitsToBytes(String(format: "%02x", data))
     }

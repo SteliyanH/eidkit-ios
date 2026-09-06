@@ -1,0 +1,1 @@
+# This rules file forbids a shape and names no value whatsoever.

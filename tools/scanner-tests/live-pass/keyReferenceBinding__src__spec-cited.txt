@@ -1,0 +1,2 @@
+// spec-cite BSI TR-03110 part 3, control reference template
+let keyRef: UInt8 = 0x5C

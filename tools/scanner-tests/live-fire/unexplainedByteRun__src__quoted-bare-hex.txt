@@ -1,0 +1,1 @@
+let quoted = "715C3A2D"

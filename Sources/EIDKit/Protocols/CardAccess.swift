@@ -87,6 +87,7 @@ public final class CardAccess {
     /// function only measures.
     private static func securityInfoElements(in data: [UInt8]) throws(CardError) -> [ArraySlice<UInt8>] {
         let outer = try readTLV(data, at: 0)
+        // spec-cite ISO/IEC 8825-1 8.1.2 — the universal SET and SEQUENCE tags.
         // The specification says SET (0x31). SEQUENCE (0x30) is accepted because
         // the implementation this replaces accepted it — it took whatever the
         // dump's outermost item was without looking at its type — and narrowing
@@ -97,6 +98,7 @@ public final class CardAccess {
                 reason: "EF.CardAccess is not a SET OF SecurityInfo")
         }
         if outer.end < data.count {
+            // spec-cite ISO/IEC 8825-1 8.1.2 — the universal SET and SEQUENCE tags.
             Logger.pace.debug("EF.CardAccess: ignoring \(data.count - outer.end) trailing byte(s)")
         }
 

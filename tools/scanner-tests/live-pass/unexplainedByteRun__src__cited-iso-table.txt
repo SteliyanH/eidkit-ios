@@ -1,0 +1,3 @@
+/// spec-cite ISO 7816-4 §5.1.3, the interindustry class byte
+let cla: UInt8 = 0x71
+let ins: UInt8 = 0x5C

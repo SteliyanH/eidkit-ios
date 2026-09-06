@@ -42,6 +42,7 @@ public final class PACEInfo: SecurityInfo {
     // Standardized domain parameters. Based on Table 6.
     public static let paramIDGFP1024x160 = 0
     public static let paramIDGFP2048x224 = 1
+    // spec-cite BSI TR-03110 part 3 table 5 — the standardised domain parameter identifiers, published and card-independent.
     public static let paramIDGFP2048x256 = 2
     public static let paramIDECPNISTP192R1 = 8
     public static let paramIDECPBrainpoolP192R1 = 9
@@ -52,6 +53,7 @@ public final class PACEInfo: SecurityInfo {
     public static let paramIDECPBrainpoolP320R1 = 14
     public static let paramIDECPNISTP384R1 = 15
     public static let paramIDECPBrainpoolP384R1 = 16
+    // spec-cite BSI TR-03110 part 3 table 5 — the standardised domain parameter identifiers, published and card-independent.
     public static let paramIDECPBrainpoolP512R1 = 17
     public static let paramIDECPNISTP521R1 = 18
 

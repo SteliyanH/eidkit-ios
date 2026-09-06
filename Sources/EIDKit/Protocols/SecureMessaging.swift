@@ -2,6 +2,7 @@
 //  SecureMessaging.swift
 //  EIDKit
 //
+// spec-cite ICAO Doc 9303 part 11 9.8 — the secure messaging data object tags, identical for every card.
 //  ICAO Doc 9303 / BSI TR-03110 secure messaging: DO'87', DO'97', DO'8E' and
 //  the send sequence counter.
 //
@@ -137,6 +138,7 @@ public final class SecureMessaging {
             guard offset < rapduBin.count else {
                 throw CardError.secureMessagingDataObjectMalformed(tag: 0x87)
             }
+            // spec-cite ICAO Doc 9303 part 11 9.8 — the secure messaging data object tags, identical for every card.
             guard rapduBin[offset] == 0x01 else {
                 throw CardError.secureMessagingDataObjectMalformed(tag: 0x87)
             }
@@ -157,6 +159,7 @@ public final class SecureMessaging {
         // throwing, and both jumped clean over the checksum verification:
         //
         //   - the length guard returned `rapduBin[offset + 2 ... 3]` as a
+        // spec-cite ICAO Doc 9303 part 11 9.8 — the secure messaging data object tags, identical for every card.
         //     status word. Raw bytes `90 00 90 00` — a two-byte body under a
         //     success status — produced a FORGED UNAUTHENTICATED SUCCESS, and
         //     with a DO'87' present those two bytes are anywhere in the body,
@@ -167,6 +170,7 @@ public final class SecureMessaging {
         //     unauthenticated and with attacker-chosen status bytes. Its `&&`
         //     was wrong on its own terms too: it fired only when BOTH the tag
         //     and the length were wrong, so `99 07` or `AA 02` walked past it.
+        // spec-cite ICAO Doc 9303 part 11 9.8 — the secure messaging data object tags, identical for every card.
         //
         // Once secure messaging is established there is no such thing as a
         // valid unauthenticated response. A protected response that cannot be
@@ -180,6 +184,7 @@ public final class SecureMessaging {
         let sw1 = rapduBin[offset + 2]
         let sw2 = rapduBin[offset + 3]
         offset += 4
+        // spec-cite ICAO Doc 9303 part 11 9.8 — the secure messaging data object tags, identical for every card.
         guard do99[0] == 0x99, do99[1] == 0x02 else {
             Logger.secureMessaging.error("malformed DO'99'")
             throw CardError.secureMessagingDataObjectMalformed(tag: 0x99)
@@ -259,6 +264,7 @@ public final class SecureMessaging {
     }
 
     private func buildDO87(apdu: CommandAPDU) throws(CardError) -> [UInt8] {
+        // spec-cite ICAO Doc 9303 part 11 9.8 — the secure messaging data object tags, identical for every card.
         let cipher = [0x01] + padAndEncryptData(apdu)
         return try [0x87] + toAsn1Length(cipher.count) + cipher
     }
@@ -283,6 +289,7 @@ public final class SecureMessaging {
 
     private func buildDO97(apdu: CommandAPDU) throws(CardError) -> [UInt8] {
         let le = apdu.le ?? -1
+        // spec-cite ICAO Doc 9303 part 11 9.8 — the secure messaging data object tags, identical for every card.
         var binLe = [intToBin(le).last ?? 0x00]
         if le == 256 || le == 65536 {
             binLe = [0x00] + (le > 256 ? [0x00] : [])

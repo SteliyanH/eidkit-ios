@@ -114,6 +114,7 @@ extension CardTransportCapabilities {
     /// length nor an extended-length flag, so these cannot be interrogated and
     /// are stated instead. Extended length is claimed because the source
     /// implementation issued extended-length reads over this exact transport in
+    /// spec-cite ISO/IEC 7816-4 table 6 — generic interindustry status words, not any card's reinterpretation of one.
     /// production. A card that disagrees answers `6C xx` or `67 00`, which the
     /// wrappers above handle.
     public static let contactlessDefault = CardTransportCapabilities(

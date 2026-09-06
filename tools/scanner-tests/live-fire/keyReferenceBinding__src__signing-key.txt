@@ -1,0 +1,1 @@
+let signingKeyRef: UInt8 = 0x5C

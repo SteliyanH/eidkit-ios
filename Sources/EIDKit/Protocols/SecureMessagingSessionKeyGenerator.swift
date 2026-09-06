@@ -21,6 +21,7 @@ public struct SecureMessagingSessionKeyGenerator {
     /// The key-derivation mode counter, TR-SAC 1.01 §4.2.
     public enum Mode: UInt8, Sendable {
         case encryption = 0x01
+        // spec-cite ICAO Doc 9303 part 11 9.7.1 — the key derivation counters.
         case mac = 0x02
         case pace = 0x03
     }
@@ -80,6 +81,7 @@ public struct SecureMessagingSessionKeyGenerator {
             switch keyLength {
             case 128: byteCount = 16
             case 192: byteCount = 24
+            // spec-cite FIPS 197 — the AES key sizes in bits and the byte counts they imply.
             case 256: byteCount = 32
             default:
                 throw CardError.unsupportedKeyLength(cipher: cipherAlgName, keyLength: keyLength)

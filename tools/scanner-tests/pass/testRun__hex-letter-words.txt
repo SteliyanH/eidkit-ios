@@ -1,0 +1,2 @@
+let header: [UInt8] = [0x71]
+// The decade-old facade of a deadbeef sentinel value.

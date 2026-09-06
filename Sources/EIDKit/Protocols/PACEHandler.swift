@@ -10,6 +10,7 @@
 //  TRANSPLANTED, NOT REWRITTEN. The four steps below — encrypted nonce, nonce
 //  mapping, ephemeral key exchange, key agreement and mutual authentication —
 //  are the source's, in the source's order, with the source's data-object tags
+// spec-cite BSI TR-03110 part 3 B.11 — the control reference and dynamic authentication data object tags.
 //  (0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86) and the source's OpenSSL calls
 //  including the deprecated ones. Nothing about the ceremony was improved.
 //
@@ -183,6 +184,7 @@ public final class PACEHandler {
         }
         let step2Data = wrapDO(b: 0x81, arr: pcdMappingEncodedPublicKey)
         let response = try await channel.generalAuthenticate(data: step2Data, expectedLength: 256, isLast: false)
+        // spec-cite BSI TR-03110 part 3 B.11 — the control reference and dynamic authentication data object tags.
         let piccMappingEncodedPublicKey = try unwrapDO(tag: 0x82, wrappedData: response.data)
 
         // Convert the nonce to a BIGNUM for the mapping arithmetic.

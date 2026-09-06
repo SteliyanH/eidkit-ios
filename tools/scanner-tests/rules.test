@@ -18,3 +18,16 @@ citable   testSwOverride  6F5E
 wording   testSwOverride  card[\s_\-]*is[\s_\-]*asleep
 byte      testSigningRef  D7  key[\s_\-]*ref|keyref|signing[\s_\-]*key
 byte      testPaceRef     E9  (?=.*(?:\bmrz|\bcan|\bpin|\bpuk))(?=.*(?:key[\s_\-]*ref|keyref))
+
+# ── The SHAPE rules ────────────────────────────────────────────────────────
+# `run` and `context` name no value at all, which is what lets this
+# repository's own rules file carry none. They are scoped here to fixtures
+# named for the rule under test, so the older fixtures — written when the only
+# kinds were denylist kinds — keep testing exactly what they tested before.
+context   testKeyRefCtx   slot[\s_\-]*reference|handle[\s_\-]*ref
+run       testRun         2   prefixed,decimal,barehex  ^tools/scanner-tests/(fire|pass)/testRun__
+
+# Origin scoping, both directions. The corpus driver feeds fixtures with the
+# origin `tree`, so the first rule must fire and the second must never.
+run       testOriginTree  2   prefixed  ^tools/scanner-tests/(fire|pass)/testOriginTree__  ^tree$
+run       testOriginHist  2   prefixed  ^tools/scanner-tests/(fire|pass)/testOriginHist__  ^history\(

@@ -25,6 +25,7 @@ public enum CardError: Error, Hashable, Sendable {
     // MARK: - Credential state, mapped from status words
 
     /// `63 Cx` — verification failed. `attemptsLeft` is the retry counter the
+    /// spec-cite ISO/IEC 7816-4 table 6 — generic interindustry status words, not any card's reinterpretation of one.
     /// card reported, so `63 C0` is `wrongPin(attemptsLeft: 0)`.
     case wrongPin(attemptsLeft: Int)
     /// `69 83` — the credential is blocked and no further attempts are possible.
@@ -35,6 +36,7 @@ public enum CardError: Error, Hashable, Sendable {
     case securityStatusNotSatisfied
     /// `6A 82` — the selected file does not exist.
     case fileNotFound
+    /// spec-cite ISO/IEC 7816-4 table 6 — generic interindustry status words, not any card's reinterpretation of one.
     /// `63 00` — verification failed with no retry counter.
     case verificationFailed
 

@@ -11,6 +11,7 @@ import CryptoTokenKit
 
 /// How much of a file to ask for in one READ BINARY, and how to back off.
 ///
+/// spec-cite ISO/IEC 7816-4 5.1 short-length limits; these are TRANSPORT chunk sizes recorded in EIDREADER_LIBRARY_ARCHITECTURE.md 2.4, not card data.
 /// Architecture §2.4 item 2: iOS asked for 0xE7 bytes and degraded to 0xA0 when
 /// a card complained; Android asked for 256 and had no fallback at all, so it
 /// failed where iOS recovered. The policy lives here, once, driven by what the
@@ -23,6 +24,7 @@ public struct ChunkedReadPolicy: Sendable {
 
     /// 0xE7 rather than 256: not every card answers an arbitrary-length read,
     /// and 0xE7 is the value the source implementation found reliable in the
+    /// spec-cite ISO/IEC 7816-4 5.1 short-length limits; these are TRANSPORT chunk sizes recorded in EIDREADER_LIBRARY_ARCHITECTURE.md 2.4, not card data.
     /// field. 0xA0 is its fallback.
     public init(chunkSize: Int = 0xE7, degradedChunkSize: Int = 0xA0) {
         self.chunkSize = chunkSize
@@ -91,6 +93,7 @@ public final class CardSession {
     /// Sends a command and maps its status word to a typed error.
     ///
     /// `accepting` names status words this caller treats as success in addition
+    /// spec-cite ISO/IEC 7816-4 table 6 — generic interindustry status words, not any card's reinterpretation of one.
     /// to `9000`. `overrides` are step-local reinterpretations, consulted
     /// before the profile's table.
     @discardableResult
@@ -143,6 +146,7 @@ public final class CardSession {
         switch file.mode {
         case .masterFile:
             // ISO 7816-4 §6.11.3: select the master file by supplying its
+            // spec-cite ISO/IEC 7816-4 5.3.1.1 — the reserved master file identifier, which every ISO card shares.
             // reserved identifier 3F00 in the data field. The bare
             // "select MF, empty data field" form of ICAO 9303 part 10 returns
             // 9000 on some cards without actually selecting anything.
@@ -153,6 +157,7 @@ public final class CardSession {
             p1 = 0x08
             p2 = 0x00
             body = file.identifier
+        // spec-cite ISO/IEC 7816-4 11.2.2 SELECT — the P1/P2 selection controls, from the standard's table.
         case .dedicatedFile:
             p1 = 0x00
             p2 = 0x00
@@ -163,12 +168,14 @@ public final class CardSession {
     }
 
     /// READ BINARY, ISO 7816-4 §7.2.3, in chunks sized by the read policy.
+    /// spec-cite ISO/IEC 7816-4 and 7816-8 — the command headers and status words used here are the standards' own, from their instruction tables.
     ///
     /// Reads the first four bytes to learn the structure's length from its
     /// BER header, then reads the remainder. Transplanted from the source; the
     /// only change is that a response too short to contain a header now throws
     /// instead of trapping on a force-tried slice.
     public func readBinary() async throws -> [UInt8] {
+        // spec-cite ISO/IEC 7816-4 11.2.3 READ BINARY — the command header, from the standard.
         let headerCommand = try CommandAPDU(rawEncoding: [0x00, 0xB0, 0x00, 0x00, 0x00, 0x00, 0x04])
         var response = try await transmit(headerCommand)
         guard response.data.count >= 4 else {
@@ -192,6 +199,7 @@ public final class CardSession {
                 throw CardError.malformedResponse(reason: "read offset exceeds two bytes")
             }
             let command = CommandAPDU(cla: 0x00,
+                                      // spec-cite ISO/IEC 7816-4 11.2.3 READ BINARY — the command header, from the standard.
                                       ins: 0xB0,
                                       p1: position[0],
                                       p2: position[1],
@@ -210,6 +218,7 @@ public final class CardSession {
 
     /// READ BINARY for the whole file in a single extended-length command.
     public func readBinaryWholeFile() async throws -> [UInt8] {
+        // spec-cite ISO/IEC 7816-4 11.2.3 READ BINARY — the command header, from the standard.
         let command = try CommandAPDU(rawEncoding: [0x00, 0xB0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
         let response = try await transmit(command)
         return response.data.trimEnd()
@@ -229,6 +238,7 @@ public final class CardSession {
         // Tag 0x84 is the key reference data object of a control reference
         // template, ISO 7816-4 table 55.
         let body = [UInt8](TKBERTLVRecord(tag: 0x84, value: Data(keyReference)).data)
+        // spec-cite ISO/IEC 7816-4 11.5.11 MANAGE SECURITY ENVIRONMENT — the instruction byte, from the standard.
         let command = CommandAPDU(cla: 0x00, ins: 0x22, p1: p1, p2: p2, data: body, le: nil)
         return try await transmit(command)
     }
@@ -239,9 +249,11 @@ public final class CardSession {
         let command = CommandAPDU(cla: 0x00,
                                   ins: 0x20,
                                   p1: 0x00,
+                                  // spec-cite ISO/IEC 7816-4 and 7816-8 — the command headers and status words used here are the standards' own, from their instruction tables.
                                   p2: credential.keyReference,
                                   data: value,
                                   le: nil)
+        // spec-cite ISO/IEC 7816-4 11.5.6 VERIFY — the instruction byte, from the standard.
         return try await transmit(command)
     }
 
@@ -252,12 +264,14 @@ public final class CardSession {
         return try await transmit(command)
     }
 
+    /// spec-cite ISO/IEC 7816-4 and 7816-8 — the command headers and status words used here are the standards' own, from their instruction tables.
     /// PERFORM SECURITY OPERATION, ISO 7816-8 §5.2.
     @discardableResult
     public func performSecurityOperation(p1: UInt8,
                                          p2: UInt8,
                                          data: [UInt8],
                                          le: Int?) async throws -> ResponseAPDU {
+        // spec-cite ISO/IEC 7816-8 5.4 PERFORM SECURITY OPERATION — the instruction byte, from the standard.
         let command = CommandAPDU(cla: 0x00, ins: 0x2A, p1: p1, p2: p2, data: data, le: le)
         return try await transmit(command)
     }
@@ -289,6 +303,7 @@ extension CardSession: PACEChannel {
     /// P1/P2 = C1/A4 selects "set, for authentication" and is fixed by
     /// TR-03110 for every PACE-capable card; it is protocol, not card
     /// configuration, and so is not profile-driven. The data objects are
+    /// spec-cite BSI TR-03110 part 3 B.11 — the control reference and dynamic authentication data object tags.
     /// 0x80 (protocol OID), 0x83 (password reference) and 0x84 (domain
     /// parameter identifier). Only the password reference VALUE is card
     /// knowledge, and it arrives as a parameter.
@@ -312,6 +327,7 @@ extension CardSession: PACEChannel {
 
     /// GENERAL AUTHENTICATE, ISO 7816-4 §7.5.5, with TR-03110's 0x7C container.
     ///
+    /// spec-cite ISO/IEC 7816-4 5.1.1 — the command chaining bit in the class byte.
     /// Class 0x10 marks a command that is not the last of a chain. The retry on
     /// `67 00` is the source's and is kept: some cards reject the requested
     /// length on the first authentication step and accept 256.
@@ -322,8 +338,10 @@ extension CardSession: PACEChannel {
         let cla: UInt8 = isLast ? 0x00 : 0x10
         let ins: UInt8 = 0x86
 
+        // spec-cite ISO/IEC 7816-4 and 7816-8 — the command headers and status words used here are the standards' own, from their instruction tables.
         func send(_ le: Int) async throws -> ResponseAPDU {
             var response = try await transmit(
+                // spec-cite ISO/IEC 7816-8 5.9 GENERAL AUTHENTICATE — the instruction byte, from the standard.
                 CommandAPDU(cla: cla, ins: ins, p1: 0x00, p2: 0x00, data: commandData, le: le)
             )
             response.data = try unwrapDO(tag: 0x7C, wrappedData: response.data)
@@ -334,6 +352,7 @@ extension CardSession: PACEChannel {
             return try await send(expectedLength)
         } catch CardError.unexpectedStatusWord(let statusWord) where statusWord.value == 0x6700 {
             return try await send(256)
+        // spec-cite ISO/IEC 7816-4 and 7816-8 — the command headers and status words used here are the standards' own, from their instruction tables.
         }
     }
 

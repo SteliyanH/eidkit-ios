@@ -1,0 +1,1 @@
+Verified 2026-09-07 against swiftlint 0.65.1 and OID 0.4.0.127.0.7.2.2.4

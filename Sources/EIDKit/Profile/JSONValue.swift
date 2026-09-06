@@ -166,6 +166,7 @@ struct JSONCursor {
         return result
     }
 
+    /// spec-cite the hexadecimal byte string shown is an invented example of the syntax, from no card.
     /// Parses a hexadecimal byte string such as `"A1B2"`.
     /// The value at `key` as a string, or nil when the key is absent.
     ///

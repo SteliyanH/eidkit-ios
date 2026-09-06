@@ -1,0 +1,1 @@
+The library reads a certificate file named by the profile it was given.

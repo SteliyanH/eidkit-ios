@@ -1,0 +1,2 @@
+// spec-cite ISO 7816-4 table 12
+let cmd: [UInt8] = [0x71, 0x5C]

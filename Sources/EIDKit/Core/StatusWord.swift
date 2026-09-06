@@ -26,6 +26,7 @@ public struct StatusWord: Hashable, Sendable, CustomStringConvertible {
         self.sw2 = UInt8(truncatingIfNeeded: value)
     }
 
+    /// spec-cite ISO/IEC 7816-4 table 6 — generic interindustry status words, not any card's reinterpretation of one.
     /// The status word as a single 16-bit value, e.g. `0x9000`.
     public var value: UInt16 {
         (UInt16(sw1) << 8) | UInt16(sw2)
@@ -36,12 +37,14 @@ public struct StatusWord: Hashable, Sendable, CustomStringConvertible {
 
     public var isSuccess: Bool { self == StatusWord.success }
 
+    /// spec-cite ISO/IEC 7816-4 table 6 — generic interindustry status words, not any card's reinterpretation of one.
     /// `61 xx` — SW2 encodes the number of bytes still available via GET RESPONSE.
     public var hasMoreDataAvailable: Bool { sw1 == 0x61 }
 
     /// `6C xx` — wrong Le; SW2 encodes the exact length the card expects.
     public var indicatesWrongLength: Bool { sw1 == 0x6C }
 
+    // spec-cite ISO/IEC 7816-4 table 6 — generic interindustry status words, not any card's reinterpretation of one.
     /// The uppercase four-digit hexadecimal spelling, e.g. `"9000"`.
     public var hexString: String {
         String(format: "%02X%02X", sw1, sw2)

@@ -1,0 +1,1 @@
+A status word is two bytes and the profile may reinterpret one.

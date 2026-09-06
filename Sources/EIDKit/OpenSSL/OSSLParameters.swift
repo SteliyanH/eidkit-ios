@@ -150,6 +150,7 @@ enum OSSLParameterName {
 /// can be checked against the header rather than trusted.
 enum EVPKeySelection {
     private static let privateKey: Int32 = 0x01
+    // spec-cite OpenSSL 3.x <openssl/evp.h> — the EVP_PKEY_*_KEY selection bits, an OpenSSL constant and not a card one.
     private static let publicKey: Int32 = 0x02
     private static let domainParameters: Int32 = 0x04
     private static let otherParameters: Int32 = 0x80

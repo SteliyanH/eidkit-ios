@@ -1,49 +1,177 @@
-# REDACTED. This file once named the card constants it forbade, and it was excluded from the scan that should have caught that. The values were removed from every reachable commit; see NOTICE and the conventions in war-council.yaml.
-# card-constants.rules — the values tools/no-card-constants.sh forbids.
+# card-constants.rules — what tools/no-card-constants.sh forbids.
 #
-# Held as DATA, not baked into the scanner, for one reason: the scanner's
-# matching engine must be testable, and a test corpus cannot contain the real
-# constants. tools/scanner-tests/ drives the same engine with an invented rule
-# set over fixtures written in every spelling. That corpus is what would have
-# caught the decimal-spelling hole this file's predecessor shipped with.
+# THIS FILE NAMES NO CARD CONSTANT. It used not to, and that is the whole
+# reason it was rewritten.
 #
-# This file is excluded from every scan, as is the scanner itself.
+# WHAT THIS FILE USED TO BE, AND WHAT IT COST.
+# It was a DENYLIST. It listed the real file identifiers, the real directory
+# paths, the real command headers, the real reinterpreted status word and the
+# real key references, and forbade exactly those. It worked, in the narrow
+# sense that it caught them. It also WAS them: the complete card specification
+# this project exists to keep out of a public repository sat in this file, in
+# plain text, as data. It was committed and it was published. No gate caught it
+# because tools/no-card-constants.sh excluded this file from its own scan — a
+# denylist has to name what it forbids, so the exclusion looked obviously
+# necessary, and it made every "constants: clean" in this project's history
+# true and irrelevant.
 #
-# FORMAT — whitespace separated; the last field may contain spaces.
+# The rules below forbid the SHAPE of card knowledge rather than its content.
+# The gate is now a WHITELIST over the places a constant could live: a byte run
+# is a finding unless something says why it is there.
 #
-#   sequence  <rule>  <hex>            a byte sequence that must never appear.
-#                                      Unconditional: no citation exempts it.
-#   citable   <rule>  <hex>            same, but a `spec-cite` marker or an
-#                                      allowlist entry may exempt it, because
-#                                      the bytes are generic protocol.
-#   wording   <rule>  <perl regex>     a card-specific meaning written in prose.
-#   byte      <rule>  <hex>  <regex>   a single byte that matters only when the
-#                                      line also matches <regex>. Used where the
-#                                      value alone is meaningless — 0x[REDACTED] is also
-#                                      the success status word.
+#   run       an unexplained multi-byte literal in a scoped path and origin.
+#             A card file identifier is a two-byte literal; a directory path is
+#             a four-byte literal. Both are caught without either being named
+#             here — and so is the identifier of a card nobody has written a
+#             rule for.
+#   context   a line that BINDS a key reference, a file identifier or a card
+#             profile field, and carries any byte at all. Names no value, so it
+#             fires for every card rather than for one.
+#   wording   a card-specific meaning written in prose, where no byte need
+#             appear at all.
 #
-# Every sequence is matched in EVERY spelling: 0x-prefixed, bare hex, spaced or
+# A PRIVATE DENYLIST STILL WORKS, AND IS STILL WORTH HAVING. The engine keeps
+# the `sequence` / `citable` / `byte` kinds parsed exactly as before, so a rules
+# file held in a private application repository — which may legitimately name
+# real values, because it is not published — can be run against this tree with
+#
+#     EIDKIT_EXTRA_RULES=/path/outside/this/repo/private.rules tools/no-card-constants.sh
+#
+# Both halves then run together. Nothing in this repository has to know what is
+# in it, and if the variable is set to something unreadable the gate fails
+# rather than quietly scanning without it.
+#
+# THE COST, STATED PLAINLY. A whitelist produces work. Every legitimate
+# ISO 7816-4 or TR-03110 byte in library source needs one line of
+# justification: an inline `spec-cite` marker, which covers the ten lines after
+# it, or an allowlist entry naming the exact path and the exact value. Measured
+# on this repository when these rules were written: 48 markers across 17 source
+# files and 29 allowlist entries. That is friction by design — the alternative
+# is a library that accumulates unexplained bytes — but it means this gate's
+# strength depends on reviewers reading citations rather than initialling them.
+#
+# FORMAT — whitespace separated; for `wording` and `context` the last field may
+# contain spaces.
+#
+#   run       <rule> <minBytes> <passes> <pathRegex> [<originRegex>]
+#                              any byte run of <minBytes> or more, found by any
+#                              of <passes> (prefixed, decimal, barehex), in a
+#                              path matching <pathRegex>, in a record whose
+#                              origin matches <originRegex>. The origin field
+#                              is optional and defaults to every origin.
+#                              Citable.
+#   context   <rule> <regex>   a line matching <regex> that also carries any
+#                              byte-valued literal. Citable.
+#   wording   <rule> <regex>   a card-specific meaning written in prose.
+#   sequence  <rule> <hex>     a byte sequence that must never appear.
+#                              Unconditional: no citation exempts it.
+#   citable   <rule> <hex>     same, but a `spec-cite` marker or an allowlist
+#                              entry may exempt it.
+#   byte      <rule> <hex> <regex>
+#                              a single byte that matters only when the line
+#                              also matches <regex>.
+#
+# The last three kinds are for an external private denylist. THIS FILE MUST
+# NEVER USE THEM: they take a value, and a value in this file is the leak.
+#
+# Every rule is matched in EVERY spelling: 0x-prefixed, bare hex, spaced or
 # dashed hex, quoted hex, decimal, UInt8(n)/n.toByte() wrappers, octal, binary
-# and backslash escapes, whether written on one line or split across several.
+# and backslash escapes, whether written on one line or split across as many as
+# six.
 
-# ── File and directory identifiers ────────────────────────────────────────
-# These identify one card and have no generic meaning, so nothing exempts them.
-sequence  fileIdentifiers  [REDACTED]
 
-# ── Full command headers ──────────────────────────────────────────────────
-# Generic ISO 7816 / TR-03110 protocol, so a specification citation is allowed.
-citable   commandHeaders   [REDACTED]
+# ── Unexplained byte literals in library source ───────────────────────────
+# Two bytes is the floor because a file identifier is two bytes. The prefixed
+# and bare-hex passes are on: source is where a constant would be written
+# deliberately, in whatever spelling its author preferred.
+#
+# WHY THIS ONE IS SCOPED TO THE WORKING TREE AND THE OTHERS ARE NOT.
+# Its escape hatch is a `spec-cite` marker within ten lines. In the tree those
+# ten lines exist. In a diff they do not: the history scan reads ADDED lines
+# with their neighbours stripped, so a marker three lines above a byte array is
+# invisible and the rule fires on source that is, in the tree, correctly cited.
+# Measured on this repository: 144 findings against history, none answerable by
+# a citation, because the citation is not in the record. Every other rule below
+# runs against every origin, at a measured cost of zero or of entries that were
+# needed for the tree anyway.
+#
+# THE HOLE THIS LEAVES, STATED RATHER THAN HIDDEN: a byte run added to Swift
+# source in an old commit and later deleted is not seen by THIS rule. It is
+# still seen by the context and wording rules below, which are per-line and
+# need no surrounding context, and by any private denylist, which is
+# unconditional over every origin.
+run  unexplainedByteRun  2  prefixed,barehex  ^Sources/.*\.(swift|json)$  ^tree$
+# Three bytes for the DECIMAL pass, not two. A bare decimal pair in real source
+# is overwhelmingly two small integers; three or more adjacent byte-valued
+# numerals is data. The wound this gate was rewritten around — a four-byte path
+# written as a list of UInt8(n) wrappers — is caught at three.
+run  unexplainedByteRun  3  decimal           ^Sources/.*\.(swift|json)$  ^tree$
 
-# ── A status word given a card-specific meaning ───────────────────────────
-citable   statusWordOverride  [REDACTED]
-wording   statusWordOverride  card[\s_\-]*not[\s_\-]*activat
+# ── Byte literals in the profile schema ───────────────────────────────────
+# EVERY ORIGIN. The schema is the shape of a card profile, so it is the natural
+# hiding place for one, and it changes rarely enough that the history costs the
+# same entries as the tree. Measured: fifteen findings, all of them either an
+# invented example the schema publishes on purpose or a hex character class
+# that reads as a byte run, and the same fifteen in both the tree and history.
+run  schemaByteRun  2  prefixed,barehex  ^Schema/.*\.json$
+run  schemaByteRun  3  decimal           ^Schema/.*\.json$
 
-# ── Signing key references ────────────────────────────────────────────────
-# 0x[REDACTED] is also the success status word and 0x[REDACTED] is unremarkable, so these fire
-# only on a line that is demonstrably binding a key reference.
-byte  signingKeyRef  [REDACTED]  key[\s_\-]*ref|keyref|signing[\s_\-]*key|cardkeytype|key[\s_\-]*reference
+# ── The guard's own moving parts ──────────────────────────────────────────
+# EVERY ORIGIN, AND THIS IS THE RULE THIS INCIDENT BOUGHT. The file you are
+# reading is in scope. So is the engine, so is the script, so is the other
+# gate's allowlist. If a future rules file goes back to naming values, this
+# rule reports it — in the working tree and in every commit that ever carried
+# it. Measured at zero findings across tools/ once the values were gone from
+# this file and the engine's comments stopped quoting example byte runs.
+#
+# Two paths under tools/ never reach any rule, and they are excluded by
+# tools/no-card-constants.sh rather than here, because they are excluded from
+# EVERY rule and not merely from these: the fixture corpus, whose fixtures ARE
+# constants the engine is required to find, and the allowlist, which must name
+# every value it exempts. Both are still read by a private denylist supplied
+# through EIDKIT_EXTRA_RULES. The reasoning is written out in full on
+# EXCLUDED_RE in that script; it is the only exclusion in this gate and it is
+# printed on every run.
+run  guardByteRun  2  prefixed,barehex  ^tools/
+run  guardByteRun  3  decimal           ^tools/
 
-# ── PACE password references ──────────────────────────────────────────────
-# Single low bytes, meaningless alone. Require BOTH a credential name and a
-# key-reference token on the line.
-byte  paceKeyRef  [REDACTED]  (?=.*(?:\bmrz|\bcan|\bpin|\bpuk|\bcuk))(?=.*(?:key[\s_\-]*ref|keyref|key[\s_\-]*reference|pace[\s_\-]*key))
+# ── Unexplained byte literals in prose and in commit messages ─────────────
+# EVERY ORIGIN. `git rm` removes nothing from a published history and a commit
+# message is as published as a file. Three bytes, and the bare-hex pass is OFF:
+# prose is full of dates, versions, object identifiers and abbreviated commit
+# names, and a gate that fires on those is a gate people route around.
+# Measured at zero findings over this repository's prose and all 57 of its
+# commit messages, which makes it free.
+run  proseByteRun  3  prefixed,decimal  ^(COMMIT_MSG|docs/.*|.*\.md|war-council\.yaml|NOTICE)$
+
+# ── Lines that bind a card reference to a byte ────────────────────────────
+# EVERY PATH AND EVERY ORIGIN — these are per-line, so a diff line carries
+# everything they need. They name no value, so they fire for every card. The
+# denylist these replace spelled the same idea as two `byte` rules naming the
+# two real signing key references.
+context  keyReferenceBinding     key[\s_\-]*ref|keyref|key[\s_\-]*reference|signing[\s_\-]*key|pace[\s_\-]*key|password[\s_\-]*ref|cardkeytype
+context  fileIdentifierBinding   file[\s_\-]*identifier\s*[:=]|fileid\s*[:=]|\bfid\b\s*[:=]|dedicated[\s_\-]*file\s*[:=]|applet[\s_\-]*id|\baid\b\s*[:=]|elementary[\s_\-]*file\s*[:=]
+
+# The vocabulary of a card profile, which is the only document that carries
+# card constants in this design. This is the compensating control for Tests/,
+# which the `run` rules cannot reach: the test suite is a corpus of synthesised
+# and published known-answer vectors, measured at 740 byte-run findings that no
+# floor separates from card data, and 740 citations would be 740 rubber stamps.
+# A profile smuggled into a test fixture is caught by the shape of its KEYS
+# instead, which costs two findings across the whole repository.
+context  profileDataBinding      "(?:path|fileidentifier|fileid|aid|applet|dedicatedfile|elementaryfile|df|ef|id)"\s*:
+context  profileDataBinding      "(?:select|read|verify|mse|pso|command|apdu)"\s*:
+context  profileDataBinding      "(?:p1|p2|cla|ins|le|lc)"\s*:
+
+# ── A status word given a card-specific meaning, written as prose ─────────
+# No byte need appear for this to be card knowledge.
+wording  statusWordOverride  card[\s_\-]*(is[\s_\-]*)?not[\s_\-]*activat
+wording  statusWordOverride  (?:means|reinterpret\w*|actually means)[\s\w]{0,20}\bon this card\b
+
+# ── Card-specific meanings and nationalities named in prose ───────────────
+# The library is card-agnostic. Naming the issuer, the country or the applet of
+# a particular card in this repository is itself the leak, whether or not a
+# byte is present. Kept deliberately short and specific rather than a general
+# nationality list, which would fire on quoted specification titles.
+wording  namedCard  \b(?:citizen|signing|qualified)[\s_\-]*certificate[\s_\-]*(?:file|ef|df)\b
+wording  namedCard  \bpin[\s_\-]*activation[\s_\-]*(?:probe|check|file)\b

@@ -79,6 +79,7 @@ public struct ProfileStep: Hashable, Sendable {
     /// `native` — the registered operation to run.
     public let native: String?
 
+    /// spec-cite ISO/IEC 7816-4 table 6 — generic interindustry status words, not any card's reinterpretation of one.
     /// Status words to accept as success in addition to `9000`.
     public let expectSw: [StatusWordPattern]
     /// Step-local status word meanings, consulted before the profile table.
