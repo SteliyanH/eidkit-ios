@@ -55,8 +55,11 @@ public final class EIDReader {
     /// - Parameters:
     ///   - profile: the card description. Supplied by the host from its own
     ///     bundle; the library ships none and fetches none.
-    ///   - connection: how to reach a card. `NFCCardConnection` in an
-    ///     application; `DirectCardConnection` in a test.
+    ///   - connection: how to reach a card. `DirectCardConnection` over a
+    ///     transport the caller already holds — an `NFCCardTransport` built
+    ///     from a tag the host's own `NFCTagReaderSession` detected, or a stub
+    ///     in a test. The library does not own a reader session; see
+    ///     `docs/HOST-NFC-SESSION.md`.
     ///   - recordTranscripts: capture the logical APDU exchange. Transcripts
     ///     recorded from a real card must not be committed to this repository.
     public init(profile: CardProfile, connection: CardConnection, recordTranscripts: Bool = false) {

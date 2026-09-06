@@ -66,10 +66,11 @@ let package = Package(
             ],
             // Swift 6 language mode. The OpenSSL layer needed nothing: it is
             // OpaquePointer-based but every pointer is created, used and freed
-            // inside one function. CoreNFC needed one audited transfer, in
-            // NFCCardConnection, where a non-Sendable tag is handed from the
-            // delegate's queue to the awaiting task; the comment there is the
-            // argument. Nothing else in the library is shared mutable state.
+            // inside one function. CoreNFC needs nothing either, now that the
+            // library owns no reader session: NFCCardTransport is handed an
+            // NFCISO7816Tag the HOST already holds, so no non-Sendable tag
+            // crosses an executor boundary inside this package. Nothing in the
+            // library is shared mutable state.
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]
