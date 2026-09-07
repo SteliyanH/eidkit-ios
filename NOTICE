@@ -148,3 +148,14 @@ both its engine and this repository's own rules still fire.
   * ICAO Doc 9303
   * BSI TR-03110 and BSI TR-03111
   * BSI TR-SAC 1.01
+
+THE TEST SUITE CARRIES A KNOWN-ANSWER CORPUS DRAWN FROM PUBLISHED STANDARDS.
+Tests/EIDKitTests/Fixtures/spec-known-answer-vectors.json holds worked-example
+values from the documents above together with RFC 4493, RFC 5639, FIPS 186-4,
+NIST SP 800-38A and NIST SP 800-38B. Every entry names the document, the clause
+and the example it comes from, or names the independent implementation that
+computed it and the clause that computation implements. The entries that were
+not published were generated with BouncyCastle, which is used as a vector
+generator only and is not a dependency of this package. None of these values
+identifies any card; they are the same for every implementation of these
+standards.

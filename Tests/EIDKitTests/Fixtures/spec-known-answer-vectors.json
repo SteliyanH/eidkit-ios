@@ -1,0 +1,2098 @@
+{
+  "corpusVersion": 1,
+  "purpose": "Known-answer vectors for PACE, key derivation, secure messaging, AES-CMAC and the send sequence counter. Every entry names the document, the clause and the worked example it comes from, or records that it was computed by an independent implementation and which clause that computation implements.",
+  "documents": {
+    "icao9303p11": {
+      "title": "ICAO Doc 9303, Part 11: Security Mechanisms for MRTDs",
+      "edition": "Eighth Edition, 2021 (values unchanged from the Seventh Edition, 2015)"
+    },
+    "tr03110p3": {
+      "title": "BSI TR-03110 Part 3: Advanced Security Mechanisms for MRTDs - Common Specifications",
+      "edition": "Version 2.21"
+    },
+    "rfc4493": {
+      "title": "RFC 4493: The AES-CMAC Algorithm",
+      "edition": "June 2006"
+    },
+    "sp80038b": {
+      "title": "NIST SP 800-38B: Recommendation for Block Cipher Modes of Operation - the CMAC Mode for Authentication",
+      "edition": "October 2016 update"
+    },
+    "sp80038a": {
+      "title": "NIST SP 800-38A: Recommendation for Block Cipher Modes of Operation - Methods and Techniques",
+      "edition": "2001 Edition"
+    },
+    "rfc5639": {
+      "title": "RFC 5639: Elliptic Curve Cryptography (ECC) Brainpool Standard Curves and Curve Generation",
+      "edition": "March 2010"
+    },
+    "fips186": {
+      "title": "FIPS PUB 186-4: Digital Signature Standard (DSS)",
+      "edition": "July 2013"
+    }
+  },
+  "vectors": [
+    {
+      "vectorName": "cmac-aes128-len0",
+      "group": "aesCmac",
+      "document": "rfc4493",
+      "clause": "Section 4",
+      "example": "Subsection 4.1-4.4, Examples 1-4",
+      "provenance": "published+bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": ""
+      },
+      "expected": {
+        "macHex": "BB1D6929E95937287FA37D129B756746"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      }
+    },
+    {
+      "vectorName": "cmac-aes128-len16",
+      "group": "aesCmac",
+      "document": "rfc4493",
+      "clause": "Section 4",
+      "example": "Subsection 4.1-4.4, Examples 1-4",
+      "provenance": "published+bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172A"
+      },
+      "expected": {
+        "macHex": "070A16B46B4D4144F79BDD9DD04A287C"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      }
+    },
+    {
+      "vectorName": "cmac-aes128-len40",
+      "group": "aesCmac",
+      "document": "rfc4493",
+      "clause": "Section 4",
+      "example": "Subsection 4.1-4.4, Examples 1-4",
+      "provenance": "published+bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35CE411"
+      },
+      "expected": {
+        "macHex": "DFA66747DE9AE63030CA32611497C827"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      }
+    },
+    {
+      "vectorName": "cmac-aes128-len64",
+      "group": "aesCmac",
+      "document": "rfc4493",
+      "clause": "Section 4",
+      "example": "Subsection 4.1-4.4, Examples 1-4",
+      "provenance": "published+bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35CE411E5FBC1191A0A52EFF69F2445DF4F9B17AD2B417BE66C3710"
+      },
+      "expected": {
+        "macHex": "51F0BEBF7E3B9D92FC49741779363CFE"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      }
+    },
+    {
+      "vectorName": "cmac-aes192-len0",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Appendix D.2",
+      "example": "D.2 Mlen = 0, 128, 320, 512",
+      "provenance": "published+bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "8E73B0F7DA0E6452C810F32B809079E562F8EAD2522C6B7B",
+        "messageHex": ""
+      },
+      "expected": {
+        "macHex": "D17DDF46ADAACDE531CAC483DE7A9367"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      }
+    },
+    {
+      "vectorName": "cmac-aes192-len16",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Appendix D.2",
+      "example": "D.2 Mlen = 0, 128, 320, 512",
+      "provenance": "published+bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "8E73B0F7DA0E6452C810F32B809079E562F8EAD2522C6B7B",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172A"
+      },
+      "expected": {
+        "macHex": "9E99A7BF31E710900662F65E617C5184"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      }
+    },
+    {
+      "vectorName": "cmac-aes192-len40",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Appendix D.2",
+      "example": "D.2 Mlen = 0, 128, 320, 512",
+      "provenance": "published+bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "8E73B0F7DA0E6452C810F32B809079E562F8EAD2522C6B7B",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35CE411"
+      },
+      "expected": {
+        "macHex": "8A1DE5BE2EB31AAD089A82E6EE908B0E"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      }
+    },
+    {
+      "vectorName": "cmac-aes192-len64",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Appendix D.2",
+      "example": "D.2 Mlen = 0, 128, 320, 512",
+      "provenance": "published+bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "8E73B0F7DA0E6452C810F32B809079E562F8EAD2522C6B7B",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35CE411E5FBC1191A0A52EFF69F2445DF4F9B17AD2B417BE66C3710"
+      },
+      "expected": {
+        "macHex": "A1D5DF0EED790F794D77589659F39A11"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      }
+    },
+    {
+      "vectorName": "cmac-aes256-len0",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Appendix D.3",
+      "example": "D.3 Mlen = 0, 128, 320, 512",
+      "provenance": "published+bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "603DEB1015CA71BE2B73AEF0857D77811F352C073B6108D72D9810A30914DFF4",
+        "messageHex": ""
+      },
+      "expected": {
+        "macHex": "028962F61B7BF89EFC6B551F4667D983"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      }
+    },
+    {
+      "vectorName": "cmac-aes256-len16",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Appendix D.3",
+      "example": "D.3 Mlen = 0, 128, 320, 512",
+      "provenance": "published+bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "603DEB1015CA71BE2B73AEF0857D77811F352C073B6108D72D9810A30914DFF4",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172A"
+      },
+      "expected": {
+        "macHex": "28A7023F452E8F82BD4BF28D8C37C35C"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      }
+    },
+    {
+      "vectorName": "cmac-aes256-len40",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Appendix D.3",
+      "example": "D.3 Mlen = 0, 128, 320, 512",
+      "provenance": "published+bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "603DEB1015CA71BE2B73AEF0857D77811F352C073B6108D72D9810A30914DFF4",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35CE411"
+      },
+      "expected": {
+        "macHex": "AAF3D8F1DE5640C232F5B169B9C911E6"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      }
+    },
+    {
+      "vectorName": "cmac-aes256-len64",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Appendix D.3",
+      "example": "D.3 Mlen = 0, 128, 320, 512",
+      "provenance": "published+bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "603DEB1015CA71BE2B73AEF0857D77811F352C073B6108D72D9810A30914DFF4",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35CE411E5FBC1191A0A52EFF69F2445DF4F9B17AD2B417BE66C3710"
+      },
+      "expected": {
+        "macHex": "E1992190549F6ED5696A2C056C315410"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      }
+    },
+    {
+      "vectorName": "cmac-aes128-len1",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6B"
+      },
+      "expected": {
+        "macHex": "8E48C3C1D9F1C17C295C7AEFD232BB14"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len2",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1"
+      },
+      "expected": {
+        "macHex": "B8EF9A75AF3625479AF8F6CC41757F13"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len3",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BE"
+      },
+      "expected": {
+        "macHex": "E53568810B100566EE41539BA66B55AC"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len4",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE2"
+      },
+      "expected": {
+        "macHex": "71C5A229BA6DB8C471075AC5B9C64FFE"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len5",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E"
+      },
+      "expected": {
+        "macHex": "40C3FD878ABF000CFA9998B73980BC6C"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len6",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E40"
+      },
+      "expected": {
+        "macHex": "8E12AC79BC8237494CC761C79F91F29B"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len7",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F"
+      },
+      "expected": {
+        "macHex": "9ABC867939985E562479F0DC84562FD0"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len8",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96"
+      },
+      "expected": {
+        "macHex": "DC87CDCF77A2F1829E012C4D31AF2F8B"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len9",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E9"
+      },
+      "expected": {
+        "macHex": "A7F3A7D444E5A80DA475C0A1F5DC39EE"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len10",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D"
+      },
+      "expected": {
+        "macHex": "C1390A10AD5AA66D13DD5D85F5EE04AE"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len11",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E"
+      },
+      "expected": {
+        "macHex": "629C9A4ADC889EE0C4D44B260A90985C"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len12",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E11"
+      },
+      "expected": {
+        "macHex": "EAC4A2024677C814CB6D9DED89B2D6CB"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len13",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E1173"
+      },
+      "expected": {
+        "macHex": "ED80B9A7A5416CA0EAB552A413923CC4"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len14",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393"
+      },
+      "expected": {
+        "macHex": "6959FA8A5A028214C0E024117758C6E1"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len15",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E11739317"
+      },
+      "expected": {
+        "macHex": "F212D4C2154C8766DE60C18C98FA0C93"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len17",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE"
+      },
+      "expected": {
+        "macHex": "BC72CC168EC5A1434DCDB20BC1A2C2A4"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len18",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D"
+      },
+      "expected": {
+        "macHex": "0DCBAFC9889D99B319A3AED90CC61BFA"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len19",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A"
+      },
+      "expected": {
+        "macHex": "72675E5D1289F7F396166B1DD5E38149"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len20",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A57"
+      },
+      "expected": {
+        "macHex": "7D85449EA6EA19C823A7BF78837DFADE"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len21",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E"
+      },
+      "expected": {
+        "macHex": "ABA72DA56CF4B14988E3F21F6E775DB3"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len22",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03"
+      },
+      "expected": {
+        "macHex": "6E954C659F234C0051FF22584F3B737F"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len23",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC"
+      },
+      "expected": {
+        "macHex": "1772460B85FE29E317AB49A408F74BE4"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len24",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C"
+      },
+      "expected": {
+        "macHex": "C2CCF55ECF86A406D0E83CBBD9711E05"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len25",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9E"
+      },
+      "expected": {
+        "macHex": "7E23D0346F2293C32BA490725EF32735"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len26",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB7"
+      },
+      "expected": {
+        "macHex": "D065D2DD75AF0DB03FAB54F5A8B09C1C"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len27",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76F"
+      },
+      "expected": {
+        "macHex": "DC6F2CA017C426A7C8F0DE16ECB7F12C"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len28",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC"
+      },
+      "expected": {
+        "macHex": "C1F3F461BEAED06C6146DD67EEB1AF14"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len29",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45"
+      },
+      "expected": {
+        "macHex": "1BF4669455ED2A286E8DAF16BE033EF5"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len30",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF"
+      },
+      "expected": {
+        "macHex": "1583CA91BD068344D183082B47F2DF53"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len31",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E"
+      },
+      "expected": {
+        "macHex": "8A157ACFF517D21BCD6AB65CD014CC70"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len32",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E51"
+      },
+      "expected": {
+        "macHex": "CE0CBF1738F4DF6428B1D93BF12081C9"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len33",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130"
+      },
+      "expected": {
+        "macHex": "CB8006FD4B9A8313333943AD6EB92797"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len34",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C8"
+      },
+      "expected": {
+        "macHex": "B88641652AC7D213EADB0779FF105BB7"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len35",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C"
+      },
+      "expected": {
+        "macHex": "CE6BF6B14C9D6FEB85674DDBB035C1C2"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len36",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46"
+      },
+      "expected": {
+        "macHex": "7ADC9BE85D15253A2BEB45C1E4DB4978"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len37",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A3"
+      },
+      "expected": {
+        "macHex": "592A6E9E9A580710718C7B26FAEBC343"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len38",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35C"
+      },
+      "expected": {
+        "macHex": "50BCE05DE841870A2F104E1965DAB873"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len39",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35CE4"
+      },
+      "expected": {
+        "macHex": "2C17844C931C07951592730A34D0D9D2"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len41",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35CE411E5"
+      },
+      "expected": {
+        "macHex": "1F329C14232CCC494D81B5D87BF6DCC1"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len42",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35CE411E5FB"
+      },
+      "expected": {
+        "macHex": "17B09CABE50925EBD05AC5606683DBF3"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len43",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35CE411E5FBC1"
+      },
+      "expected": {
+        "macHex": "74FFBADF04B66D968B09F1E23D922661"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len44",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35CE411E5FBC119"
+      },
+      "expected": {
+        "macHex": "ED146491D5EEBD5A62CC2DC3C7AC4A33"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len45",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35CE411E5FBC1191A"
+      },
+      "expected": {
+        "macHex": "697CE82FA68D56028EE2417EA26E496B"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len46",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35CE411E5FBC1191A0A"
+      },
+      "expected": {
+        "macHex": "9F5B8768A6E9951E6D47A20B2CAD2E3A"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len47",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35CE411E5FBC1191A0A52"
+      },
+      "expected": {
+        "macHex": "DB0B68B95B3B6EACC1A20748E513B57E"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "cmac-aes128-len48",
+      "group": "aesCmac",
+      "document": "sp80038b",
+      "clause": "Section 6.2 (MAC Generation)",
+      "example": "not tabulated; message length between the published points",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "messageHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35CE411E5FBC1191A0A52EF"
+      },
+      "expected": {
+        "macHex": "C47C4D9D64588F67FB9DE6FE745D7FBF"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.crypto.macs.CMac over AESEngine"
+      },
+      "note": "Covers a partial final block and the block-boundary case at every length up to 48 bytes. RFC 4493 tabulates only 0, 16, 40 and 64."
+    },
+    {
+      "vectorName": "aes128-ecb-encrypt",
+      "group": "aesMode",
+      "document": "sp80038a",
+      "clause": "Appendix F.1.1",
+      "example": "ECB-AES128.Encrypt, blocks 1-4",
+      "provenance": "published",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "plainHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35CE411E5FBC1191A0A52EFF69F2445DF4F9B17AD2B417BE66C3710"
+      },
+      "expected": {
+        "cipherHex": "3AD77BB40D7A3660A89ECAF32466EF97F5D3D58503B9699DE785895A96FDBAAF43B1CD7F598ECE23881B00E3ED0306887B0C785E27E8AD3F8223207104725DD4"
+      }
+    },
+    {
+      "vectorName": "aes128-cbc-encrypt",
+      "group": "aesMode",
+      "document": "sp80038a",
+      "clause": "Appendix F.2.1",
+      "example": "CBC-AES128.Encrypt, blocks 1-4",
+      "provenance": "published",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "2B7E151628AED2A6ABF7158809CF4F3C",
+        "ivHex": "000102030405060708090A0B0C0D0E0F",
+        "plainHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35CE411E5FBC1191A0A52EFF69F2445DF4F9B17AD2B417BE66C3710"
+      },
+      "expected": {
+        "cipherHex": "7649ABAC8119B246CEE98E9B12E9197D5086CB9B507219EE95DB113A917678B273BED6B8E3C1743B7116E69E222295163FF1CAA1681FAC09120ECA307586E1A7"
+      }
+    },
+    {
+      "vectorName": "aes192-ecb-encrypt",
+      "group": "aesMode",
+      "document": "sp80038a",
+      "clause": "Appendix F.1.3",
+      "example": "ECB-AES192.Encrypt, blocks 1-4",
+      "provenance": "published",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "8E73B0F7DA0E6452C810F32B809079E562F8EAD2522C6B7B",
+        "plainHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35CE411E5FBC1191A0A52EFF69F2445DF4F9B17AD2B417BE66C3710"
+      },
+      "expected": {
+        "cipherHex": "BD334F1D6E45F25FF712A214571FA5CC974104846D0AD3AD7734ECB3ECEE4EEFEF7AFD2270E2E60ADCE0BA2FACE6444E9A4B41BA738D6C72FB16691603C18E0E"
+      }
+    },
+    {
+      "vectorName": "aes192-cbc-encrypt",
+      "group": "aesMode",
+      "document": "sp80038a",
+      "clause": "Appendix F.2.3",
+      "example": "CBC-AES192.Encrypt, blocks 1-4",
+      "provenance": "published",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "8E73B0F7DA0E6452C810F32B809079E562F8EAD2522C6B7B",
+        "ivHex": "000102030405060708090A0B0C0D0E0F",
+        "plainHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35CE411E5FBC1191A0A52EFF69F2445DF4F9B17AD2B417BE66C3710"
+      },
+      "expected": {
+        "cipherHex": "4F021DB243BC633D7178183A9FA071E8B4D9ADA9AD7DEDF4E5E738763F69145A571B242012FB7AE07FA9BAAC3DF102E008B0E27988598881D920A9E64F5615CD"
+      }
+    },
+    {
+      "vectorName": "aes256-ecb-encrypt",
+      "group": "aesMode",
+      "document": "sp80038a",
+      "clause": "Appendix F.1.5",
+      "example": "ECB-AES256.Encrypt, blocks 1-4",
+      "provenance": "published",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "603DEB1015CA71BE2B73AEF0857D77811F352C073B6108D72D9810A30914DFF4",
+        "plainHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35CE411E5FBC1191A0A52EFF69F2445DF4F9B17AD2B417BE66C3710"
+      },
+      "expected": {
+        "cipherHex": "F3EED1BDB5D2A03C064B5A7E3DB181F8591CCB10D410ED26DC5BA74A31362870B6ED21B99CA6F4F9F153E7B1BEAFED1D23304B7A39F9F3FF067D8D8F9E24ECC7"
+      }
+    },
+    {
+      "vectorName": "aes256-cbc-encrypt",
+      "group": "aesMode",
+      "document": "sp80038a",
+      "clause": "Appendix F.2.5",
+      "example": "CBC-AES256.Encrypt, blocks 1-4",
+      "provenance": "published",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "keyHex": "603DEB1015CA71BE2B73AEF0857D77811F352C073B6108D72D9810A30914DFF4",
+        "ivHex": "000102030405060708090A0B0C0D0E0F",
+        "plainHex": "6BC1BEE22E409F96E93D7E117393172AAE2D8A571E03AC9C9EB76FAC45AF8E5130C81C46A35CE411E5FBC1191A0A52EFF69F2445DF4F9B17AD2B417BE66C3710"
+      },
+      "expected": {
+        "cipherHex": "F58C4C04D6E5F1BA779EABFB5F7BFBD69CFC4E967EDB808D679F777BC6702C7D39F23369A9D9BACFA530E26304231461B2EB05E2C39BE9FCDA6C19078C6A9D1B"
+      }
+    },
+    {
+      "vectorName": "bac-kseed",
+      "group": "keyDerivation",
+      "document": "icao9303p11",
+      "clause": "Appendix D to Part 11, 'Derivation of Document Basic Access Keys'",
+      "example": "Worked example: Basic Access Control",
+      "provenance": "published",
+      "citationStatus": "document-and-example-verified; subsection number to confirm",
+      "inputs": {
+        "mrzInformation": "L898902C<369080619406236",
+        "digest": "SHA-1"
+      },
+      "expected": {
+        "seedHex": "239AB9CB282DAF66231DC5A4DF6BFBAE"
+      },
+      "note": "Kseed is the first 16 octets of SHA-1 over the MRZ information."
+    },
+    {
+      "vectorName": "bac-kenc",
+      "group": "keyDerivation",
+      "document": "icao9303p11",
+      "clause": "Appendix D to Part 11, 'Derivation of Document Basic Access Keys'",
+      "example": "Worked example: Basic Access Control",
+      "provenance": "published+bouncycastle",
+      "citationStatus": "document-and-example-verified; subsection number to confirm",
+      "inputs": {
+        "seedHex": "239AB9CB282DAF66231DC5A4DF6BFBAE",
+        "counter": 1,
+        "cipher": "DESede",
+        "keyBits": 128,
+        "digest": "SHA-1"
+      },
+      "expected": {
+        "beforeParityAdjustmentHex": "AB94FCEDF2664EDFB9B291F85D7F77F2",
+        "publishedHex": "AB94FDECF2674FDFB9B391F85D7F76F2"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "SHA1Digest over seed || counter"
+      },
+      "note": "ICAO 9303-11 9.7.1.1 ends with an explicit parity adjustment for 3DES keys. The published value is parity-adjusted; the digest prefix before that step is given so the two can be told apart."
+    },
+    {
+      "vectorName": "bac-kmac",
+      "group": "keyDerivation",
+      "document": "icao9303p11",
+      "clause": "Appendix D to Part 11, 'Derivation of Document Basic Access Keys'",
+      "example": "Worked example: Basic Access Control",
+      "provenance": "published+bouncycastle",
+      "citationStatus": "document-and-example-verified; subsection number to confirm",
+      "inputs": {
+        "seedHex": "239AB9CB282DAF66231DC5A4DF6BFBAE",
+        "counter": 2,
+        "cipher": "DESede",
+        "keyBits": 128,
+        "digest": "SHA-1"
+      },
+      "expected": {
+        "beforeParityAdjustmentHex": "7862D9ECE03C1BCD4D77089DCF131442",
+        "publishedHex": "7962D9ECE03D1ACD4C76089DCE131543"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "SHA1Digest over seed || counter"
+      },
+      "note": "ICAO 9303-11 9.7.1.1 ends with an explicit parity adjustment for 3DES keys. The published value is parity-adjusted; the digest prefix before that step is given so the two can be told apart."
+    },
+    {
+      "vectorName": "kdf-aes192-encryption",
+      "group": "keyDerivation",
+      "document": "tr03110p3",
+      "clause": "Section A.2.3 (Key Derivation Function); SHA-256 is prescribed for AES-192 and AES-256, SHA-1 for AES-128",
+      "example": "no worked example is published at this key length",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "seedHex": "28768D20701247DAE81804C9E780EDE582A9996DB4A315020B2733197DB84925",
+        "counter": 1,
+        "cipher": "AES",
+        "keyBits": 192,
+        "digest": "SHA-256"
+      },
+      "expected": {
+        "derivedHex": "8419651A9932A555FE20D96406746A82F750F4CCB3D6BE78"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "SHA256Digest over seed || counter, truncated to the key length"
+      },
+      "note": "The seed is the published PACE worked example's shared secret, re-derived at a key length the worked example does not use."
+    },
+    {
+      "vectorName": "kdf-aes192-mac",
+      "group": "keyDerivation",
+      "document": "tr03110p3",
+      "clause": "Section A.2.3 (Key Derivation Function); SHA-256 is prescribed for AES-192 and AES-256, SHA-1 for AES-128",
+      "example": "no worked example is published at this key length",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "seedHex": "28768D20701247DAE81804C9E780EDE582A9996DB4A315020B2733197DB84925",
+        "counter": 2,
+        "cipher": "AES",
+        "keyBits": 192,
+        "digest": "SHA-256"
+      },
+      "expected": {
+        "derivedHex": "AA35FDB8D201BC2FD2BD98550C6FE549568C5E769BE67F04"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "SHA256Digest over seed || counter, truncated to the key length"
+      },
+      "note": "The seed is the published PACE worked example's shared secret, re-derived at a key length the worked example does not use."
+    },
+    {
+      "vectorName": "kdf-aes256-encryption",
+      "group": "keyDerivation",
+      "document": "tr03110p3",
+      "clause": "Section A.2.3 (Key Derivation Function); SHA-256 is prescribed for AES-192 and AES-256, SHA-1 for AES-128",
+      "example": "no worked example is published at this key length",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "seedHex": "28768D20701247DAE81804C9E780EDE582A9996DB4A315020B2733197DB84925",
+        "counter": 1,
+        "cipher": "AES",
+        "keyBits": 256,
+        "digest": "SHA-256"
+      },
+      "expected": {
+        "derivedHex": "8419651A9932A555FE20D96406746A82F750F4CCB3D6BE786D4630BCC681BF0E"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "SHA256Digest over seed || counter, truncated to the key length"
+      },
+      "note": "The seed is the published PACE worked example's shared secret, re-derived at a key length the worked example does not use."
+    },
+    {
+      "vectorName": "kdf-aes256-mac",
+      "group": "keyDerivation",
+      "document": "tr03110p3",
+      "clause": "Section A.2.3 (Key Derivation Function); SHA-256 is prescribed for AES-192 and AES-256, SHA-1 for AES-128",
+      "example": "no worked example is published at this key length",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "seedHex": "28768D20701247DAE81804C9E780EDE582A9996DB4A315020B2733197DB84925",
+        "counter": 2,
+        "cipher": "AES",
+        "keyBits": 256,
+        "digest": "SHA-256"
+      },
+      "expected": {
+        "derivedHex": "AA35FDB8D201BC2FD2BD98550C6FE549568C5E769BE67F04733673B7C910A59F"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "SHA256Digest over seed || counter, truncated to the key length"
+      },
+      "note": "The seed is the published PACE worked example's shared secret, re-derived at a key length the worked example does not use."
+    },
+    {
+      "vectorName": "pace-password-seed",
+      "group": "keyDerivation",
+      "document": "tr03110p3",
+      "clause": "Section 3.4.1 (Generic Mapping) and Section A.2.3 (key derivation); the same example is reproduced in ICAO Doc 9303 Part 11, Appendix G to Part 11",
+      "example": "Worked example: PACE-ECDH-GM-AES-CBC-CMAC-128 over BrainpoolP256r1",
+      "provenance": "published",
+      "citationStatus": "document-and-example-verified; appendix letter to confirm",
+      "inputs": {
+        "mrzInformation": "T22000129364081251010318",
+        "digest": "SHA-1"
+      },
+      "expected": {
+        "seedHex": "7E2D2A41C74EA0B38CD36F863939BFA8E9032AAD"
+      }
+    },
+    {
+      "vectorName": "pace-password-key",
+      "group": "keyDerivation",
+      "document": "tr03110p3",
+      "clause": "Section 3.4.1 (Generic Mapping) and Section A.2.3 (key derivation); the same example is reproduced in ICAO Doc 9303 Part 11, Appendix G to Part 11",
+      "example": "Worked example: PACE-ECDH-GM-AES-CBC-CMAC-128 over BrainpoolP256r1",
+      "provenance": "published+bouncycastle",
+      "citationStatus": "document-and-example-verified; appendix letter to confirm",
+      "inputs": {
+        "seedHex": "7E2D2A41C74EA0B38CD36F863939BFA8E9032AAD",
+        "counter": 3,
+        "cipher": "AES",
+        "keyBits": 128,
+        "digest": "SHA-1"
+      },
+      "expected": {
+        "derivedHex": "89DED1B26624EC1E634C1989302849DD"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "SHA1Digest over seed || counter"
+      }
+    },
+    {
+      "vectorName": "pace-encrypted-nonce",
+      "group": "paceNonce",
+      "document": "tr03110p3",
+      "clause": "Section 3.2.1 (PACE step 1, Encrypted Nonce); Section 3.4.1 (Generic Mapping) and Section A.2.3 (key derivation); the same example is reproduced in ICAO Doc 9303 Part 11, Appendix G to Part 11",
+      "example": "Worked example: PACE-ECDH-GM-AES-CBC-CMAC-128 over BrainpoolP256r1",
+      "provenance": "published",
+      "citationStatus": "document-and-example-verified; appendix letter to confirm",
+      "inputs": {
+        "passwordKeyHex": "89DED1B26624EC1E634C1989302849DD",
+        "nonceHex": "3F00C4D39D153F2B2A214A078D899B22",
+        "cipher": "AES-128-CBC",
+        "ivHex": "00000000000000000000000000000000"
+      },
+      "expected": {
+        "encryptedNonceHex": "95A3A016522EE98D01E76CB6B98B42C3"
+      },
+      "note": "The card sends z; the terminal recovers s by decrypting with a zero IV."
+    },
+    {
+      "vectorName": "pace-mapping-brainpoolP256r1",
+      "group": "paceGenericMapping",
+      "document": "tr03110p3",
+      "clause": "Section 3.4.1 (Generic Mapping) and Section A.2.3 (key derivation); the same example is reproduced in ICAO Doc 9303 Part 11, Appendix G to Part 11",
+      "example": "Worked example: PACE-ECDH-GM-AES-CBC-CMAC-128 over BrainpoolP256r1",
+      "provenance": "published+bouncycastle",
+      "citationStatus": "document-and-example-verified; appendix letter to confirm",
+      "inputs": {
+        "curve": "brainpoolP256r1",
+        "domainParameterIdentifier": 13,
+        "terminalMappingScalarHex": "7F4EF07B9EA82FD78AD689B38D0BC78CF21F249D953BC46F4C6E19259C010F99",
+        "chipMappingPublicPointHex": "04824FBA91C9CBE26BEF53A0EBE7342A3BF178CEA9F45DE0B70AA601651FBA3F5730D8C879AAA9C9F73991E61B58F4D52EB87A0A0C709A49DC63719363CCD13C54",
+        "nonceHex": "3F00C4D39D153F2B2A214A078D899B22"
+      },
+      "expected": {
+        "terminalMappingPublicPointHex": "047ACF3EFC982EC45565A4B155129EFBC74650DCBFA6362D896FC70262E0C2CC5E544552DCB6725218799115B55C9BAA6D9F6BC3A9618E70C25AF71777A9C4922D",
+        "sharedMappingPointHex": "0460332EF2450B5D247EF6D3868397D398852ED6E8CAF6FFEEF6BF85CA57057FD50840CA7415BAF3E43BD414D35AA4608B93A2CAF3A4E3EA4E82C9C13D03EB7181",
+        "mappedGeneratorHex": "048CED63C91426D4F0EB1435E7CB1D74A46723A0AF21C89634F65A9AE87A9265E28C879506743F8611AC33645C5B985C80B5F09A0B83407C1B6A4D857AE76FE522",
+        "standardGeneratorHex": "048BD2AEB9CB7E57CB2C4B482FFC81B7AFB9DE27E1E3BD23C23A4453BD9ACE3262547EF835C3DAC4FD97F8461A14611DC9C27745132DED8E545C1D54C72F046997"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.math.ec.ECPoint multiply/add"
+      },
+      "note": "Generic Mapping: G' = s.G + H, where H is the mapping shared point."
+    },
+    {
+      "vectorName": "pace-agreement-brainpoolP256r1",
+      "group": "paceKeyAgreement",
+      "document": "tr03110p3",
+      "clause": "Section 3.4.1 (Generic Mapping) and Section A.2.3 (key derivation); the same example is reproduced in ICAO Doc 9303 Part 11, Appendix G to Part 11",
+      "example": "Worked example: PACE-ECDH-GM-AES-CBC-CMAC-128 over BrainpoolP256r1",
+      "provenance": "published+bouncycastle",
+      "citationStatus": "document-and-example-verified; appendix letter to confirm",
+      "inputs": {
+        "curve": "brainpoolP256r1",
+        "mappedGeneratorHex": "048CED63C91426D4F0EB1435E7CB1D74A46723A0AF21C89634F65A9AE87A9265E28C879506743F8611AC33645C5B985C80B5F09A0B83407C1B6A4D857AE76FE522",
+        "terminalScalarHex": "A73FB703AC1436A18E0CFA5ABB3F7BEC7A070E7A6788486BEE230C4A22762595",
+        "chipScalarHex": "107CF58696EF6155053340FD633392BA81909DF7B9706F226F32086C7AFF974A"
+      },
+      "expected": {
+        "terminalPublicPointHex": "042DB7A64C0355044EC9DF190514C625CBA2CEA48754887122F3A5EF0D5EDD301C3556F3B3B186DF10B857B58F6A7EB80F20BA5DC7BE1D43D9BF850149FBB36462",
+        "chipPublicPointHex": "049E880F842905B8B3181F7AF7CAA9F0EFB743847F44A306D2D28C1D9EC65DF6DB7764B22277A2EDDC3C265A9F018F9CB852E111B768B326904B59A0193776F094",
+        "sharedSecretHex": "28768D20701247DAE81804C9E780EDE582A9996DB4A315020B2733197DB84925",
+        "sessionEncHex": "F5F0E35C0D7161EE6724EE513A0D9A7F",
+        "sessionMacHex": "FE251C7858B356B24514B3BD5F4297D1"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "ECPoint.multiply + SHA1Digest"
+      },
+      "note": "The shared secret is the x-coordinate of the agreed point only."
+    },
+    {
+      "vectorName": "pace-token-T_PCD-brainpoolP256r1",
+      "group": "paceAuthenticationToken",
+      "document": "tr03110p3",
+      "clause": "Section 3.4.3 (Authentication Token) and Section D.3.4 (encoding of the public key data object); Section 3.4.1 (Generic Mapping) and Section A.2.3 (key derivation); the same example is reproduced in ICAO Doc 9303 Part 11, Appendix G to Part 11",
+      "example": "Worked example: PACE-ECDH-GM-AES-CBC-CMAC-128 over BrainpoolP256r1",
+      "provenance": "published+bouncycastle",
+      "citationStatus": "document-and-example-verified; appendix letter to confirm",
+      "inputs": {
+        "curve": "brainpoolP256r1",
+        "objectIdentifier": "0.4.0.127.0.7.2.2.4.2.2",
+        "peerPublicPointHex": "049E880F842905B8B3181F7AF7CAA9F0EFB743847F44A306D2D28C1D9EC65DF6DB7764B22277A2EDDC3C265A9F018F9CB852E111B768B326904B59A0193776F094",
+        "sessionMacHex": "FE251C7858B356B24514B3BD5F4297D1"
+      },
+      "expected": {
+        "tokenInputHex": "7F494F060A04007F000702020402028641049E880F842905B8B3181F7AF7CAA9F0EFB743847F44A306D2D28C1D9EC65DF6DB7764B22277A2EDDC3C265A9F018F9CB852E111B768B326904B59A0193776F094",
+        "tokenHex": "C2B0BD78D94BA866"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "CMac over AESEngine, truncated to 8 octets"
+      },
+      "note": "The token is a MAC over the OTHER party's ephemeral public key, encoded as 7F49 { 06 OID, 86 point }, truncated to its 8 leading octets."
+    },
+    {
+      "vectorName": "pace-token-T_PICC-brainpoolP256r1",
+      "group": "paceAuthenticationToken",
+      "document": "tr03110p3",
+      "clause": "Section 3.4.3 (Authentication Token) and Section D.3.4 (encoding of the public key data object); Section 3.4.1 (Generic Mapping) and Section A.2.3 (key derivation); the same example is reproduced in ICAO Doc 9303 Part 11, Appendix G to Part 11",
+      "example": "Worked example: PACE-ECDH-GM-AES-CBC-CMAC-128 over BrainpoolP256r1",
+      "provenance": "published+bouncycastle",
+      "citationStatus": "document-and-example-verified; appendix letter to confirm",
+      "inputs": {
+        "curve": "brainpoolP256r1",
+        "objectIdentifier": "0.4.0.127.0.7.2.2.4.2.2",
+        "peerPublicPointHex": "042DB7A64C0355044EC9DF190514C625CBA2CEA48754887122F3A5EF0D5EDD301C3556F3B3B186DF10B857B58F6A7EB80F20BA5DC7BE1D43D9BF850149FBB36462",
+        "sessionMacHex": "FE251C7858B356B24514B3BD5F4297D1"
+      },
+      "expected": {
+        "tokenInputHex": "7F494F060A04007F000702020402028641042DB7A64C0355044EC9DF190514C625CBA2CEA48754887122F3A5EF0D5EDD301C3556F3B3B186DF10B857B58F6A7EB80F20BA5DC7BE1D43D9BF850149FBB36462",
+        "tokenHex": "3ABB9674BCE93C08"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "CMac over AESEngine, truncated to 8 octets"
+      },
+      "note": "The token is a MAC over the OTHER party's ephemeral public key, encoded as 7F49 { 06 OID, 86 point }, truncated to its 8 leading octets."
+    },
+    {
+      "vectorName": "pace-mapping-prime256v1",
+      "group": "paceGenericMapping",
+      "document": "tr03110p3",
+      "clause": "Section 3.4.1 (Generic Mapping); domain parameter identifier for NIST P-256 in Table 6 of Section A.2.1.1",
+      "example": "no published worked example on this curve; the same procedure re-run over NIST P-256",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "curve": "prime256v1",
+        "domainParameterIdentifier": 12,
+        "terminalMappingScalarHex": "7F4EF07B9EA82FD78AD689B38D0BC78CF21F249D953BC46F4C6E19259C010F99",
+        "chipMappingPublicPointHex": "04EF57B13EB4BF0AFC7E15D92DD1A40527C13D53BDB13A25765CD4A874F034C9678F5959518D20367203EF856F6BBC375C821A2BC7BA4DC083E31FF4148BE2A2A0",
+        "nonceHex": "3F00C4D39D153F2B2A214A078D899B22"
+      },
+      "expected": {
+        "terminalMappingPublicPointHex": "04C50F30122FB99326322B1BEB6993308A6819C364145C3ACF6C33C5452923BA0FB62495042E0C16EB7D47AFFFA6F8FAE8DF42B6A7FD79458AE62902A09A2CDB4D",
+        "sharedMappingPointHex": "04A3A0C3829E7D7429BE5EE63892164BB2DF3E4AC63592F217B546E386F191EEC268F5CEB41E55AD8DB0FF56A13B801665D0DCD6C7D218E93432FA655D2F23481D",
+        "mappedGeneratorHex": "046D7CEF4C35923D8BCAD9A526968C7B145E3112A18AAFEB75F25D4BAB73B3ADA6CFB376AB6B09C7C6703A7F3480B057B4E9DF2C5193777FB8BA69D91DEB4897E3",
+        "standardGeneratorHex": "046B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C2964FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "org.bouncycastle.math.ec.ECPoint multiply/add"
+      },
+      "note": "Generic Mapping: G' = s.G + H, where H is the mapping shared point."
+    },
+    {
+      "vectorName": "pace-agreement-prime256v1",
+      "group": "paceKeyAgreement",
+      "document": "tr03110p3",
+      "clause": "Section 3.4.1 (Generic Mapping); domain parameter identifier for NIST P-256 in Table 6 of Section A.2.1.1",
+      "example": "no published worked example on this curve; the same procedure re-run over NIST P-256",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "curve": "prime256v1",
+        "mappedGeneratorHex": "046D7CEF4C35923D8BCAD9A526968C7B145E3112A18AAFEB75F25D4BAB73B3ADA6CFB376AB6B09C7C6703A7F3480B057B4E9DF2C5193777FB8BA69D91DEB4897E3",
+        "terminalScalarHex": "A73FB703AC1436A18E0CFA5ABB3F7BEC7A070E7A6788486BEE230C4A22762595",
+        "chipScalarHex": "107CF58696EF6155053340FD633392BA81909DF7B9706F226F32086C7AFF974A"
+      },
+      "expected": {
+        "terminalPublicPointHex": "0418EB5F8A00216A761167FCB7EDF546052184DE8ABDDCE10C2B61C97570570F600E6E871F8325C810A64CE732EC739FFDD6889DF69364CE0C2C581B481563E196",
+        "chipPublicPointHex": "048CB3F28B14297F3C9EEDA7A131C98F88CBBFE0B01CB1B1D9C25208F5CE38E87CD5883007A92BC6DE538EE43BAA554E48636EF112CE2D386FF9B3A9E325FBCA18",
+        "sharedSecretHex": "AAE983231B4461A626E7CEFBEB8837502A280D25C52E14343E3628F186CC9001",
+        "sessionEncHex": "C66940FFC1E95FAC0D3ACE07D0A1C180",
+        "sessionMacHex": "255F193D25E382ABF96AF382F67FA0D8"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "ECPoint.multiply + SHA1Digest"
+      },
+      "note": "The shared secret is the x-coordinate of the agreed point only."
+    },
+    {
+      "vectorName": "pace-token-T_PCD-prime256v1",
+      "group": "paceAuthenticationToken",
+      "document": "tr03110p3",
+      "clause": "Section 3.4.3 (Authentication Token) and Section D.3.4 (encoding of the public key data object); Section 3.4.1 (Generic Mapping); domain parameter identifier for NIST P-256 in Table 6 of Section A.2.1.1",
+      "example": "no published worked example on this curve; the same procedure re-run over NIST P-256",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "curve": "prime256v1",
+        "objectIdentifier": "0.4.0.127.0.7.2.2.4.2.2",
+        "peerPublicPointHex": "048CB3F28B14297F3C9EEDA7A131C98F88CBBFE0B01CB1B1D9C25208F5CE38E87CD5883007A92BC6DE538EE43BAA554E48636EF112CE2D386FF9B3A9E325FBCA18",
+        "sessionMacHex": "255F193D25E382ABF96AF382F67FA0D8"
+      },
+      "expected": {
+        "tokenInputHex": "7F494F060A04007F000702020402028641048CB3F28B14297F3C9EEDA7A131C98F88CBBFE0B01CB1B1D9C25208F5CE38E87CD5883007A92BC6DE538EE43BAA554E48636EF112CE2D386FF9B3A9E325FBCA18",
+        "tokenHex": "DAD3ADB8048CF5E5"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "CMac over AESEngine, truncated to 8 octets"
+      },
+      "note": "The token is a MAC over the OTHER party's ephemeral public key, encoded as 7F49 { 06 OID, 86 point }, truncated to its 8 leading octets."
+    },
+    {
+      "vectorName": "pace-token-T_PICC-prime256v1",
+      "group": "paceAuthenticationToken",
+      "document": "tr03110p3",
+      "clause": "Section 3.4.3 (Authentication Token) and Section D.3.4 (encoding of the public key data object); Section 3.4.1 (Generic Mapping); domain parameter identifier for NIST P-256 in Table 6 of Section A.2.1.1",
+      "example": "no published worked example on this curve; the same procedure re-run over NIST P-256",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "curve": "prime256v1",
+        "objectIdentifier": "0.4.0.127.0.7.2.2.4.2.2",
+        "peerPublicPointHex": "0418EB5F8A00216A761167FCB7EDF546052184DE8ABDDCE10C2B61C97570570F600E6E871F8325C810A64CE732EC739FFDD6889DF69364CE0C2C581B481563E196",
+        "sessionMacHex": "255F193D25E382ABF96AF382F67FA0D8"
+      },
+      "expected": {
+        "tokenInputHex": "7F494F060A04007F0007020204020286410418EB5F8A00216A761167FCB7EDF546052184DE8ABDDCE10C2B61C97570570F600E6E871F8325C810A64CE732EC739FFDD6889DF69364CE0C2C581B481563E196",
+        "tokenHex": "FB0286E4EA366EC2"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "CMac over AESEngine, truncated to 8 octets"
+      },
+      "note": "The token is a MAC over the OTHER party's ephemeral public key, encoded as 7F49 { 06 OID, 86 point }, truncated to its 8 leading octets."
+    },
+    {
+      "vectorName": "sm-3des-initial-counter",
+      "group": "sendSequenceCounter",
+      "document": "icao9303p11",
+      "clause": "Appendix D to Part 11, 'Secure Messaging'",
+      "example": "Worked example: Basic Access Control",
+      "provenance": "published",
+      "citationStatus": "document-and-example-verified; subsection number to confirm",
+      "inputs": {
+        "algorithm": "3DES"
+      },
+      "expected": {
+        "counterHex": "887022120C06C226"
+      },
+      "note": "The counter is incremented before the command and again before the response."
+    },
+    {
+      "vectorName": "sm-3des-select",
+      "group": "secureMessaging3DES",
+      "document": "icao9303p11",
+      "clause": "Appendix D to Part 11, 'Secure Messaging'",
+      "example": "Worked example: Basic Access Control",
+      "provenance": "published",
+      "citationStatus": "document-and-example-verified; subsection number to confirm",
+      "inputs": {
+        "sessionEncHex": "979EC13B1CBFE9DCD01AB0FED307EAE5",
+        "sessionMacHex": "F1CB1F1FB5ADF208806B89DC579DC1F8",
+        "counterBeforeCommandHex": "887022120C06C227",
+        "plainCommandHex": "00A4020C02011E",
+        "commandBodyHex": "011E",
+        "expectedLengthValue": -1
+      },
+      "expected": {
+        "protectedCommandHex": "0CA4020C158709016375432908C044F68E08BF8B92D635FF24F800",
+        "counterBeforeResponseHex": "887022120C06C228",
+        "protectedResponseHex": "990290008E08FA855A5D4C50A8ED",
+        "responseStatusHex": "9000",
+        "recoveredResponseDataHex": ""
+      },
+      "note": "Full protect and unprotect round trip with 3DES and the retail MAC."
+    },
+    {
+      "vectorName": "sm-3des-readFirst",
+      "group": "secureMessaging3DES",
+      "document": "icao9303p11",
+      "clause": "Appendix D to Part 11, 'Secure Messaging'",
+      "example": "Worked example: Basic Access Control",
+      "provenance": "published",
+      "citationStatus": "document-and-example-verified; subsection number to confirm",
+      "inputs": {
+        "sessionEncHex": "979EC13B1CBFE9DCD01AB0FED307EAE5",
+        "sessionMacHex": "F1CB1F1FB5ADF208806B89DC579DC1F8",
+        "counterBeforeCommandHex": "887022120C06C229",
+        "plainCommandHex": "00B0000004",
+        "commandBodyHex": "",
+        "expectedLengthValue": 4
+      },
+      "expected": {
+        "protectedCommandHex": "0CB000000D9701048E08ED6705417E96BA5500",
+        "counterBeforeResponseHex": "887022120C06C22A",
+        "protectedResponseHex": "8709019FF0EC34F9922651990290008E08AD55CC17140B2DED",
+        "responseStatusHex": "9000",
+        "recoveredResponseDataHex": "60145F01"
+      },
+      "note": "Full protect and unprotect round trip with 3DES and the retail MAC."
+    },
+    {
+      "vectorName": "sm-3des-readNext",
+      "group": "secureMessaging3DES",
+      "document": "icao9303p11",
+      "clause": "Appendix D to Part 11, 'Secure Messaging'",
+      "example": "Worked example: Basic Access Control",
+      "provenance": "published",
+      "citationStatus": "document-and-example-verified; subsection number to confirm",
+      "inputs": {
+        "sessionEncHex": "979EC13B1CBFE9DCD01AB0FED307EAE5",
+        "sessionMacHex": "F1CB1F1FB5ADF208806B89DC579DC1F8",
+        "counterBeforeCommandHex": "887022120C06C22B",
+        "plainCommandHex": "00B0000412",
+        "commandBodyHex": "",
+        "expectedLengthValue": 18
+      },
+      "expected": {
+        "protectedCommandHex": "0CB000040D9701128E082EA28A70F3C7B53500",
+        "counterBeforeResponseHex": "887022120C06C22C",
+        "protectedResponseHex": "871901FB9235F4E4037F2327DCC8964F1F9B8C30F42C8E2FFF224A990290008E08C8B2787EAEA07D74",
+        "responseStatusHex": "9000",
+        "recoveredResponseDataHex": "04303130365F36063034303030305C026175"
+      },
+      "note": "Full protect and unprotect round trip with 3DES and the retail MAC."
+    },
+    {
+      "vectorName": "sm-aes-iv-counter1",
+      "group": "secureMessagingAES",
+      "document": "icao9303p11",
+      "clause": "Section 9.8.6.1 (Encryption of the command data); the initialisation vector is the counter encrypted in ECB mode under the session encryption key",
+      "example": "no published worked example for AES secure messaging",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "sessionEncHex": "F5F0E35C0D7161EE6724EE513A0D9A7F",
+        "counterHex": "00000000000000000000000000000001"
+      },
+      "expected": {
+        "ivHex": "D1CF7FA98B424030D5183A196CB23B94"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "AESEngine in ECB mode over the 16-octet counter"
+      },
+      "note": "The session keys are the published PACE worked example's; the AES secure messaging values built on them are not themselves published."
+    },
+    {
+      "vectorName": "sm-aes-iv-counter2",
+      "group": "secureMessagingAES",
+      "document": "icao9303p11",
+      "clause": "Section 9.8.6.1 (Encryption of the command data); the initialisation vector is the counter encrypted in ECB mode under the session encryption key",
+      "example": "no published worked example for AES secure messaging",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "sessionEncHex": "F5F0E35C0D7161EE6724EE513A0D9A7F",
+        "counterHex": "00000000000000000000000000000002"
+      },
+      "expected": {
+        "ivHex": "D5436998747A942CA35E9BAEC2EA22F3"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "AESEngine in ECB mode over the 16-octet counter"
+      },
+      "note": "The session keys are the published PACE worked example's; the AES secure messaging values built on them are not themselves published."
+    },
+    {
+      "vectorName": "sm-aes-iv-counter3",
+      "group": "secureMessagingAES",
+      "document": "icao9303p11",
+      "clause": "Section 9.8.6.1 (Encryption of the command data); the initialisation vector is the counter encrypted in ECB mode under the session encryption key",
+      "example": "no published worked example for AES secure messaging",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "sessionEncHex": "F5F0E35C0D7161EE6724EE513A0D9A7F",
+        "counterHex": "00000000000000000000000000000003"
+      },
+      "expected": {
+        "ivHex": "D7A5993ED6ECDA4C6EF34494AF5C4C69"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "AESEngine in ECB mode over the 16-octet counter"
+      },
+      "note": "The session keys are the published PACE worked example's; the AES secure messaging values built on them are not themselves published."
+    },
+    {
+      "vectorName": "sm-aes-iv-counter4",
+      "group": "secureMessagingAES",
+      "document": "icao9303p11",
+      "clause": "Section 9.8.6.1 (Encryption of the command data); the initialisation vector is the counter encrypted in ECB mode under the session encryption key",
+      "example": "no published worked example for AES secure messaging",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "sessionEncHex": "F5F0E35C0D7161EE6724EE513A0D9A7F",
+        "counterHex": "00000000000000000000000000000004"
+      },
+      "expected": {
+        "ivHex": "1F6CF237A6D40C7728CF9BADC9CB8798"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "AESEngine in ECB mode over the 16-octet counter"
+      },
+      "note": "The session keys are the published PACE worked example's; the AES secure messaging values built on them are not themselves published."
+    },
+    {
+      "vectorName": "sm-aes-protect",
+      "group": "secureMessagingAES",
+      "document": "icao9303p11",
+      "clause": "Section 9.8.6 (Secure messaging with AES); Section 9.8.3 (DO'87'), 9.8.5 (DO'8E')",
+      "example": "no published worked example for AES secure messaging",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "sessionEncHex": "F5F0E35C0D7161EE6724EE513A0D9A7F",
+        "sessionMacHex": "FE251C7858B356B24514B3BD5F4297D1",
+        "counterBeforeCommandHex": "00000000000000000000000000000001",
+        "plainCommandHex": "00A4020C02011E",
+        "commandBodyHex": "011E",
+        "expectedLengthValue": -1
+      },
+      "expected": {
+        "protectedCommandHex": "0CA4020C1D871101EE0E4724F4465C1BE9C2F73ABDD73A3D8E08835D1B54575C955F00"
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "AESEngine CBC + CMac, truncated to 8 octets"
+      }
+    },
+    {
+      "vectorName": "sm-aes-unprotect",
+      "group": "secureMessagingAES",
+      "document": "icao9303p11",
+      "clause": "Section 9.8.6 (Secure messaging with AES); Section 9.8.4 (DO'99'), 9.8.5 (DO'8E')",
+      "example": "no published worked example for AES secure messaging",
+      "provenance": "bouncycastle",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "sessionMacHex": "FE251C7858B356B24514B3BD5F4297D1",
+        "counterBeforeResponseHex": "00000000000000000000000000000002"
+      },
+      "expected": {
+        "protectedResponseHex": "990290008E08BEA7B381C494A079",
+        "responseStatusHex": "9000",
+        "recoveredResponseDataHex": ""
+      },
+      "generator": {
+        "tool": "BouncyCastle",
+        "version": "1.85.2",
+        "api": "CMac over AESEngine, truncated to 8 octets"
+      }
+    },
+    {
+      "vectorName": "curve-brainpoolP256r1",
+      "group": "curveParameters",
+      "document": "rfc5639",
+      "clause": "Section 3.4",
+      "example": "brainpoolP256r1",
+      "provenance": "published",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "curve": "brainpoolP256r1"
+      },
+      "expected": {
+        "generatorHex": "048BD2AEB9CB7E57CB2C4B482FFC81B7AFB9DE27E1E3BD23C23A4453BD9ACE3262547EF835C3DAC4FD97F8461A14611DC9C27745132DED8E545C1D54C72F046997",
+        "orderHex": "A9FB57DBA1EEA9BC3E660A909D838D718C397AA3B561A6F7901E0E82974856A7"
+      }
+    },
+    {
+      "vectorName": "curve-prime256v1",
+      "group": "curveParameters",
+      "document": "fips186",
+      "clause": "Appendix D.1.2.3",
+      "example": "Curve P-256",
+      "provenance": "published",
+      "citationStatus": "clause-cited",
+      "inputs": {
+        "curve": "prime256v1"
+      },
+      "expected": {
+        "generatorHex": "046B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C2964FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5",
+        "orderHex": "FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551"
+      }
+    }
+  ]
+}

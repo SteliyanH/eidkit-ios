@@ -22,8 +22,9 @@
 # fails unless BOTH lines are present AND both counts meet a floor.
 #
 # RAISE THESE FLOORS WHEN YOU ADD TESTS, so they keep meaning something.
-# They are set well below the counts actually measured on 2026-09-06 (52
-# XCTest / 184 Swift Testing — see war-council.yaml) so ordinary growth of
+# They are set well below the counts actually measured on 2026-09-07 (54
+# XCTest / 210 Swift Testing, the Swift Testing half raised from 184 by the
+# specification known-answer corpus) so ordinary growth of
 # the suite never trips this script, but a silent collapse of most of a
 # runner's tests still does. If you deliberately remove tests and the floor
 # fires, lower it here and say in the commit why the new, lower count is
@@ -38,7 +39,7 @@
 set -uo pipefail
 
 XCTEST_FLOOR=40
-SWIFT_TESTING_FLOOR=150
+SWIFT_TESTING_FLOOR=175
 
 LOG="${1:-}"
 if [[ -z "$LOG" ]]; then
