@@ -238,4 +238,107 @@ struct SpecReimplementationTests {
             #expect(tripleDESEncrypt(key: desKey, message: ragged, iv: desIV).isEmpty, "\(length) octets")
         }
     }
+
+    // MARK: - The key derivation function
+
+    /// spec-cite ICAO Doc 9303 part 11 9.7.1 and BSI TR-03110 part 3 A.2.3 —
+    /// KDF(K, [r], c) = H(K ‖ [r] ‖ c), where c is a 32-bit unsigned integer in
+    /// BIG-ENDIAN order.
+    ///
+    /// The corpus pins the answers at counters 1, 2 and 3, where three of the
+    /// four counter octets are zero. That means it cannot tell a four-octet
+    /// big-endian counter from a one-octet counter with three zeros in front of
+    /// it, nor from several other encodings that agree on the first three
+    /// counters and on nothing else. This recomputes the derivation from the
+    /// clause, over a random seed the corpus never saw, with the concatenation
+    /// spelled out in the test.
+    @Test
+    func theDerivationIsTheDigestOfTheSeedAndAFourOctetBigEndianCounter() throws {
+        let generator = SecureMessagingSessionKeyGenerator()
+        let seed = (0..<32).map { UInt8($0 &* 7 &+ 11) }
+
+        for (mode, counter) in [(SecureMessagingSessionKeyGenerator.Mode.encryption, UInt8(1)),
+                                (.mac, UInt8(2)),
+                                (.pace, UInt8(3))] {
+            let expectedSHA1 = calcSHA1Hash(seed + [0x00, 0x00, 0x00, counter])
+            let aes128 = try generator.deriveKey(keySeed: seed, cipherAlgName: "AES",
+                                                 keyLength: 128, mode: mode)
+            #expect(aes128 == [UInt8](expectedSHA1.prefix(16)),
+                    "AES-128 takes sixteen octets of SHA-1 over K ‖ c")
+
+            let expectedSHA256 = calcSHA256Hash(seed + [0x00, 0x00, 0x00, counter])
+            let aes256 = try generator.deriveKey(keySeed: seed, cipherAlgName: "AES",
+                                                 keyLength: 256, mode: mode)
+            #expect(aes256 == [UInt8](expectedSHA256.prefix(32)),
+                    "AES-256 takes thirty-two octets of SHA-256 over K ‖ c")
+            let aes192 = try generator.deriveKey(keySeed: seed, cipherAlgName: "AES",
+                                                 keyLength: 192, mode: mode)
+            #expect(aes192 == [UInt8](expectedSHA256.prefix(24)),
+                    "AES-192 takes twenty-four octets of the SAME SHA-256, not a shorter digest")
+        }
+    }
+
+    /// The optional nonce r sits BETWEEN K and c, not after c.
+    ///
+    /// spec-cite BSI TR-03110 part 3 A.2.3 — the hash input is K ‖ [r] ‖ c.
+    /// No derivation this library performs supplies r, so the corpus says
+    /// nothing about where it goes; a rewrite that appended it after the counter
+    /// would pass every vector and be wrong for the first caller that used it.
+    @Test
+    func theOptionalNonceIsHashedBetweenTheSeedAndTheCounter() throws {
+        let generator = SecureMessagingSessionKeyGenerator()
+        let seed = [UInt8](repeating: 0x3C, count: 16)
+        let nonce = [UInt8](repeating: 0xE1, count: 8)
+
+        let produced = try generator.deriveKey(keySeed: seed, cipherAlgName: "AES",
+                                               keyLength: 128, nonce: nonce, mode: .encryption)
+        let expected = calcSHA1Hash(seed + nonce + [0x00, 0x00, 0x00, 0x01])
+        #expect(produced == [UInt8](expected.prefix(16)))
+
+        let counterFirst = calcSHA1Hash(seed + [0x00, 0x00, 0x00, 0x01] + nonce)
+        #expect(produced != [UInt8](counterFirst.prefix(16)), "r was hashed after c")
+    }
+
+    /// The cipher name is resolved ONCE, and the spellings a card can present
+    /// resolve to the same key rather than to four slightly different rules.
+    ///
+    /// The transplanted version compared against the Java mnemonic "DESede" in
+    /// four places, case-sensitively for Triple-DES and case-insensitively for
+    /// AES. Cipher selection is the input to a key derivation; a rule that
+    /// admits one spelling and rejects another decides whether a session gets a
+    /// key or an error.
+    @Test
+    func theCipherSpellingsACardCanPresentResolveToTheSameKey() throws {
+        let generator = SecureMessagingSessionKeyGenerator()
+        let seed = [UInt8](repeating: 0x5A, count: 20)
+
+        let tripleDES = try ["DESede", "3DES", "desede", "DESEDE"].map {
+            try generator.deriveKey(keySeed: seed, cipherAlgName: $0, keyLength: 128, mode: .encryption)
+        }
+        #expect(Set(tripleDES.map(bytesToHex)).count == 1, "the Triple-DES spellings disagreed")
+        #expect(tripleDES[0].count == 24)
+
+        let aes = try ["AES", "aes", "AES-128"].map {
+            try generator.deriveKey(keySeed: seed, cipherAlgName: $0, keyLength: 128, mode: .encryption)
+        }
+        #expect(Set(aes.map(bytesToHex)).count == 1, "the AES spellings disagreed")
+        #expect(aes[0].count == 16)
+    }
+
+    /// A cipher name that carries a key length must not contradict the key
+    /// length argument. Silently preferring one of them is how a session ends up
+    /// with a key of a size neither the card nor the caller asked for.
+    @Test
+    func aCipherNameAndAKeyLengthThatDisagreeAreRefused() {
+        let generator = SecureMessagingSessionKeyGenerator()
+        let seed = [UInt8](repeating: 0x5A, count: 20)
+        #expect(throws: CardError.self) {
+            try generator.deriveKey(keySeed: seed, cipherAlgName: "AES-256",
+                                    keyLength: 128, mode: .encryption)
+        }
+        #expect(throws: CardError.self) {
+            try generator.deriveKey(keySeed: seed, cipherAlgName: "DESede",
+                                    keyLength: 256, mode: .encryption)
+        }
+    }
 }
