@@ -36,7 +36,7 @@
 # silently restore the curve's standard (named) generator, discarding the
 # mapped one — so it is not expected to shrink the same way.
 #
-# The EC_KEY_* family (13 entries, PACEHandler.swift + PACEMapping.swift, 9
+# The EC_KEY_* family (15 entries, PACEHandler.swift + PACEMapping.swift, 11
 # distinct symbols) has no scheduled migration for the reason above. See the
 # file-level and call-site comments in PACEMapping.swift and PACEHandler.swift.
 
@@ -48,6 +48,8 @@ EC_KEY_set_group|Sources/EIDKit/Protocols/PACEHandler.swift|copies the EC_GROUP 
 EC_KEY_generate_key|Sources/EIDKit/Protocols/PACEHandler.swift|generates the ephemeral private key over the group EC_KEY_set_group just installed
 EVP_PKEY_get0_EC_KEY|Sources/EIDKit/Protocols/PACEHandler.swift|reads the EC_KEY handle out of the mapped ephemeralParams so its group can be copied
 EVP_PKEY_set1_EC_KEY|Sources/EIDKit/Protocols/PACEHandler.swift|wraps the finished EC_KEY back into an EVP_PKEY for the rest of the PACE pipeline
+EC_KEY_set_private_key|Sources/EIDKit/Protocols/PACEHandler.swift|PACEHandler.keyPair(over:privateScalar:) — installs a private scalar SUPPLIED BY THE INTERNAL TEST SEAM (PACEPrivateKeySource, default .random) so the published TR-03110/ICAO worked example can be replayed through the real ceremony. There is no EVP-level way to build a key over a group whose GENERATOR was replaced, which is exactly the group step 2 produces, so the same EC_KEY carrier the random path already needs is used here
+EC_KEY_set_public_key|Sources/EIDKit/Protocols/PACEHandler.swift|PACEHandler.keyPair(over:privateScalar:) — installs Q = d.G' computed with EC_POINT_mul over the MAPPED generator. EVP_PKEY_fromdata would recompute it over the curve's standard generator, which is the measured failure this whole chain exists to avoid
 
 # ── PACEMapping.swift — PACE Generic Mapping, ECDH branch (no scheduled migration)
 EVP_PKEY_get1_EC_KEY|Sources/EIDKit/Protocols/PACEMapping.swift|reads the EC mapping key out of the card-supplied EVP_PKEY at the start of doECDHMappingAgreement; see "RETAINED DEPRECATIONS" at that function

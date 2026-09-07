@@ -2,29 +2,36 @@
 //  PACEHandler.swift
 //  EIDKit
 //
-//  BSI TR-03110 Password Authenticated Connection Establishment.
+//  Password Authenticated Connection Establishment.
 //
-//  Derived from github.com/AndyQ/NFCPassportReader (MIT), file
-//  Sources/NFCPassportReader/PACEHandler.swift. See NOTICE.
+//  spec-cite BSI TR-03110 part 3 3.2 — the PACE ceremony, in four steps, each
+//  one a GENERAL AUTHENTICATE round trip after an MSE:Set AT that announces the
+//  protocol, the password reference and the domain parameters:
 //
-//  TRANSPLANTED, NOT REWRITTEN. The four steps below — encrypted nonce, nonce
-//  mapping, ephemeral key exchange, key agreement and mutual authentication —
-//  are the source's, in the source's order, with the source's data-object tags
-// spec-cite BSI TR-03110 part 3 B.11 — the control reference and dynamic authentication data object tags.
-//  (0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86) and the source's OpenSSL calls
-//  including the deprecated ones. Nothing about the ceremony was improved.
+//     3.2.1  Encrypted Nonce      chip sends z; terminal recovers s = D(K_pi, z)
+//     3.2.2  Map Nonce            both sides derive fresh domain parameters
+//     3.2.3  Key Agreement        ephemeral keys over those parameters
+//     3.2.4  Mutual Authentication  each side MACs the other's public key
 //
-//  What changed, none of it in the byte flow:
-//    - The PACE password reference is now a PARAMETER, resolved from the card
-//      profile, instead of four constants compiled into this file. Which byte
-//      identifies "the PIN" is card knowledge and does not belong in a
-//      card-agnostic library.
-//    - `isAlreadySecured` is gone. It was declared and never read: chaining a
-//      second PACE run over an established channel works because the secure
-//      messaging wrapper is already in the transport chain, not because of a flag.
-//    - Two force-tries on key derivation, two force-unwraps on the card's
-//      ephemeral public key and one on the card's authentication token are now
-//      typed throws. All three sat directly on bytes from the card.
+//  spec-cite BSI TR-03110 part 3 B.11 — the dynamic authentication data object
+//  tags each step carries: 0x80 encrypted nonce, 0x81/0x82 mapping data,
+//  0x83/0x84 ephemeral public keys, 0x85/0x86 authentication tokens.
+//
+//  REIMPLEMENTED FROM THE SPECIFICATION, 2026-09-07. The step decomposition now
+//  follows §3.2's own numbering and each step names its clause. Two things
+//  changed beyond the prose; both are at the code that makes them.
+//
+//  THE EPHEMERAL KEYS ARE NOW INJECTABLE, FOR TESTS ONLY. `doPACE` drew two
+//  random private keys, which meant the published worked example could not be
+//  driven through it and the ORDER of the exchange was pinned by nothing. It is
+//  now, by a scripted chip in SpecReimplementationTests that replays the
+//  document's own ceremony. The seam is internal, defaults to the CSPRNG, and
+//  logs loudly when used — see PACEPrivateKeySource.swift for the full
+//  argument, and for why the password key is deliberately NOT part of it.
+//
+//  Attribution to github.com/AndyQ/NFCPassportReader (MIT) is RETAINED and
+//  recorded in NOTICE, conservatively: this file's history contains derived
+//  code, and reimplementing it does not retroactively clear the record.
 //
 //  SPDX-License-Identifier: MIT
 //
@@ -72,6 +79,14 @@ public final class PACEHandler {
     private(set) var digestAlg: String = ""
     private(set) var keyLength: Int = -1
 
+    /// Where the two ephemeral private keys come from.
+    ///
+    /// INTERNAL, AND THE DEFAULT IS THE ONLY VALUE PRODUCTION EVER SEES. See
+    /// PACEPrivateKeySource.swift: this exists so that the published worked
+    /// example can be replayed through the real ceremony, which is the one part
+    /// of PACE no known-answer vector could reach.
+    var privateKeySource: PACEPrivateKeySource = .random
+
     /// - Throws: `CardError.paceNotSupported` when EF.CardAccess advertised no
     ///   PACE security info.
     public init(cardAccess: CardAccess, channel: PACEChannel) throws(CardError) {
@@ -86,6 +101,9 @@ public final class PACEHandler {
 
     /// Runs PACE with `password` against the card's `keyReference`.
     ///
+    /// spec-cite BSI TR-03110 part 3 3.2 — the four steps, in order, after
+    /// MSE:Set AT.
+    ///
     /// Running this a second time over an already-established channel is how
     /// card-access-number-then-PIN chaining works: the second run's commands
     /// travel inside the first run's secure messaging, and its keys replace
@@ -96,15 +114,20 @@ public final class PACEHandler {
     ///   - keyReference: the card's password reference, from the card profile.
     public func doPACE(password: String, keyReference: UInt8) async throws {
         Logger.pace.info("Performing PACE with \(self.paceInfo.getProtocolOIDString())")
+        // spec-cite BSI TR-03110 part 3 A.1.1 — every parameter of the ceremony
+        // is implied by the protocol object identifier the chip advertises in
+        // EF.CardAccess. None of it is card configuration and none is chosen
+        // here; it is read.
         paceOID = paceInfo.getObjectIdentifier()
         parameterSpec = try paceInfo.getParameterSpec()
         domainId = try paceInfo.getDomainId()
-        mappingType = try paceInfo.getMappingType()          // GM, IM or CAM
+        mappingType = try paceInfo.getMappingType()           // GM, IM or CAM
         agreementAlg = try paceInfo.getKeyAgreementAlgorithm() // DH or ECDH
-        cipherAlg = try paceInfo.getCipherAlgorithm()         // DESede or AES
-        digestAlg = try paceInfo.getDigestAlgorithm()         // SHA-1 or SHA-256
-        keyLength = try paceInfo.getKeyLength()               // 128, 192 or 256
+        cipherAlg = try paceInfo.getCipherAlgorithm()          // DESede or AES
+        digestAlg = try paceInfo.getDigestAlgorithm()          // SHA-1 or SHA-256
+        keyLength = try paceInfo.getKeyLength()                // 128, 192 or 256
         paceKeyReference = keyReference
+        // spec-cite BSI TR-03110 part 3 A.2.3 — K_pi, the password key.
         paceKey = try createPaceKey(fromKey: password)
 
         // Never log paceKey, the password, or any value derived from them.
@@ -133,61 +156,78 @@ public final class PACEHandler {
         Logger.pace.debug("PACE succeeded")
     }
 
-    /// Step 1 — receive the card's encrypted nonce and decrypt it with the
-    /// password-derived key.
+    // MARK: - Step 1, encrypted nonce
+
+    /// spec-cite BSI TR-03110 part 3 3.2.1 — the chip chooses a random nonce s,
+    /// enciphers it under K_pi with a zero initialisation vector, and sends the
+    /// result in DO'80'. The terminal recovers s by deciphering.
+    ///
+    /// spec-cite ICAO Doc 9303 part 11 9.8.6.1 — the block cipher and mode are
+    /// the ones the protocol object identifier named: Triple-DES or AES, CBC.
     func doStep1() async throws -> [UInt8] {
-        Logger.pace.debug("=== PACE step 1 ===")
+        Logger.pace.debug("=== PACE step 1 — encrypted nonce ===")
         let response = try await channel.generalAuthenticate(data: [], expectedLength: 256, isLast: false)
         let encryptedNonce = try unwrapDO(tag: 0x80, wrappedData: response.data)
 
         let decryptedNonce: [UInt8]
-        if cipherAlg == "DESede" {
-            let iv = [UInt8](repeating: 0, count: 8)
-            decryptedNonce = tripleDESDecrypt(key: paceKey, message: encryptedNonce, iv: iv)
-        } else if cipherAlg == "AES" {
-            let iv = [UInt8](repeating: 0, count: 16)
-            decryptedNonce = aesDecrypt(key: paceKey, message: encryptedNonce, iv: iv)
-        } else {
+        switch cipherAlg.uppercased() {
+        case "DESEDE", "3DES":
+            decryptedNonce = tripleDESDecrypt(key: paceKey,
+                                              message: encryptedNonce,
+                                              iv: [UInt8](repeating: 0, count: 8))
+        case let name where name.hasPrefix("AES"):
+            decryptedNonce = aesDecrypt(key: paceKey,
+                                        message: encryptedNonce,
+                                        iv: [UInt8](repeating: 0, count: 16))
+        default:
             throw CardError.unsupportedCipherAlgorithm(cipherAlg)
+        }
+        // The cipher signals failure with an empty result. A zero-length nonce
+        // would map to the group's own generator and the ceremony would carry
+        // on to fail two round trips later, on the token, with no diagnostic.
+        guard !decryptedNonce.isEmpty else {
+            throw CardError.paceFailed(step: .encryptedNonce, reason: "unable to decipher the nonce")
         }
         return decryptedNonce
     }
 
-    /// Step 2 — map the nonce to fresh domain parameters.
+    // MARK: - Step 2, map nonce
+
+    /// spec-cite BSI TR-03110 part 3 3.2.2 — the nonce is mapped onto fresh
+    /// domain parameters. Which mapping is used was fixed by the object
+    /// identifier, not negotiated here.
     func doStep2(cardNonce: [UInt8]) async throws -> OpaquePointer {
-        Logger.pace.debug("=== PACE step 2 ===")
+        Logger.pace.debug("=== PACE step 2 — map nonce ===")
         switch mappingType {
         case .cam, .gm:
-            Logger.pace.debug("Using Generic Mapping")
+            // Chip Authentication Mapping performs Generic Mapping for this
+            // step and differs only in step 4.
             return try await doPACEStep2GM(cardNonce: cardNonce)
         case .im:
-            // Integrated Mapping is not implemented upstream either.
             throw CardError.unsupportedMappingType(mappingType.description)
         }
     }
 
-    /// Step 2, Generic Mapping.
+    /// Generic Mapping: exchange anonymous Diffie-Hellman public keys, then map.
+    ///
+    /// spec-cite BSI TR-03110 part 3 3.2.2 and B.11 — the terminal sends its
+    /// mapping public key in DO'81' and the chip answers with DO'82'.
     func doPACEStep2GM(cardNonce: [UInt8]) async throws -> OpaquePointer {
         // THE MAPPING KEY IS OURS FOR THE WHOLE FUNCTION, SO ITS CLEANUP GOES
-        // ONE LINE AFTER IT IS MADE. It used to be freed by hand on each exit,
-        // and the two exits that matter most were missed: a card that does not
-        // answer step 2, or answers without the 0x82 object, throws out of
-        // `generalAuthenticate` or `unwrapDO` below — both paths the CARD
-        // controls — and leaked the key. One `defer` covers every exit,
-        // including the ones not written yet. The lifetime is unchanged: the
-        // hand-written free stood immediately before the return.
-        let mappingKey = try paceInfo.createMappingKey()
+        // ONE LINE AFTER IT IS MADE. Two exits the CARD controls — a chip that
+        // does not answer step 2, or answers without DO'82' — used to leak it.
+        let mappingKey = try makeMappingKey()
         defer { EVP_PKEY_free(mappingKey) }
 
         guard let pcdMappingEncodedPublicKey = OpenSSLUtils.getPublicKeyData(from: mappingKey) else {
             throw CardError.paceFailed(step: .mapNonce, reason: "unable to read the mapping public key")
         }
+        // spec-cite BSI TR-03110 part 3 B.11 — the mapping data object tags,
+        // terminal then chip, from the standard's dynamic authentication table.
         let step2Data = wrapDO(b: 0x81, arr: pcdMappingEncodedPublicKey)
         let response = try await channel.generalAuthenticate(data: step2Data, expectedLength: 256, isLast: false)
-        // spec-cite BSI TR-03110 part 3 B.11 — the control reference and dynamic authentication data object tags.
         let piccMappingEncodedPublicKey = try unwrapDO(tag: 0x82, wrappedData: response.data)
 
-        // Convert the nonce to a BIGNUM for the mapping arithmetic.
         guard let bnNonce = BN_bin2bn(cardNonce, Int32(cardNonce.count), nil) else {
             throw CardError.paceFailed(step: .mapNonce, reason: "unable to convert the card nonce to a bignum")
         }
@@ -195,97 +235,51 @@ public final class PACEHandler {
 
         // The ephemeral params are the CALLER'S and are freed by the caller of
         // doPACE. The mapping key and the nonce die with this scope, on every
-        // path, which is why the do/catch that used to wrap this — and free the
-        // mapping key by hand — is gone rather than extended.
-        let ephemeralParams: OpaquePointer
+        // path.
         if agreementAlg == "DH" {
-            Logger.pace.debug("DH mapping agreement")
-            ephemeralParams = try doDHMappingAgreement(mappingKey: mappingKey,
-                                                       cardPublicKeyData: piccMappingEncodedPublicKey,
-                                                       nonce: bnNonce)
-        } else if agreementAlg == "ECDH" {
-            Logger.pace.debug("ECDH mapping agreement")
-            ephemeralParams = try doECDHMappingAgreement(mappingKey: mappingKey,
-                                                         cardPublicKeyData: piccMappingEncodedPublicKey,
-                                                         nonce: bnNonce)
-        } else {
+            return try doDHMappingAgreement(mappingKey: mappingKey,
+                                            cardPublicKeyData: piccMappingEncodedPublicKey,
+                                            nonce: bnNonce)
+        }
+        guard agreementAlg == "ECDH" else {
             throw CardError.unsupportedKeyAgreementAlgorithm(agreementAlg)
         }
-        return ephemeralParams
+        return try doECDHMappingAgreement(mappingKey: mappingKey,
+                                          cardPublicKeyData: piccMappingEncodedPublicKey,
+                                          nonce: bnNonce)
     }
 
-    /// Generates the ephemeral key pair over the MAPPED domain parameters.
+    /// The terminal's mapping key pair.
     ///
-    /// Extracted from `doStep3KeyExchange` so that it can be tested without a
-    /// card in the loop. That matters more here than anywhere else in the
-    /// ceremony: `ephemeralParams` carries a group whose GENERATOR was replaced
-    /// in step 2, and a key generated against the curve's standard generator
-    /// instead would look perfectly well formed and fail on every card.
-    /// `GenericMappingTests` asserts exactly that the mapped generator
-    /// survives.
-    ///
-    /// - Returns: a key pair the caller owns and must free.
-    func generateEphemeralKeyPair(over ephemeralParams: OpaquePointer) throws(CardError) -> OpaquePointer {
-        // RETAINED DEPRECATION. EVP_PKEY_keygen over `ephemeralParams` was tried
-        // and MEASURED WRONG: it re-materialises the group from its curve NAME
-        // and silently restores the curve's STANDARD generator, discarding the
-        // mapped one this whole step exists to use. The resulting key is on the
-        // right curve, the right length and completely useless — PACE would
-        // fail on every card, with no diagnostic. EVP_PKEY_fromdata with
-        // explicit curve parameters was considered and rejected for the same
-        // reason it is rejected in doECDHMappingAgreement: it works only for
-        // GFp groups built with EC_GROUP_new_curve_GFp and drops the
-        // named-curve encoding TR-03110 requires for Brainpool.
-        //
-        // EC_KEY_set_group copies the EC_GROUP structure, custom generator and
-        // all, which is exactly what is needed and what no EVP-level API
-        // offers. GenericMappingTests.testTheEphemeralKeyIsGeneratedOverThe-
-        // MappedGenerator is the assertion that caught this and now guards it.
-        // ECDH ONLY, AND THAT IS A DECLARED SCOPE BOUNDARY, not an
-        // unfinished branch. Finite-field PACE is documented as out of scope in
-        // README.md and docs/POSITIONING.md; it is not on a roadmap here.
-        //
-        // The ceremony genuinely does get this far: step 2 will happily map a
-        // Diffie-Hellman nonce, and only then does this function find it has no
-        // path for the resulting parameters. The source reported that as
-        // "failed to generate EC key", which sent whoever hit it looking for a
-        // key generation fault that did not exist. The message below names the
-        // actual reason — the key exchange is implemented for elliptic curves
-        // only — so that a card offering finite-field PACE is diagnosed in one
-        // reading rather than debugged.
-        guard agreementAlg != "DH" else {
-            throw CardError.paceFailed(
-                step: .keyExchange,
-                reason: "PACE key exchange is implemented for elliptic curves only; " +
-                        "this card offers finite-field Diffie-Hellman, which is out of scope"
-            )
+    /// spec-cite BSI TR-03110 part 3 3.2.2 — a fresh ephemeral key pair over the
+    /// domain parameters the object identifier named. `PACEInfo.createMappingKey`
+    /// draws it from the CSPRNG; a test seam may supply the private scalar
+    /// instead, and only for an elliptic curve, which is the only case a
+    /// published transcript exists for.
+    private func makeMappingKey() throws(CardError) -> OpaquePointer {
+        let generated = try paceInfo.createMappingKey()
+        guard let fixed = privateKeySource.fixedScalar(for: .mapping) else {
+            return generated
         }
-        guard let ephEcKey = EC_KEY_new() else {
-            throw CardError.paceFailed(step: .keyExchange, reason: "failed to create EC key")
+        defer { EVP_PKEY_free(generated) }
+        guard let group = Self.namedGroup(of: generated) else {
+            throw CardError.paceFailed(step: .mapNonce,
+                                       reason: "a fixed mapping key is supported for elliptic curves only")
         }
-        defer { EC_KEY_free(ephEcKey) }
-
-        guard let ecParams = EVP_PKEY_get0_EC_KEY(ephemeralParams),
-              let group = EC_KEY_get0_group(ecParams),
-              EC_KEY_set_group(ephEcKey, group) == 1,
-              EC_KEY_generate_key(ephEcKey) == 1 else {
-            throw CardError.paceFailed(step: .keyExchange, reason: "failed to generate EC key")
+        defer { EC_GROUP_free(group) }
+        guard let replaced = Self.keyPair(over: group, privateScalar: fixed) else {
+            throw CardError.paceFailed(step: .mapNonce, reason: "unable to build the fixed mapping key")
         }
-
-        guard let ephemeralKeyPair = EVP_PKEY_new() else {
-            throw CardError.paceFailed(step: .keyExchange, reason: "unable to create the ephemeral key pair")
-        }
-        guard EVP_PKEY_set1_EC_KEY(ephemeralKeyPair, ephEcKey) == 1 else {
-            EVP_PKEY_free(ephemeralKeyPair)
-            throw CardError.paceFailed(step: .keyExchange, reason: "failed to set the ephemeral private key")
-        }
-        return ephemeralKeyPair
+        return replaced
     }
 
-    /// Step 3 — generate an ephemeral key pair over the mapped parameters and
-    /// exchange public keys with the card.
+    // MARK: - Step 3, key agreement
+
+    /// spec-cite BSI TR-03110 part 3 3.2.3 and B.11 — the terminal sends its
+    /// ephemeral public key in DO'83' and the chip answers with DO'84'. Both
+    /// keys are over the MAPPED domain parameters from step 2.
     func doStep3KeyExchange(ephemeralParams: OpaquePointer) async throws -> (OpaquePointer, OpaquePointer) {
-        Logger.pace.debug("=== PACE step 3 — key exchange ===")
+        Logger.pace.debug("=== PACE step 3 — key agreement ===")
         let ephemeralKeyPair = try generateEphemeralKeyPair(over: ephemeralParams)
 
         guard let publicKey = OpenSSLUtils.getPublicKeyData(from: ephemeralKeyPair) else {
@@ -294,16 +288,11 @@ public final class PACEHandler {
         }
 
         let step3Data = wrapDO(b: 0x83, arr: publicKey)
-        let response: ResponseAPDU
-        do {
-            response = try await channel.generalAuthenticate(data: step3Data, expectedLength: 256, isLast: false)
-        } catch {
-            EVP_PKEY_free(ephemeralKeyPair)
-            throw error
-        }
-
         let cardEncodedPublicKey: [UInt8]
         do {
+            let response = try await channel.generalAuthenticate(data: step3Data,
+                                                                 expectedLength: 256,
+                                                                 isLast: false)
             cardEncodedPublicKey = try unwrapDO(tag: 0x84, wrappedData: response.data)
         } catch {
             EVP_PKEY_free(ephemeralKeyPair)
@@ -317,12 +306,86 @@ public final class PACEHandler {
         return (ephemeralKeyPair, cardPublicKey)
     }
 
-    /// Step 4 — agree the shared secret, derive the session keys, and exchange
-    /// authentication tokens.
+    /// The terminal's ephemeral key pair, over the MAPPED domain parameters.
+    ///
+    /// spec-cite BSI TR-03110 part 3 3.2.3 — the key pair is generated over the
+    /// parameters step 2 produced, whose generator is G' and not the curve's
+    /// standard one. A key over the standard generator is on the right curve, of
+    /// the right length, and fails on every card with no diagnostic.
+    ///
+    /// RETAINED DEPRECATION, and the measurement that justifies it.
+    /// `EVP_PKEY_keygen` over `ephemeralParams` was tried and MEASURED WRONG: it
+    /// re-materialises the group from its curve NAME and silently restores the
+    /// standard generator, discarding the mapped one this whole step exists to
+    /// use. `EVP_PKEY_fromdata` with explicit curve parameters is rejected for
+    /// the reason given in doECDHMappingAgreement — it builds only GFp groups
+    /// and drops the named-curve encoding TR-03110 makes the default for
+    /// Brainpool. `EC_KEY_set_group` copies the EC_GROUP, custom generator and
+    /// all, which is what is needed and what no EVP-level API offers.
+    ///
+    /// ECDH ONLY, AND THAT IS A DECLARED SCOPE BOUNDARY, not an unfinished
+    /// branch: finite-field PACE is documented as out of scope in README.md and
+    /// docs/POSITIONING.md. The ceremony genuinely gets this far — step 2 will
+    /// happily map a Diffie-Hellman nonce — so the message names the actual
+    /// reason rather than reporting a key generation fault that did not occur.
+    ///
+    /// - Returns: a key pair the caller owns and must free.
+    func generateEphemeralKeyPair(over ephemeralParams: OpaquePointer) throws(CardError) -> OpaquePointer {
+        guard agreementAlg != "DH" else {
+            throw CardError.paceFailed(
+                step: .keyExchange,
+                reason: "PACE key exchange is implemented for elliptic curves only; " +
+                        "this card offers finite-field Diffie-Hellman, which is out of scope"
+            )
+        }
+        guard let mappedParams = EVP_PKEY_get0_EC_KEY(ephemeralParams),
+              let mappedGroup = EC_KEY_get0_group(mappedParams) else {
+            throw CardError.paceFailed(step: .keyExchange, reason: "the mapped parameters carry no group")
+        }
+
+        // The seam. Nil in production, which is the generate-at-random path
+        // below, unchanged.
+        if let fixed = privateKeySource.fixedScalar(for: .keyAgreement) {
+            guard let fixedPair = Self.keyPair(over: mappedGroup, privateScalar: fixed) else {
+                throw CardError.paceFailed(step: .keyExchange, reason: "unable to build the fixed ephemeral key")
+            }
+            return fixedPair
+        }
+
+        guard let ephEcKey = EC_KEY_new() else {
+            throw CardError.paceFailed(step: .keyExchange, reason: "failed to create EC key")
+        }
+        defer { EC_KEY_free(ephEcKey) }
+        guard EC_KEY_set_group(ephEcKey, mappedGroup) == 1,
+              EC_KEY_generate_key(ephEcKey) == 1 else {
+            throw CardError.paceFailed(step: .keyExchange, reason: "failed to generate EC key")
+        }
+        guard let ephemeralKeyPair = EVP_PKEY_new() else {
+            throw CardError.paceFailed(step: .keyExchange, reason: "unable to create the ephemeral key pair")
+        }
+        guard EVP_PKEY_set1_EC_KEY(ephemeralKeyPair, ephEcKey) == 1 else {
+            EVP_PKEY_free(ephemeralKeyPair)
+            throw CardError.paceFailed(step: .keyExchange, reason: "failed to set the ephemeral private key")
+        }
+        return ephemeralKeyPair
+    }
+
+    // MARK: - Step 4, mutual authentication
+
+    /// spec-cite BSI TR-03110 part 3 3.2.4 and 3.4.3 — each party computes an
+    /// authentication token over the OTHER party's ephemeral public key under
+    /// the derived session checksum key. The terminal sends T_PCD in DO'85' and
+    /// the chip answers with T_PICC in DO'86'.
+    ///
+    /// spec-cite BSI TR-03110 part 3 A.2.3 — the session keys are the key
+    /// derivation function at counters 1 and 2 over the shared secret.
     func doStep4KeyAgreement(pcdKeyPair: OpaquePointer,
                              cardPublicKey: OpaquePointer) async throws -> ([UInt8], [UInt8]) {
-        Logger.pace.debug("=== PACE step 4 — key agreement ===")
+        Logger.pace.debug("=== PACE step 4 — mutual authentication ===")
         let sharedSecret = OpenSSLUtils.computeSharedSecret(privateKeyPair: pcdKeyPair, publicKey: cardPublicKey)
+        guard !sharedSecret.isEmpty else {
+            throw CardError.paceFailed(step: .keyAgreement, reason: "unable to compute the shared secret")
+        }
         let generator = SecureMessagingSessionKeyGenerator()
         let encKey = try generator.deriveKey(keySeed: sharedSecret,
                                              cipherAlgName: cipherAlg,
@@ -342,53 +405,54 @@ public final class PACEHandler {
             throw CardError.paceFailed(step: .keyAgreement,
                                        reason: "the card's response is not a BER-TLV sequence")
         }
-        if first.tag != 0x86 {
-            Logger.pace.warning("Expected tag 0x86, found \(String(first.tag, radix: 16))")
+        // §3.2.4 puts T_PICC in DO'86', and for Chip Authentication Mapping the
+        // chip's data follows it in DO'8A'. The transplanted code only WARNED on
+        // a different tag and then compared whatever it found against the
+        // expected token: a comparison whose subject is unknown is not a check
+        // that passed, it is a check that has not been defined.
+        guard first.tag == 0x86 else {
+            throw CardError.paceFailed(step: .keyAgreement,
+                                       reason: "the card's authentication token is not in DO'86'")
         }
 
         let expectedPICCToken = try generateAuthenticationToken(publicKey: pcdKeyPair, macKey: macKey)
-        let piccToken = [UInt8](first.value)
-        // Constant time. This is the same shape of check as the DO'8E'
-        // verification: an eight-byte MAC, computed over data the card
-        // supplied, compared against a value chosen by whoever controls the
-        // link. An early-exit comparison leaks the expected token a byte at a
-        // time and reduces forging the card's half of the PACE mutual
-        // authentication from 2^64 to about 8 x 256 attempts.
-        guard constantTimeEquals(piccToken, expectedPICCToken) else {
+        // Constant time. An eight-octet MAC computed over card-supplied data and
+        // compared against a value chosen by whoever controls the link; an
+        // early-exit comparison leaks the expected token one octet at a time and
+        // reduces forging the chip's half of the mutual authentication from
+        // 2^64 to about 8 x 256 attempts.
+        guard constantTimeEquals([UInt8](first.value), expectedPICCToken) else {
             Logger.pace.error("Card authentication token mismatch")
             throw CardError.paceFailed(step: .keyAgreement, reason: "card authentication token mismatch")
         }
 
         // Chip Authentication Mapping would read the encrypted chip
-        // authentication data from tlvResponse[1] (tag 0x8A) here. Not
+        // authentication data from tlvResponse[1] (DO'8A') here. Not
         // implemented: no card this library targets has advertised CAM.
         return (encKey, macKey)
     }
 
-    /// Establishes secure messaging with the derived keys and a zeroed send
-    /// sequence counter.
+    /// Establishes secure messaging with the derived keys and a zeroed counter.
     ///
-    /// The counter's WIDTH belongs to the cipher, not to this call:
-    /// spec-cite ICAO Doc 9303 part 11 9.8.7 — eight octets for 3DES, sixteen
-    /// for AES. This used to hand both ciphers a `UInt64` zero and let the AES
-    /// path widen it at each point of use; `SecureMessaging` owns the width
-    /// now and is asked for the starting value.
+    /// spec-cite ICAO Doc 9303 part 11 9.8.7 — the send sequence counter starts
+    /// at zero, at the width the cipher requires: eight octets for Triple-DES
+    /// and sixteen for AES. The width belongs to the cipher, not to this call.
     func paceCompleted(ksEnc: [UInt8], ksMac: [UInt8]) throws(CardError) {
-        if cipherAlg.hasPrefix("DESede") {
+        let algorithm: SecureMessagingAlgorithm
+        switch cipherAlg.uppercased() {
+        case let name where name.hasPrefix("DESEDE") || name == "3DES":
             Logger.pace.info("Restarting secure messaging with 3DES")
-            channel.installSecureMessaging(
-                SecureMessaging(algorithm: .des, ksenc: ksEnc, ksmac: ksMac,
-                                ssc: SecureMessaging.zeroedCounter(for: .des))
-            )
-        } else if cipherAlg.hasPrefix("AES") {
+            algorithm = .des
+        case let name where name.hasPrefix("AES"):
             Logger.pace.info("Restarting secure messaging with AES")
-            channel.installSecureMessaging(
-                SecureMessaging(algorithm: .aes, ksenc: ksEnc, ksmac: ksMac,
-                                ssc: SecureMessaging.zeroedCounter(for: .aes))
-            )
-        } else {
+            algorithm = .aes
+        default:
             throw CardError.unsupportedCipherAlgorithm(cipherAlg)
         }
+        channel.installSecureMessaging(
+            SecureMessaging(algorithm: algorithm, ksenc: ksEnc, ksmac: ksMac,
+                            ssc: SecureMessaging.zeroedCounter(for: algorithm))
+        )
     }
 
     // MARK: - Challenge hashing
@@ -403,12 +467,52 @@ public final class PACEHandler {
             throw CardError.malformedResponse(reason: "challenge is not valid UTF-8")
         }
         let generator = SecureMessagingSessionKeyGenerator()
-        let cipherAlgorithm = try paceInfo.getCipherAlgorithm()
-        let length = try paceInfo.getKeyLength()
         let algo = try generator.inferDigestAlgorithmFromCipherAlgorithmForKeyDerivation(
-            cipherAlg: cipherAlgorithm,
-            keyLength: length
+            cipherAlg: try paceInfo.getCipherAlgorithm(),
+            keyLength: try paceInfo.getKeyLength()
         )
         return try generator.getHash(algo: algo, dataElements: [data])
+    }
+
+    // MARK: - Building a key pair from a given private scalar
+
+    /// The named curve a key sits on, as an owned `EC_GROUP`.
+    private static func namedGroup(of key: OpaquePointer) -> OpaquePointer? {
+        guard let name = OpenSSLUtils.groupName(of: key) else { return nil }
+        let nid = OBJ_txt2nid(name)
+        guard nid != NID_undef else { return nil }
+        return EC_GROUP_new_by_curve_name(nid)
+    }
+
+    /// An elliptic-curve key pair over `group` with a GIVEN private scalar.
+    ///
+    /// spec-cite BSI TR-03110 part 3 3.2.3 — the ephemeral public key is the
+    /// private scalar times the generator OF THE DOMAIN PARAMETERS IN FORCE. For
+    /// the key agreement step those are the mapped parameters, so this
+    /// multiplies by the group's own stored generator — passing nil as the point
+    /// to `EC_POINT_mul` — and never by the curve's standard one.
+    ///
+    /// Used only for a key the test seam supplied. The random path does not come
+    /// through here; `EC_KEY_generate_key` draws its own scalar and derives its
+    /// own point.
+    private static func keyPair(over group: OpaquePointer, privateScalar: [UInt8]) -> OpaquePointer? {
+        guard let scalar = BN_bin2bn(privateScalar, Int32(privateScalar.count), nil) else { return nil }
+        defer { BN_clear_free(scalar) }
+        guard let point = EC_POINT_new(group) else { return nil }
+        defer { EC_POINT_free(point) }
+        guard EC_POINT_mul(group, point, scalar, nil, nil, nil) == 1 else { return nil }
+
+        guard let ecKey = EC_KEY_new() else { return nil }
+        defer { EC_KEY_free(ecKey) }
+        guard EC_KEY_set_group(ecKey, group) == 1,
+              EC_KEY_set_private_key(ecKey, scalar) == 1,
+              EC_KEY_set_public_key(ecKey, point) == 1 else { return nil }
+
+        guard let keyPair = EVP_PKEY_new() else { return nil }
+        guard EVP_PKEY_set1_EC_KEY(keyPair, ecKey) == 1 else {
+            EVP_PKEY_free(keyPair)
+            return nil
+        }
+        return keyPair
     }
 }
