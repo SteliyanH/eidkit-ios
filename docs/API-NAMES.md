@@ -78,7 +78,10 @@ name, and the ones a translator is most likely to get wrong:
 - **The typed-throws map** (§3.1), including the five places that are
   deliberately untyped.
 - **The reader `TransportError` cases the HOST now raises** (§2.1), and that
-  zero cards and two cards are the same `moreThanOneCardFound`.
+  zero cards and two cards are the same `moreThanOneCardFound`. **The twelve
+  shared cases are identical; Android additionally has `protocolViolation(reason:)`,
+  which is Android-only and which iOS must NOT mirror** — §3 says why, and the
+  reason is that CCID is a framing protocol only that platform speaks.
 - **THAT A CONNECTION CARRIES ONE OPERATION AT A TIME** (§2.1). Not host
   advice: `DirectCardConnection` refuses a second concurrent `withTransport`
   with `sessionAlreadyInProgress`. `IsoDep` is equally single-session.
@@ -638,6 +641,11 @@ it.
 `getResponseChainTooLong(exchanges:)` is raised by the `61 xx` chain bound in
 `GetResponseWrapper`.
 
+**Twelve cases on iOS. Android has these twelve and ONE MORE**,
+`ProtocolViolation(reason)`, which is Android-only and which iOS must not
+mirror — see the subsection at the end of this section for the evidence and the
+ruling.
+
 `sessionAlreadyInProgress`: a connection carries one operation at a time, and a
 second concurrent `withTransport` is refused with this rather than allowed to
 interleave a second ceremony onto the same card. `DirectCardConnection` raises
@@ -651,6 +659,51 @@ create a session. Both are thrown BARE, as is `sessionAlreadyInProgress` — see
 the table in §2.1 for which paths through a connection throw a bare
 `TransportError` and which throw `CardError.transport(...)`, and why that split
 is not tidied up.
+
+#### `protocolViolation(reason:)` IS ANDROID-ONLY. **iOS MUST NOT MIRROR IT.**
+
+**Twelve cases here, thirteen on Android**, and the thirteenth is a recorded
+platform-specific case rather than drift. It is written down on both sides
+precisely so a later reviewer cannot read the difference as a name somebody
+forgot to mirror. `MirroredNamesTest` pins the split on the Kotlin side; this
+paragraph is the iOS half of the same statement.
+
+**Why Android has it.** `communicationFailed` carries no reason, so nine distinct
+CCID protocol violations — a wrong message type, a wrong sequence number, a wrong
+slot, a declared length the link cannot carry, a reader that contradicts its own
+declared length, a response chain that never ends, a wait that never ends, a
+partial command the reader never asked the rest of, and a reserved command
+status — all reached the caller as one reasonless value. A host could not tell
+"this reader is broken" from "the cable fell out". USB CCID is an Android-only
+capability (§8) and CCID is a framing protocol *that library speaks*: its
+`CCIDCardTransport` reads message types, sequence numbers, slots, declared
+lengths and chain parameters off the wire, so it can name the field that
+disagreed.
+
+**Why this platform does not get it, and the evidence, because the question was
+DETERMINED rather than assumed.** Every transport-level failure site in this
+package was enumerated. `NFCCardTransport` raises `communicationFailed` in
+exactly two places, and both are `NFCISO7816Tag.sendCommand` reporting a failure:
+one for an `NFCReaderError` code that is not a lost tag or a cancellation, one
+for a non-`NFCReaderError`. **Neither is a violation this library observed.**
+`sendCommand` returns an already-decoded `(Data, UInt8, UInt8)`; the ISO 14443-4
+block framing, the block-number sequencing (the direct analogue of CCID's
+`bSeq`), the chaining and the waiting-time extension all happen below a closed
+CoreNFC API. **No code in this package inspects a link-level frame, so there is
+nothing here for a link to contradict in this library's sight**, and when the
+framing IS violated CoreNFC surfaces an opaque error code with nothing to fill a
+reason in from. Everything else in the package is a different case already:
+`malformedCommand` for an encoding this library or CoreNFC rejected,
+`commandTooLong` for a limit this library imposed, `truncatedResponse` and
+`getResponseChainTooLong` for facts about a CARD's response, and
+`sessionAlreadyInProgress` for the connection's own refusal. **Malformed card
+responses are `CardError` and were not candidates; none was stretched into one.**
+
+**So the case is not added here.** A case a host can switch over but never
+receive is a promise the library does not keep — the reasoning that deleted five
+`CardSessionStatus` cases in §2.2, applied to an error enum. If iOS ever grows a
+transport that parses its own framing, this is a cross-repository review and the
+case becomes shared, with the same name on both sides.
 
 ### `ProfileError`
 

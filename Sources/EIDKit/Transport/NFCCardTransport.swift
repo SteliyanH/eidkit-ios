@@ -99,6 +99,25 @@ public final class NFCCardTransport: CardTransport, @unchecked Sendable {
                                   data: Data(command.data ?? []),
                                   expectedResponseLength: command.le ?? -1)
         }
+        // THE TWO `communicationFailed` SITES BELOW CANNOT CARRY A REASON, AND
+        // THAT WAS DETERMINED RATHER THAN ASSUMED. The Android twin added
+        // `TransportError.ProtocolViolation(reason:)` because its CCID transport
+        // PARSES the link's framing — message type, sequence number, slot,
+        // declared length, chain parameter — and can name the field a broken
+        // reader contradicted. Whether iOS had an equivalent site was reviewed
+        // and the answer is no: `sendCommand` returns an already-decoded
+        // `(Data, UInt8, UInt8)`, and the ISO 14443-4 block framing, the block
+        // numbering that is CCID's `bSeq` by another name, the chaining and the
+        // waiting-time extension all happen below a closed CoreNFC API. Nothing
+        // in this package inspects a link-level frame, so there is nothing here
+        // for a link to contradict in this library's sight; when the framing IS
+        // violated, what arrives is an opaque `NFCReaderError` code with nothing
+        // to fill a reason in from. That is exactly what `communicationFailed`
+        // means, and a reasonless case is the honest value for it.
+        //
+        // SO THE CASE IS NOT MIRRORED HERE. A case a host can switch over and
+        // never receive is a promise the library does not keep — the reasoning
+        // that deleted five `CardSessionStatus` cases. See docs/API-NAMES.md §3.
         do {
             let (data, sw1, sw2) = try await tag.sendCommand(apdu: apdu)
             return ResponseAPDU(data: [UInt8](data), sw1: sw1, sw2: sw2)
