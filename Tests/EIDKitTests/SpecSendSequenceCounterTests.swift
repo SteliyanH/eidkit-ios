@@ -19,7 +19,11 @@
 //  prints the counter at every step.
 //
 //  WHAT IS LEFT FOR THIS FILE IS THE WIDTH, and it is where the implementation
-//  and the document part company. Recorded, not fixed.
+//  and the document USED TO part company. The counter was stored eight octets
+//  wide whatever the cipher and widened with a zero prefix at each point of
+//  use, so it carried across eight octets and wrapped there. It is now stored
+//  at the width its cipher specifies and carries across all of it. The test
+//  that pinned the wrap is now `theCounterCarriesPastTheEighthOctetInsteadOfWrapping`.
 //
 //  SPDX-License-Identifier: MIT
 //
@@ -45,6 +49,19 @@ struct SpecSendSequenceCounterTests {
 
     private func sampleCommand() throws -> CommandAPDU {
         try CommandAPDU(rawEncoding: corpus.vector(named: "sm-aes-protect")
+            .inputBytes("plainCommandHex"))
+    }
+
+    private func desSession(startingAt counter: [UInt8]) -> SecureMessaging {
+        let vector = corpus.vector(named: "sm-3des-select")
+        return SecureMessaging(algorithm: .des,
+                               ksenc: vector.inputBytes("sessionEncHex"),
+                               ksmac: vector.inputBytes("sessionMacHex"),
+                               ssc: counter)
+    }
+
+    private func desCommand() throws -> CommandAPDU {
+        try CommandAPDU(rawEncoding: corpus.vector(named: "sm-3des-select")
             .inputBytes("plainCommandHex"))
     }
 
@@ -77,44 +94,92 @@ struct SpecSendSequenceCounterTests {
         }
     }
 
-    /// IMPLEMENTATION DEFECT, RECORDED AND LEFT UNFIXED.
+    /// ICAO Doc 9303 Part 11 §9.8.7: under AES the counter is SIXTEEN octets,
+    /// and an increment carries across all sixteen.
     ///
-    /// `SecureMessaging` stores the counter in eight octets whatever the
-    /// cipher, and widens it for AES by prefixing eight zeros at the moment of
-    /// use. The stored value is therefore a 64-bit counter living in the low
-    /// half of a field ICAO Doc 9303 Part 11 §9.8.7 defines as 128-bit, and
-    /// `incSSC` wraps it with `&+`. At 2^64 exchanges the counter returns to
-    /// zero instead of carrying into the upper half.
+    /// THIS TEST USED TO ASSERT THE DEFECT. `SecureMessaging` stored the
+    /// counter in eight octets whatever the cipher and prefixed eight zeros at
+    /// the moment of use, so the stored value was a 64-bit counter sitting in
+    /// the low half of a 128-bit field and `incSSC` wrapped it with `&+`. At
+    /// 2^64 exchanges the counter returned to zero instead of carrying into the
+    /// upper half, and a session that had wrapped was byte-for-byte
+    /// indistinguishable from a fresh one — the same counter, the same
+    /// initialisation vector, the same checksum input. That is the one failure
+    /// a counter exists to prevent, and this file asserted it.
     ///
-    /// The consequence is not a wrong byte, it is a REPEATED byte: the same
-    /// counter yields the same initialisation vector and the same checksum
-    /// input, so two different sessions of the same command produce identical
-    /// ciphertext. That is the failure mode a counter exists to prevent.
-    ///
-    /// IT IS ALSO UNREACHABLE. 2^64 exchanges over a contactless link is not a
-    /// number any card will see. This is recorded as a conformance divergence
-    /// with a demonstrated consequence and a negligible exploit path — not as
-    /// something to hurry. The reimplementation should carry the counter at the
-    /// width its cipher specifies, at which point this test fails and should be
-    /// replaced by one asserting the carry.
+    /// It now carries. Below the boundary nothing moved: zero-prefixing an
+    /// eight-octet counter yields the same sixteen octets as storing sixteen,
+    /// which is why the published 3DES transcript and every AES vector
+    /// reproduce unchanged.
     @Test
-    func theCounterWrapsAtTheEighthOctetInsteadOfCarrying() throws {
-        // A session at the eight-octet maximum. Its first command advances the
-        // counter past the end of the stored width.
-        let wrapping = aesSession(startingAt: [UInt8](repeating: 0xFF, count: 8))
-        _ = try wrapping.protect(apdu: sampleCommand())          // counter -> 0 or 2^64
-        let afterWrap = try #require(try wrapping.protect(apdu: sampleCommand()).rawEncoding)
+    func theCounterCarriesPastTheEighthOctetInsteadOfWrapping() throws {
+        let vector = corpus.vector(named: "sm-aes-protect")
+        // A session at what used to be the end of the stored width. Its first
+        // command takes the counter past the eighth octet.
+        let carrying = aesSession(startingAt: [UInt8](repeating: 0xFF, count: 8))
+        _ = try carrying.protect(apdu: sampleCommand())          // counter -> 2^64
+        let afterCarry = try #require(try carrying.protect(apdu: sampleCommand()).rawEncoding)
 
-        // A fresh session, whose second value is unambiguously one.
+        // 1. THE CARRY ITSELF. The upper half holds one and the lower half has
+        //    resumed counting; it did not return to zero.
+        let expectedCounter: [UInt8] = [0, 0, 0, 0, 0, 0, 0, 0x01,
+                                        0, 0, 0, 0, 0, 0, 0, 0x01]
+        #expect(carrying.sendSequenceCounter == expectedCounter,
+                "the counter did not carry into its upper half")
+
+        // 2. AND IT REACHED THE BYTES. The initialisation vector is the counter
+        //    enciphered in ECB mode, so a carry that never left the stored
+        //    value would still be invisible on the wire. Recomputed here from
+        //    the sixteen-octet counter literal above, not from the session.
+        let sessionEnc = vector.inputBytes("sessionEncHex")
+        let iv = aesECBEncrypt(key: sessionEnc, message: expectedCounter)
+        let body = aesEncrypt(key: sessionEnc,
+                              message: pad(vector.inputBytes("commandBodyHex"), blockSize: 16),
+                              iv: iv)
+        #expect(bytesToHex(afterCarry).contains(bytesToHex(body)),
+                "the protected command was not enciphered under the carried counter")
+
+        // 3. THE OLD ASSERTION, INVERTED. A fresh session's second command was
+        //    byte-for-byte identical to this one before the fix, because both
+        //    ran at counter one. They must now differ.
         let fresh = aesSession(startingAt: [UInt8](repeating: 0, count: 8))
         let atOne = try #require(try fresh.protect(apdu: sampleCommand()).rawEncoding)
+        #expect(bytesToHex(afterCarry) != bytesToHex(atOne),
+                "a session past 2^64 is still indistinguishable from a fresh one")
+    }
 
-        // If the counter carried into the upper half, the wrapping session
-        // would now be at 2^64 + 1 and these would differ. They do not: the
-        // stored counter returned to zero and then to one, so a session that
-        // has wrapped is byte-for-byte indistinguishable from a fresh one.
-        let obsolete = "the counter carried past its eighth octet; this tripwire is obsolete "
-            + "and should be replaced by an assertion that the carry is correct"
-        #expect(bytesToHex(afterWrap) == bytesToHex(atOne), "\(obsolete)")
+    /// §9.8.7 makes the 3DES counter EIGHT octets, and eight is the whole
+    /// field — so it is the 3DES session that wraps there, and it must keep
+    /// doing so. The widening is for AES only; applying it to 3DES would put
+    /// eight extra octets into every retail MAC and break the published
+    /// transcript, which is the regression this asserts from the other side.
+    @Test
+    func theThreeDESCounterIsEightOctetsAndWrapsThere() throws {
+        let atTheEnd = desSession(startingAt: [UInt8](repeating: 0xFF, count: 8))
+        #expect(atTheEnd.sendSequenceCounter.count == 8, "the 3DES counter is eight octets")
+
+        _ = try atTheEnd.protect(apdu: desCommand())             // counter -> 0
+        #expect(atTheEnd.sendSequenceCounter == [UInt8](repeating: 0, count: 8),
+                "the 3DES counter did not wrap within its eight-octet field")
+        let afterWrap = try #require(try atTheEnd.protect(apdu: desCommand()).rawEncoding)
+
+        let fresh = desSession(startingAt: [UInt8](repeating: 0, count: 8))
+        let atOne = try #require(try fresh.protect(apdu: desCommand()).rawEncoding)
+        #expect(bytesToHex(afterWrap) == bytesToHex(atOne),
+                "the 3DES counter carried past a field that is only eight octets wide")
+    }
+
+    /// The AES session stores sixteen octets even when it is handed eight, and
+    /// the eight it is handed are the LOW half. Every caller in this repository
+    /// and every vector in the corpus passes a counter below 2^64, so this is
+    /// the equivalence that makes the fix invisible to them.
+    @Test
+    func anEightOctetCounterIsWidenedIntoTheLowHalfUnderAES() {
+        let widened = aesSession(startingAt: [UInt8](repeating: 0xAB, count: 8))
+        #expect(widened.sendSequenceCounter
+                == [UInt8](repeating: 0, count: 8) + [UInt8](repeating: 0xAB, count: 8),
+                "the counter was not widened into the low half")
+        #expect(SecureMessaging.zeroedCounter(for: .aes).count == 16)
+        #expect(SecureMessaging.zeroedCounter(for: .des).count == 8)
     }
 }

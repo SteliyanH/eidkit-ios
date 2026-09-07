@@ -367,17 +367,24 @@ public final class PACEHandler {
 
     /// Establishes secure messaging with the derived keys and a zeroed send
     /// sequence counter.
+    ///
+    /// The counter's WIDTH belongs to the cipher, not to this call:
+    /// spec-cite ICAO Doc 9303 part 11 9.8.7 — eight octets for 3DES, sixteen
+    /// for AES. This used to hand both ciphers a `UInt64` zero and let the AES
+    /// path widen it at each point of use; `SecureMessaging` owns the width
+    /// now and is asked for the starting value.
     func paceCompleted(ksEnc: [UInt8], ksMac: [UInt8]) throws(CardError) {
-        let ssc = withUnsafeBytes(of: UInt64(0).bigEndian, Array.init)
         if cipherAlg.hasPrefix("DESede") {
             Logger.pace.info("Restarting secure messaging with 3DES")
             channel.installSecureMessaging(
-                SecureMessaging(algorithm: .des, ksenc: ksEnc, ksmac: ksMac, ssc: ssc)
+                SecureMessaging(algorithm: .des, ksenc: ksEnc, ksmac: ksMac,
+                                ssc: SecureMessaging.zeroedCounter(for: .des))
             )
         } else if cipherAlg.hasPrefix("AES") {
             Logger.pace.info("Restarting secure messaging with AES")
             channel.installSecureMessaging(
-                SecureMessaging(algorithm: .aes, ksenc: ksEnc, ksmac: ksMac, ssc: ssc)
+                SecureMessaging(algorithm: .aes, ksenc: ksEnc, ksmac: ksMac,
+                                ssc: SecureMessaging.zeroedCounter(for: .aes))
             )
         } else {
             throw CardError.unsupportedCipherAlgorithm(cipherAlg)

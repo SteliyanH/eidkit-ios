@@ -22,10 +22,20 @@
 //       process does not control, so each removed trap was a remote crash.
 //    3. Error cases are the typed `CardError` rather than the source's enum.
 //
-//  ONE EDIT DOES change behaviour, deliberately: the DO'8E' verification in
-//  `unprotect` truncated the CARD's checksum instead of the locally computed
-//  one, so under AES it compared a value to itself and never failed. It now
-//  verifies, in constant time. See the comment at the guard.
+//  TWO EDITS DO change behaviour, deliberately:
+//
+//    a. The DO'8E' verification in `unprotect` truncated the CARD's checksum
+//       instead of the locally computed one, so under AES it compared a value
+//       to itself and never failed. It now verifies, in constant time. See the
+//       comment at the guard.
+//    b. The send sequence counter was STORED eight octets wide whatever the
+//       cipher and widened to sixteen with a zero prefix at each point of use,
+//       so `incSSC` carried across eight octets and wrapped there.
+//       spec-cite ICAO Doc 9303 part 11 9.8.7 — the send sequence counter is
+//       eight octets under 3DES and sixteen under AES, and this field is
+//       sixteen. It is now stored at the width its cipher specifies and the
+//       increment carries across all of it. Below 2^64 exchanges the octets
+//       are identical, which is why this was invisible.
 //
 //  SPDX-License-Identifier: MIT
 //
@@ -51,13 +61,57 @@ public final class SecureMessaging {
     /// and the truncated AES-CMAC. It is a constant, not a preference.
     static let checksumLength = 8
 
+    /// The width of the send sequence counter, in octets.
+    ///
+    /// spec-cite ICAO Doc 9303 part 11 9.8.7 — eight octets for 3DES, SIXTEEN
+    /// for AES. The counter is stored at this width and `incSSC` carries across
+    /// all of it, so the field wraps where the standard says it wraps and
+    /// nowhere earlier.
+    static func counterWidth(for algorithm: SecureMessagingAlgorithm) -> Int {
+        algorithm == .des ? 8 : 16
+    }
+
+    /// The counter a session starts from when PACE completes: zero, at the
+    /// width the cipher requires. spec-cite ICAO Doc 9303 part 11 9.8.7.
+    public static func zeroedCounter(for algorithm: SecureMessagingAlgorithm) -> [UInt8] {
+        [UInt8](repeating: 0, count: counterWidth(for: algorithm))
+    }
+
+    /// Brings a caller-supplied counter to the width its cipher specifies.
+    ///
+    /// A short value is a big-endian number and is zero-extended on the LEFT,
+    /// which is exactly the widening that used to happen at each point of use;
+    /// a value wider than the field keeps its low-order octets, which is what
+    /// the `UInt64`-based increment did to any input longer than eight. Callers
+    /// that want the starting value should ask `zeroedCounter(for:)` for it
+    /// rather than assume a width.
+    private static func normalised(counter: [UInt8],
+                                   for algorithm: SecureMessagingAlgorithm) -> [UInt8] {
+        let width = counterWidth(for: algorithm)
+        if counter.count == width {
+            return counter
+        }
+        if counter.count > width {
+            return [UInt8](counter.suffix(width))
+        }
+        return [UInt8](repeating: 0, count: width - counter.count) + counter
+    }
+
     public init(algorithm: SecureMessagingAlgorithm, ksenc: [UInt8], ksmac: [UInt8], ssc: [UInt8]) {
         self.ksenc = ksenc
         self.ksmac = ksmac
-        self.ssc = ssc
+        self.ssc = Self.normalised(counter: ssc, for: algorithm)
         self.algorithm = algorithm
         self.padLength = algorithm == .des ? 8 : 16
     }
+
+    /// The counter as it currently stands, at its cipher's width.
+    ///
+    /// Internal, and it exists because the width is otherwise unobservable: a
+    /// counter that wraps at the eighth octet and one that carries into the
+    /// ninth produce identical bytes for the first 2^64 exchanges, so no test
+    /// written against `protect` alone can tell them apart until the boundary.
+    var sendSequenceCounter: [UInt8] { ssc }
 
     // MARK: - Protect
 
@@ -73,7 +127,6 @@ public final class SecureMessaging {
     /// `unprotect` below IS typed: it raises nothing but `CardError`.
     public func protect(apdu: CommandAPDU) throws -> CommandAPDU {
         ssc = incSSC()
-        let paddedSSC = algorithm == .des ? ssc : [UInt8](repeating: 0, count: 8) + ssc
         let cmdHeader = maskClassAndPad(apdu: apdu)
         var do87: [UInt8] = []
         var do97: [UInt8] = []
@@ -87,7 +140,7 @@ public final class SecureMessaging {
         }
         // Named M, N and K after the specification text; see .swiftlint.yml.
         let M = cmdHeader + do87 + do97
-        let N = pad(paddedSSC + M, blockSize: padLength)
+        let N = pad(ssc + M, blockSize: padLength)
         var CC = mac(algorithm: algorithm, key: ksmac, msg: N)
         if CC.count > Self.checksumLength {
             CC = [UInt8](CC[0..<Self.checksumLength])
@@ -123,7 +176,6 @@ public final class SecureMessaging {
         var do99: [UInt8] = []
         var offset = 0
         ssc = incSSC()
-        let paddedSSC = algorithm == .des ? ssc : [UInt8](repeating: 0, count: 8) + ssc
 
         // A secure messaging error is reported in the clear; pass it straight up.
         guard rapdu.statusWord.isSuccess else {
@@ -216,7 +268,7 @@ public final class SecureMessaging {
             throw CardError.secureMessagingDataObjectMalformed(tag: 0x8E)
         }
         let CC = [UInt8](rapduBin[offset + 2..<offset + 2 + ccLength])
-        let K = pad(paddedSSC + do87 + do99, blockSize: padLength)
+        let K = pad(ssc + do87 + do99, blockSize: padLength)
         let computed = mac(algorithm: algorithm, key: ksmac, msg: K)
         // WAS A SECURITY DEFECT. The transplanted source truncated the CARD's
         // checksum, `CC`, and assigned the slice to `CCb` — so the comparison
@@ -248,8 +300,9 @@ public final class SecureMessaging {
                                              iv: [0, 0, 0, 0, 0, 0, 0, 0])
             } else {
                 // For AES the IV is the encrypted SSC, AES/ECB/NoPadding.
-                let paddedssc = [UInt8](repeating: 0, count: 8) + ssc
-                let iv = aesECBEncrypt(key: ksenc, message: paddedssc)
+                // The counter is already the sixteen octets §9.8.7 requires;
+                // it is not widened here.
+                let iv = aesECBEncrypt(key: ksenc, message: ssc)
                 decrypted = aesDecrypt(key: ksenc, message: do87Data, iv: iv)
             }
             data = try unpad(decrypted)
@@ -277,9 +330,9 @@ public final class SecureMessaging {
                                     message: paddedData,
                                     iv: [0, 0, 0, 0, 0, 0, 0, 0])
         }
-        // For AES the IV is the encrypted SSC, AES/ECB/NoPadding.
-        let paddedssc = [UInt8](repeating: 0, count: 8) + ssc
-        let iv = aesECBEncrypt(key: ksenc, message: paddedssc)
+        // For AES the IV is the encrypted SSC, AES/ECB/NoPadding. The counter
+        // is already the sixteen octets §9.8.7 requires; it is not widened here.
+        let iv = aesECBEncrypt(key: ksenc, message: ssc)
         return aesEncrypt(key: ksenc, message: paddedData, iv: iv)
     }
 
@@ -297,9 +350,28 @@ public final class SecureMessaging {
         return [UInt8](TKBERTLVRecord(tag: 0x97, value: Data(binLe)).data)
     }
 
-    /// Increments the send sequence counter, zero-padded to eight bytes.
+    /// Increments the send sequence counter, carrying across its full width.
+    ///
+    /// spec-cite ICAO Doc 9303 part 11 9.8.7 — the counter is incremented
+    /// before every command and every response, across its whole width.
+    ///
+    /// This USED TO fold the counter into a `UInt64` and increment it with
+    /// `&+`, which is an eight-octet counter whatever the cipher: under AES
+    /// the upper half of the sixteen-octet field could never be reached, and
+    /// at 2^64 exchanges the counter returned to zero instead of carrying —
+    /// repeating every initialisation vector and every checksum input from the
+    /// beginning of the session, which is the one failure a counter exists to
+    /// prevent. It now increments the stored octets themselves, so the field
+    /// wraps only when the whole field is exhausted.
     private func incSSC() -> [UInt8] {
-        let val = binToHex(ssc) &+ 1
-        return withUnsafeBytes(of: val.bigEndian, Array.init)
+        var counter = ssc
+        for index in stride(from: counter.count - 1, through: 0, by: -1) {
+            let (sum, carried) = counter[index].addingReportingOverflow(1)
+            counter[index] = sum
+            if !carried {
+                break
+            }
+        }
+        return counter
     }
 }

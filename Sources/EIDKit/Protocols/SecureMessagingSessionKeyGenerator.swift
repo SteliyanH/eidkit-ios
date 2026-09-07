@@ -10,6 +10,12 @@
 //  3DES key reassembly (E ‖ D ‖ E) are specification text; the byte order of
 //  the concatenated hash input decides every session key that follows.
 //
+//  ONE EDIT DOES change the bytes this file returns, deliberately: the 3DES
+//  branch omitted the parity adjustment the derivation ends on, so the keys it
+//  produced were the raw digest prefix and did not equal the ones the document
+//  prints. spec-cite ICAO Doc 9303 part 11 9.7.1.1 — the key derivation ends
+//  with a parity adjustment. See `oddParityAdjusted`.
+//
 //  SPDX-License-Identifier: MIT
 //
 
@@ -71,7 +77,15 @@ public struct SecureMessagingSessionKeyGenerator {
                 guard hashResult.count >= 16 else {
                     throw CardError.unsupportedKeyLength(cipher: cipherAlgName, keyLength: keyLength)
                 }
-                return [UInt8](hashResult[0..<16] + hashResult[0..<8])
+                // spec-cite ICAO Doc 9303 part 11 9.7.1.1 — the derivation
+                // does not end at the digest prefix: it ends with a PARITY
+                // ADJUSTMENT over every octet of the assembled key, and the
+                // worked example prints the adjusted values. Returning the
+                // prefix and stopping produced key material that differs from
+                // the document — invisibly, because DES discards the parity
+                // bits when it schedules a key.
+                let keyMaterial = [UInt8](hashResult[0..<16])
+                return Self.oddParityAdjusted(keyMaterial + keyMaterial.prefix(8))
             default:
                 throw CardError.unsupportedKeyLength(cipher: cipherAlgName, keyLength: keyLength)
             }
@@ -92,6 +106,25 @@ public struct SecureMessagingSessionKeyGenerator {
             return [UInt8](hashResult[0..<byteCount])
         }
         throw CardError.unsupportedCipherAlgorithm(cipherAlgName)
+    }
+
+    /// Sets the low bit of every octet so that the octet has odd parity.
+    ///
+    /// spec-cite ICAO Doc 9303 part 11 9.7.1.1, and FIPS 46-3 — the low bit of
+    /// a DES key octet is not key material, it is a parity bit.
+    ///
+    /// DES discards all eight of them during key scheduling, so an unadjusted
+    /// key enciphers identically to its adjusted twin and no ciphertext ever
+    /// reveals the omission — but the KEY MATERIAL is not the document's, and
+    /// anything that VALIDATES parity refuses it at import rather than
+    /// mis-enciphering with it. Java's `DESedeKeySpec.isParityAdjusted`,
+    /// hardware security modules and some middleware all do exactly that.
+    static func oddParityAdjusted(_ key: [UInt8]) -> [UInt8] {
+        // spec-cite FIPS 46-3 — odd parity in the low bit of every key octet.
+        key.map { octet in
+            let body = octet & 0xFE
+            return body.nonzeroBitCount.isMultiple(of: 2) ? body | 0x01 : body
+        }
     }
 
     /// TR-SAC 1.01: the digest is implied by the cipher and key length, never

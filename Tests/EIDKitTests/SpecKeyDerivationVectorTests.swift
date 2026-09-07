@@ -11,12 +11,14 @@
 //  themselves are pinned by wave 2's known-answer vectors, not here". This is
 //  that file.
 //
-//  ONE DIVERGENCE FROM THE DOCUMENT IS RECORDED HERE AND DELIBERATELY NOT
-//  FIXED. See `threeDESKeysDivergeFromTheDocumentByExactlyTheirParityBits`.
-//  The crypto core is to be reimplemented; correcting the current code now
-//  would corrupt the baseline this corpus exists to establish, and the
-//  replacement has to be measured against the document rather than against a
-//  freshly patched predecessor.
+//  ONE DIVERGENCE FROM THE DOCUMENT WAS RECORDED HERE AND HAS SINCE BEEN
+//  FIXED. The 3DES derivation stopped at the digest prefix and skipped the
+//  parity adjustment §9.7.1.1 ends on, so its keys were not the published ones.
+//  The test that pinned that divergence is now
+//  `threeDESKeysMatchTheDocumentIncludingTheirParityBits` — a plain equality
+//  against the published value, which is what a published-vector test should
+//  have been all along. It fails against the unadjusted implementation, which
+//  is how the fix was proved.
 //
 //  SPDX-License-Identifier: MIT
 //
@@ -112,32 +114,27 @@ struct SpecKeyDerivationVectorTests {
         #expect(ran == 4, "expected four AES-192/256 derivations, ran \(ran)")
     }
 
-    // MARK: - 3DES, which does not
+    // MARK: - 3DES, which now does too
 
-    /// IMPLEMENTATION DEFECT, RECORDED AND LEFT UNFIXED.
+    /// ICAO Doc 9303 Part 11 §9.7.1.1, Appendix D worked example: the derived
+    /// 3DES keys are the ones the document prints, PARITY INCLUDED.
     ///
-    /// ICAO Doc 9303 Part 11 §9.7.1.1 finishes the 3DES derivation by adjusting
-    /// the parity bits of both halves, and the worked example prints the
-    /// adjusted values. `SecureMessagingSessionKeyGenerator.deriveKey` returns
-    /// the digest prefix and stops. The keys it produces therefore do NOT equal
-    /// the ones the document prints.
+    /// THIS TEST USED TO ASSERT THE DEFECT. The derivation stopped at the
+    /// digest prefix and never performed the parity adjustment the clause ends
+    /// on, so the keys it produced were not the published ones, and this file
+    /// pinned that divergence rather than fixing it. The fix landed; the
+    /// tripwire that pinned the defect is now the equality that pins its
+    /// absence, and it fails against the unadjusted derivation at assertion 1.
     ///
-    /// WHAT IT COSTS TODAY: nothing observable. DES discards the parity bits
-    /// during key scheduling, so the two keys encipher identically, and
-    /// CommonCrypto — like OpenSSL and like BouncyCastle — never checks them.
-    ///
-    /// WHAT IT COULD COST: anything that VALIDATES parity rejects the key
-    /// outright rather than mis-enciphering with it. A hardware security module
-    /// and Java's own `DESedeKeySpec.isParityAdjusted` both do. The failure
-    /// would be a flat refusal at key import, on some platforms and not others.
-    ///
-    /// This test is written as a TRIPWIRE, not as an endorsement. It pins what
-    /// the code does today, asserts that it differs from the document, and
-    /// proves the difference is exactly the parity bits and nothing else. When
-    /// the reimplementation adds the adjustment, this test fails and must be
-    /// rewritten into a plain equality — which is the point.
+    /// WHY THE OMISSION SURVIVED AT ALL: nothing observable. DES discards the
+    /// parity bits during key scheduling, so the adjusted and unadjusted keys
+    /// encipher identically, and CommonCrypto — like OpenSSL and like
+    /// BouncyCastle — never looks at them. What was wrong was the KEY
+    /// MATERIAL, and anything that VALIDATES parity refuses it at import rather
+    /// than mis-enciphering with it: Java's `DESedeKeySpec.isParityAdjusted`,
+    /// hardware security modules, some middleware.
     @Test
-    func threeDESKeysDivergeFromTheDocumentByExactlyTheirParityBits() throws {
+    func threeDESKeysMatchTheDocumentIncludingTheirParityBits() throws {
         for name in ["bac-kenc", "bac-kmac"] {
             let vector = corpus.vector(named: name)
             let mode = try #require(Self.counters[vector.inputNumber("counter")])
@@ -152,17 +149,27 @@ struct SpecKeyDerivationVectorTests {
             #expect(bytesToHex([UInt8](produced.suffix(8))) == bytesToHex([UInt8](twoKeyForm.prefix(8))),
                     "\(vector.citation) — the third block must repeat the first")
 
-            // 1. What the implementation produces today.
-            #expect(bytesToHex(twoKeyForm) == vector.expectedHex("beforeParityAdjustmentHex"),
-                    "\(vector.citation) — the digest prefix moved")
-            // 2. It is NOT what the document prints. If this assertion ever
-            //    fails, the defect has been fixed and this test is obsolete.
-            let fixed = "\(vector.citation) — the parity adjustment appears to have been "
-                + "added; replace this tripwire with a plain equality against the published value"
-            #expect(bytesToHex(twoKeyForm) != vector.expectedHex("publishedHex"), "\(fixed)")
-            // 3. And the only difference is the parity bits.
-            #expect(bytesToHex(oddParityAdjusted(twoKeyForm)) == vector.expectedHex("publishedHex"),
-                    "\(vector.citation) — the divergence is not confined to the parity bits")
+            // 1. THE PUBLISHED VALUE, exactly. This is the assertion the
+            //    unadjusted derivation fails.
+            #expect(bytesToHex(twoKeyForm) == vector.expectedHex("publishedHex"),
+                    "\(vector.citation) — the derived key is not the published one")
+            // 2. It is NOT the bare digest prefix. Stated separately so that a
+            //    derivation which quietly dropped the adjustment again could
+            //    not pass by luck: assertion 1 could in principle be satisfied
+            //    by a seed whose digest is already parity-adjusted, this cannot.
+            #expect(bytesToHex(twoKeyForm) != vector.expectedHex("beforeParityAdjustmentHex"),
+                    "\(vector.citation) — the derivation stopped at the digest prefix")
+            // 3. The adjustment changed the parity bits and NOTHING else: strip
+            //    the low bit of every octet and the digest prefix reappears.
+            let stripped = twoKeyForm.map { $0 & 0xFE }
+            #expect(bytesToHex(stripped)
+                    == bytesToHex(vector.expectedBytes("beforeParityAdjustmentHex").map { $0 & 0xFE }),
+                    "\(vector.citation) — the derivation changed more than the parity bits")
+            // 4. Every octet of the full 24, not just the two-key form, now
+            //    carries odd parity. This is the predicate
+            //    `DESedeKeySpec.isParityAdjusted` applies at key import.
+            #expect(produced.allSatisfy { $0.nonzeroBitCount % 2 == 1 },
+                    "\(vector.citation) — an octet of the key is not odd-parity")
         }
     }
 
