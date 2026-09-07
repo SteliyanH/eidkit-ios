@@ -23,10 +23,12 @@
 #
 # RAISE THESE FLOORS WHEN YOU ADD TESTS, so they keep meaning something.
 # They are set well below the counts actually measured on 2026-09-07 (54
-# XCTest / 210 Swift Testing, the Swift Testing half raised from 184 by the
-# specification known-answer corpus) so ordinary growth of
-# the suite never trips this script, but a silent collapse of most of a
-# runner's tests still does. If you deliberately remove tests and the floor
+# XCTest / 233 Swift Testing). The Swift Testing half has been raised twice:
+# from 184 by the specification known-answer corpus, and from 175 to 220 by the
+# phase-two reimplementation of the crypto core, which added 22 clause-level
+# tests including the end-to-end PACE ceremony replay. The gap below the real
+# count is deliberate headroom so ordinary growth never trips this script, but a
+# silent collapse of most of a runner's tests still does. If you deliberately remove tests and the floor
 # fires, lower it here and say in the commit why the new, lower count is
 # correct — do not delete this check to make a red gate green.
 #
@@ -39,7 +41,7 @@
 set -uo pipefail
 
 XCTEST_FLOOR=40
-SWIFT_TESTING_FLOOR=175
+SWIFT_TESTING_FLOOR=220
 
 LOG="${1:-}"
 if [[ -z "$LOG" ]]; then
