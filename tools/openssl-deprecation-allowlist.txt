@@ -51,8 +51,8 @@ EVP_PKEY_set1_EC_KEY|Sources/EIDKit/Protocols/PACEHandler.swift|wraps the finish
 
 # ── PACEMapping.swift — PACE Generic Mapping, ECDH branch (no scheduled migration)
 EVP_PKEY_get1_EC_KEY|Sources/EIDKit/Protocols/PACEMapping.swift|reads the EC mapping key out of the card-supplied EVP_PKEY at the start of doECDHMappingAgreement; see "RETAINED DEPRECATIONS" at that function
-EC_KEY_dup|Sources/EIDKit/Protocols/PACEMapping.swift|duplicates the mapping key as the carrier for the mapped group, since EVP_PKEY_fromdata cannot express a non-named generator
+EC_KEY_new|Sources/EIDKit/Protocols/PACEMapping.swift|builds the KEYLESS carrier for the mapped group at the end of doECDHMappingAgreement. This replaced EC_KEY_dup, which copied the mapping key pair — private scalar included — into the value the function returns; TR-03110-3 3.4.1 makes the output of the mapping a set of DOMAIN PARAMETERS, not a key. EVP_PKEY_fromdata still cannot express a non-named generator, so an EC_KEY is still the only carrier
 EC_KEY_get0_group|Sources/EIDKit/Protocols/PACEMapping.swift|reads the group to duplicate via EC_GROUP_dup before installing the mapped generator
-EC_KEY_set_group|Sources/EIDKit/Protocols/PACEMapping.swift|installs the group carrying the mapped generator G' onto the duplicated EC_KEY
-EC_KEY_free|Sources/EIDKit/Protocols/PACEMapping.swift|frees the EC_KEY values doECDHMappingAgreement reads (ecMappingKey) and builds (ephemeralKey)
-EVP_PKEY_set1_EC_KEY|Sources/EIDKit/Protocols/PACEMapping.swift|wraps the finished ephemeral EC_KEY, mapped group and all, back into an EVP_PKEY
+EC_KEY_set_group|Sources/EIDKit/Protocols/PACEMapping.swift|installs the group carrying the mapped generator G' onto the keyless EC_KEY built by EC_KEY_new above
+EC_KEY_free|Sources/EIDKit/Protocols/PACEMapping.swift|frees the EC_KEY values doECDHMappingAgreement reads (ecMappingKey) and builds (mappedParameters)
+EVP_PKEY_set1_EC_KEY|Sources/EIDKit/Protocols/PACEMapping.swift|wraps the finished mapped-parameter EC_KEY, mapped group and all, back into an EVP_PKEY

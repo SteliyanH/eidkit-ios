@@ -26,6 +26,7 @@
 import Foundation
 import Testing
 import CommonCrypto
+import OpenSSL
 @testable import EIDKit
 
 @Suite("The reimplemented core, against the clauses it cites")
@@ -456,6 +457,100 @@ struct SpecReimplementationTests {
             )
             let bytes = try #require(protected.rawEncoding)
             #expect(bytes[0] == expected, "class \(plain) masked to \(bytes[0]), expected \(expected)")
+        }
+    }
+
+    // MARK: - PACE Generic Mapping
+
+    /// Builds the mapped domain parameters from the published worked example.
+    private func mappedParametersFromTheWorkedExample() throws -> (OpaquePointer, SpecVector) {
+        let corpus = try SpecCorpus.load()
+        let vector = corpus.vector(named: "pace-mapping-brainpoolP256r1")
+        let access = try syntheticCardAccess(oid: SecurityInfo.idPACEECDHGMAESCBCCMAC128,
+                                             parameterId: vector.inputNumber("domainParameterIdentifier"))
+        let handler = try PACEHandler(cardAccess: access, channel: SilentPACEChannel())
+        let mappingKey = try #require(
+            OpenSSLTestKeys.ecKeyPair(nid: NID_brainpoolP256r1,
+                                      privateScalarHex: vector.inputText("terminalMappingScalarHex")))
+        defer { EVP_PKEY_free(mappingKey) }
+        let nonce = try #require(OpenSSLTestKeys.bignum(fromHex: vector.inputText("nonceHex")))
+        defer { BN_free(nonce) }
+        let mapped = try handler.doECDHMappingAgreement(
+            mappingKey: mappingKey,
+            cardPublicKeyData: vector.inputBytes("chipMappingPublicPointHex"),
+            nonce: nonce)
+        return (mapped, vector)
+    }
+
+    /// spec-cite BSI TR-03110 part 3 3.4.1 — the output of Generic Mapping is a
+    /// set of DOMAIN PARAMETERS, D' = (p, a, b, G', n, h). It is not a key.
+    ///
+    /// THE TRANSPLANTED CODE BUILT THE MAPPED PARAMETERS WITH `EC_KEY_dup` OVER
+    /// THE MAPPING KEY, so the mapping key's PRIVATE SCALAR was copied into the
+    /// object the function returns. `doPACEStep2GM` frees the mapping key on
+    /// exit; the copy inside the returned parameters outlived that `defer` and
+    /// stayed resident across two further card round trips, until `doPACE` freed
+    /// the parameters. Nothing ever read it — the only consumer takes the
+    /// GROUP — so it was pure lifetime, and pure lifetime is exactly the kind of
+    /// thing that is never noticed until it is in a crash dump.
+    @Test
+    func theMappedDomainParametersCarryNoPrivateKey() throws {
+        let (mapped, vector) = try mappedParametersFromTheWorkedExample()
+        defer { EVP_PKEY_free(mapped) }
+
+        // It must not pass by having produced nothing: the published mapped
+        // generator has to be in there.
+        let generator = try #require(OpenSSLTestKeys.generatorOctets(ofKey: mapped))
+        #expect(bytesToHex(generator) == vector.expectedHex("mappedGeneratorHex"),
+                "\(vector.citation) — the mapped generator is not installed")
+
+        // The accessor answers with an EMPTY bignum for a keyless carrier
+        // rather than with nothing, so the assertion is on the VALUE: whatever
+        // comes back must be zero, and above all must not be the mapping key's
+        // secret. Against the previous implementation it is that secret exactly.
+        let scalar = OpenSSLTestKeys.privateScalar(ofKey: mapped)
+        let rendered = scalar.map { bytesToHex(OpenSSLTestKeys.bignumToBytes($0)) } ?? ""
+        if let scalar { BN_clear_free(scalar) }
+        #expect(rendered.allSatisfy { $0 == "0" },
+                "the mapped domain parameters carry a private key: \(rendered)")
+        #expect(rendered.uppercased() != vector.inputText("terminalMappingScalarHex").uppercased(),
+                "the mapping key's private scalar was copied into the mapped parameters")
+    }
+
+    /// spec-cite BSI TR-03110 part 3 3.4.1 — Generic Mapping replaces the base
+    /// point and NOTHING ELSE. The order n and the cofactor h are carried over
+    /// from the original domain parameters.
+    ///
+    /// This is a guard rather than a demonstrated fix, and the distinction is
+    /// worth stating. The transplanted code read the order and the cofactor
+    /// under a guard joined with `||` instead of `&&`, so it accepted EITHER
+    /// read succeeding and would have installed a freshly allocated — that is,
+    /// ZERO — cofactor alongside the mapped generator had the second read
+    /// failed. Every curve this library uses has cofactor 1 and neither read
+    /// fails, so the fault was latent and this test does not fire against it.
+    /// A latent guard that accepts a wrong answer is still not a guard, and the
+    /// property it was supposed to establish is now asserted directly.
+    @Test
+    func theMappedGroupKeepsTheCurvesOrderAndCofactor() throws {
+        let (mapped, _) = try mappedParametersFromTheWorkedExample()
+        defer { EVP_PKEY_free(mapped) }
+
+        let mappedEC = try #require(EVP_PKEY_get1_EC_KEY(mapped))
+        defer { EC_KEY_free(mappedEC) }
+        let mappedGroup = try #require(EC_KEY_get0_group(mappedEC))
+        let namedGroup = try #require(EC_GROUP_new_by_curve_name(NID_brainpoolP256r1))
+        defer { EC_GROUP_free(namedGroup) }
+
+        for read in [EC_GROUP_get_order, EC_GROUP_get_cofactor] {
+            let fromMapped = try #require(BN_new())
+            defer { BN_free(fromMapped) }
+            let fromNamed = try #require(BN_new())
+            defer { BN_free(fromNamed) }
+            #expect(read(mappedGroup, fromMapped, nil) == 1, "the mapped group would not yield the value")
+            #expect(read(namedGroup, fromNamed, nil) == 1)
+            #expect(BN_cmp(fromMapped, fromNamed) == 0, "Generic Mapping changed more than the base point")
+            // And it is not the zero a fresh allocation would have left behind.
+            #expect(BN_is_zero(fromMapped) == 0, "the value is zero")
         }
     }
 }
