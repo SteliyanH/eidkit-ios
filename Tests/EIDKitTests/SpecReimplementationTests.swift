@@ -341,4 +341,121 @@ struct SpecReimplementationTests {
                                     keyLength: 256, mode: .encryption)
         }
     }
+
+    // MARK: - Secure messaging: the encoding rules the corpus does not reach
+
+    private func makeSecureMessaging() -> SecureMessaging {
+        SecureMessaging(algorithm: .aes,
+                        ksenc: [UInt8](repeating: 0x11, count: 16),
+                        ksmac: [UInt8](repeating: 0x22, count: 16),
+                        ssc: SecureMessaging.zeroedCounter(for: .aes))
+    }
+
+    /// spec-cite ISO/IEC 7816-4 5.1 and ICAO Doc 9303 part 11 9.8.4 — DO'97'
+    /// carries the Le field, which is two octets above 256.
+    ///
+    /// THE TRANSPLANTED CODE BUILT DO'97' FROM THE LAST OCTET of the expected
+    /// length and special-cased only 256 and 65536, so a read of 1024 asked the
+    /// card for `97 01 00` — that is, for 256 — and the checksum covered a
+    /// description of a command that had not been sent. Reachable through the
+    /// public `CardSession.overrideChunkSize`.
+    @Test
+    func theExpectedLengthIsEncodedAtItsFullWidth() throws {
+        let secureMessaging = makeSecureMessaging()
+        let protected = try secureMessaging.protect(
+            apdu: CommandAPDU(cla: 0x00, ins: 0xB0, p1: 0x00, p2: 0x00, data: nil, le: 1024)
+        )
+        let bytes = try #require(protected.rawEncoding)
+        let do97 = Array(bytes.drop { $0 != 0x97 }.prefix(4))
+        #expect(do97 == [0x97, 0x02, 0x04, 0x00],
+                "DO'97' truncated 1024 to its low octet: \(bytesToHex(do97))")
+
+        // The boundary cases keep their one-octet spellings, where 0x00 means
+        // 256 and 0x0000 means 65536.
+        for (le, expected) in [(255, [UInt8]([0x97, 0x01, 0xFF])),
+                               (256, [0x97, 0x01, 0x00]),
+                               (65536, [0x97, 0x02, 0x00, 0x00])] {
+            let one = try makeSecureMessaging().protect(
+                apdu: CommandAPDU(cla: 0x00, ins: 0xB0, p1: 0x00, p2: 0x00, data: nil, le: le)
+            )
+            let raw = try #require(one.rawEncoding)
+            #expect(Array(raw.drop { $0 != 0x97 }.prefix(expected.count)) == expected, "Le \(le)")
+        }
+    }
+
+    /// spec-cite ISO/IEC 7816-4 5.1 — an APDU uses extended length fields when
+    /// its DATA FIELD exceeds 255 octets, whatever it expects back.
+    ///
+    /// THE TRANSPLANTED CODE DECIDED THE LENGTH FORM FROM THE EXPECTED RESPONSE
+    /// LENGTH ALONE and never looked at how long the data objects it had just
+    /// built actually were. A protected command carrying more than about 247
+    /// octets of data with no large Le therefore got a SHORT Lc field, into
+    /// which the length helper wrote two octets — a malformed APDU, produced
+    /// silently. Reachable through the public
+    /// `CardSession.performSecurityOperation`.
+    @Test
+    func aLongProtectedDataFieldUsesExtendedLengthFields() throws {
+        let secureMessaging = makeSecureMessaging()
+        let body = [UInt8](repeating: 0xA5, count: 300)
+        let protected = try secureMessaging.protect(
+            apdu: CommandAPDU(cla: 0x00, ins: 0x2A, p1: 0x00, p2: 0xBE, data: body, le: nil)
+        )
+        let bytes = try #require(protected.rawEncoding)
+
+        // Extended Lc: 0x00 then two octets, big-endian, and it must describe
+        // the data objects that follow it exactly.
+        #expect(bytes[4] == 0x00, "the extended Lc marker is missing")
+        let declared = Int(bytes[5]) << 8 | Int(bytes[6])
+        #expect(declared == bytes.count - 9, "Lc does not describe the data field")
+
+        // And it must parse back as a well-formed case 4E command, which is the
+        // property the transplanted encoding lost.
+        let reparsed = try CommandAPDU(rawEncoding: bytes)
+        #expect(reparsed.data?.count == declared)
+        #expect(reparsed.le == 65536)
+    }
+
+    /// spec-cite ISO/IEC 7816-4 5.1 — a short Le field of 0x00 means 256 octets
+    /// are expected, not none. `CommandAPDU` reports it as 0, reproducing
+    /// CoreNFC's own parse, so secure messaging is the layer that has to apply
+    /// the ISO meaning.
+    ///
+    /// THE TRANSPLANTED CODE TESTED `le > 0` and dropped DO'97' entirely for
+    /// such a command, which §9.8.4 makes mandatory whenever Le is present.
+    @Test
+    func anExpectedLengthOfZeroMeansTheMaximumRatherThanNone() throws {
+        let secureMessaging = makeSecureMessaging()
+        let protected = try secureMessaging.protect(
+            apdu: CommandAPDU(cla: 0x00, ins: 0xB0, p1: 0x00, p2: 0x00, data: nil, le: 0)
+        )
+        let bytes = try #require(protected.rawEncoding)
+        #expect(bytes.contains(0x97), "DO'97' was dropped for an Le of zero")
+        #expect(Array(bytes.drop { $0 != 0x97 }.prefix(3)) == [0x97, 0x01, 0x00])
+
+        // A command with no Le field at all still gets no DO'97'. The two cases
+        // are different and must stay different.
+        let none = try makeSecureMessaging().protect(
+            apdu: CommandAPDU(cla: 0x00, ins: 0xB0, p1: 0x00, p2: 0x00, data: [0x01], le: nil)
+        )
+        #expect(!(try #require(none.rawEncoding)).contains(0x97))
+    }
+
+    /// spec-cite ICAO Doc 9303 part 11 9.8.5.1 and ISO/IEC 7816-4 5.1 — the
+    /// secure messaging indication is set IN the class byte; bit b5 is the
+    /// command-chaining bit and belongs to the command.
+    ///
+    /// PACE sends GENERAL AUTHENTICATE with the chaining bit set on every step
+    /// but the last. Overwriting the class byte rather than masking it would
+    /// un-chain them, and the card would answer the first step and abandon the
+    /// ceremony.
+    @Test
+    func theCommandChainingBitSurvivesTheSecureMessagingMask() throws {
+        for (plain, expected) in [(UInt8(0x00), UInt8(0x0C)), (0x10, 0x1C)] {
+            let protected = try makeSecureMessaging().protect(
+                apdu: CommandAPDU(cla: plain, ins: 0x86, p1: 0x00, p2: 0x00, data: [0x7C, 0x00], le: 256)
+            )
+            let bytes = try #require(protected.rawEncoding)
+            #expect(bytes[0] == expected, "class \(plain) masked to \(bytes[0]), expected \(expected)")
+        }
+    }
 }
