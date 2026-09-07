@@ -83,10 +83,12 @@ name, and the ones a translator is most likely to get wrong:
   advice: `DirectCardConnection` refuses a second concurrent `withTransport`
   with `sessionAlreadyInProgress`. `IsoDep` is equally single-session.
 - **THE THREAD-SAFETY CONTRACT** (§1.1). Which types may be published to
-  another thread, what each owes in return, which two carry an assertion no
+  another thread, what each owes in return, which ones carry an assertion no
   compiler checks, and which four must NOT claim it. iOS spells it `Sendable`;
   Kotlin has no such word, so the obligation is written out and Android owes
-  the behaviour, not the keyword.
+  the behaviour, not the keyword. **The assertion count is per repository and
+  the two differ: two on iOS, three on Android**, the third being
+  `UsbCCIDBulkLink`, which iOS has no counterpart for and must not grow one.
 - **`CardSessionStatus` is two cases** (§2.2), and the other five are deleted
   on both platforms.
 - **`constantTimeEquals`** (§5) — and Android must start using it in `checkMac`.
@@ -279,7 +281,16 @@ claiming one would invite a host to store a session and reuse it across
 operations. Their state says why that is wrong: `establishedCredentials` and
 `paceHandler` describe ONE authenticated session with ONE card.
 
-#### The count, so drift is visible
+#### The count, so drift is visible — TWO ON iOS, THREE ON ANDROID
+
+**The count is PER REPOSITORY and the two numbers differ. Both are stated here,
+because a single number that is wrong on one platform is exactly the drift the
+count exists to make visible.**
+
+| Repository | Assertions | Which |
+|---|---|---|
+| `eidkit-ios` | **two** | `NFCCardTransport`, `SecureMessagingWrapper` |
+| `eidkit-android` | **three** | `NFCCardTransport`, `SecureMessagingWrapper`, `UsbCCIDBulkLink` |
 
 Two assertions in the shipped iOS library and no more:
 `NFCCardTransport` (CoreNFC has no `Sendable`, argued above) and
@@ -287,8 +298,38 @@ Two assertions in the shipped iOS library and no more:
 Everything else is compiler-checked, including all four pure decorators, both
 stateful wrappers, `DirectCardConnection`, `EIDReader` and the test doubles.
 `Tests/EIDKitTests/CardConnectionTests.swift` pins the list, so removing a
-conformance breaks the build and names the type. **A third assertion appearing
-in either repository is a review question, not a detail.**
+conformance breaks the build and names the type.
+
+**THE THIRD, ON ANDROID ONLY, WAS RAISED AND THEN APPROVED — 2026-09-07.**
+`UsbCCIDBulkLink` holds a `UsbDeviceConnection`, which has no thread-safety
+documentation of any kind. The transports squad raised it on that class rather
+than adding or denying it unilaterally, because this section says a further
+assertion is a review question and not a detail. That was the correct call and
+the answer is yes. **The reason is the SAME one that justifies the other two,
+not a new licence:**
+
+1. `UsbDeviceConnection` has no documented thread safety, exactly as `IsoDep`
+   and `NFCISO7816Tag` have none. That is a platform fact, not a choice.
+2. The seam confines it: `UsbCCIDBulkLink` holds three `val`s and nothing else;
+   `CCIDCardTransport` above it holds no platform handle and makes no claim.
+3. One owner at a time is guaranteed ABOVE it, by `DirectCardConnection`
+   refusing a concurrent `withTransport`. **That refusal is load-bearing for
+   this assertion, and this repository has already demonstrated that it is**:
+   the ceremony suite planted mutations that only a single-owner channel
+   survives — a second PACE run whose keys never replace the first, a
+   send-sequence counter that does not advance, and one instruction slipping
+   past the established channel — and every one was caught.
+
+The argument is written beside the code, in `UsbCCIDBulkLink`'s KDoc, in the
+same three-claim shape `NFCCardTransport` uses on both platforms.
+
+**iOS DOES NOT GET A THIRD AND MUST NOT GROW ONE TO MATCH.** There is no CCID
+transport here to carry it: CoreNFC is contactless-only and USB CCID is an
+Android-only capability (§8). Mirroring the NUMBER rather than the REASON would
+mean inventing an assertion with nothing behind it.
+
+**A FOURTH ASSERTION APPEARING IN EITHER REPOSITORY IS A REVIEW QUESTION, NOT A
+DETAIL.**
 
 ---
 

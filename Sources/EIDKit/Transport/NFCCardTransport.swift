@@ -23,6 +23,16 @@ import CoreNFC
 ///
 /// ## ONE OF THE TWO `@unchecked Sendable` IN THIS PACKAGE
 ///
+/// TWO HERE, THREE IN THE ANDROID TWIN, AND THE COUNT IS PER REPOSITORY. The
+/// twin's third is `UsbCCIDBulkLink`, holding a `UsbDeviceConnection` that has
+/// no thread-safety documentation — the same platform fact this class argues
+/// about `NFCISO7816Tag`, applied to a transport iOS does not have. It was
+/// raised as a review question and approved on 2026-09-07; see
+/// `docs/API-NAMES.md` §1.1. **This package must not grow a third to match a
+/// number**: there is no CCID here to carry one, and mirroring the count rather
+/// than the reason would mean asserting over nothing. A FOURTH, in either
+/// repository, is the next review question.
+///
 /// The other is `SecureMessagingWrapper`, and the two are not the same kind of
 /// claim: that one guards a type this library has DECIDED must not be
 /// shareable, and could be removed by changing that decision. This one cannot
