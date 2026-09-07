@@ -341,7 +341,15 @@ emit_tree() {
     # job.
     local listing
     listing="$(mktemp -t eidkit-listing.XXXXXX)" || fatal "cannot create a temporary file"
+    # TRACKED **AND UNTRACKED-BUT-NOT-IGNORED**. `git ls-files` alone lists only
+    # tracked files, so a NEW file that had not been staged yet was never
+    # scanned and the gate reported clean over a file it had not read. Proven:
+    # a forbidden byte run in an unstaged new file exited 0; `git add` and the
+    # same gate exited 1. That is the failure this whole guard exists to
+    # prevent, in the guard itself — a scan that reports on what it happens to
+    # have been handed rather than on what is there.
     git ls-files -z > "$listing" || { rm -f "$listing"; fatal "git ls-files failed; refusing to report a clean tree"; }
+    git ls-files -z --others --exclude-standard >> "$listing" || { rm -f "$listing"; fatal "git ls-files --others failed; refusing to report a clean tree"; }
     local path
     while IFS= read -r -d "" path; do
         [[ -r "$path" ]] || fatal "$path is tracked but unreadable; refusing to skip it"
