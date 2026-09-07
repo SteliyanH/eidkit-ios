@@ -351,8 +351,34 @@ extension PACEHandler {
     /// key is padded with ISO/IEC 7816-4 padding method 2 first. AES-CMAC takes
     /// any length and is given the encoding unpadded.
     func generateAuthenticationToken(publicKey: OpaquePointer, macKey: [UInt8]) throws(CardError) -> [UInt8] {
-        let usesTripleDES = cipherAlg.uppercased().hasPrefix("DESEDE") || cipherAlg == "3DES"
-        var tokenInput = try encodePublicKey(oid: paceOID, key: publicKey)
+        try generateAuthenticationToken(oid: paceOID,
+                                        cipherAlgorithm: cipherAlg,
+                                        publicKey: publicKey,
+                                        macKey: macKey)
+    }
+
+    /// The same token, with the two negotiated parameters passed in rather than
+    /// read off this handler.
+    ///
+    /// IDENTICAL ARITHMETIC — the overload above is now one call to this one, so
+    /// there is no second implementation to drift. It exists because the token
+    /// is defined over inputs, not over a handler's state: TR-03110 §3.4.3 names
+    /// the protocol object identifier, the cipher, the peer's public key and the
+    /// session checksum key, and every one of them is an argument here.
+    ///
+    /// This is also the signature the Android twin has always had, so the two
+    /// files now read as translations rather than as one function and one
+    /// method. What it makes possible on this platform is a simulated chip that
+    /// computes ITS half of the mutual authentication with the library's own
+    /// code instead of a second copy of the clause written for a test — see
+    /// `PACEChip` in the test target. The parameters are the ceremony's, not a
+    /// caller's to choose freely: `doPACE` reads both out of EF.CardAccess.
+    func generateAuthenticationToken(oid: String,
+                                     cipherAlgorithm: String,
+                                     publicKey: OpaquePointer,
+                                     macKey: [UInt8]) throws(CardError) -> [UInt8] {
+        let usesTripleDES = cipherAlgorithm.uppercased().hasPrefix("DESEDE") || cipherAlgorithm == "3DES"
+        var tokenInput = try encodePublicKey(oid: oid, key: publicKey)
         if usesTripleDES {
             tokenInput = pad(tokenInput, blockSize: 8)
         }

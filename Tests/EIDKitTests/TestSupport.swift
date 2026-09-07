@@ -203,6 +203,25 @@ enum Fixtures {
     }
     """
 
+    /// `exampleCard`, with its two PACE credentials RENAMED to the context keys
+    /// `EIDReader.signChallenge` writes its arguments under.
+    ///
+    /// API-NAMES.md §6.1: the native `pace` step reads its password out of the
+    /// operation context under THE CREDENTIAL'S OWN NAME, and the convenience
+    /// methods write theirs under `ContextKey.can` and `ContextKey.pin`. A
+    /// profile whose PACE credential is called something else still works
+    /// through `EIDReader.run`, where the caller fills the context itself — but
+    /// its PACE step is SKIPPED by the convenience methods. Neither platform
+    /// enforces the correspondence, which is exactly why this fixture exists:
+    /// it is the one that honours it, and `CeremonyTests` is what runs it.
+    ///
+    /// Derived from `exampleCard` by renaming rather than written out again, so
+    /// the two cannot drift apart. Mirrors the twin's `Fixtures.CEREMONY_CARD`.
+    static var ceremonyCard: String {
+        mutating(mutating(exampleCard, replace: "accessNumber", with: ContextKey.can),
+                 replace: "userPin", with: ContextKey.pin)
+    }
+
     static func profile(_ json: String) throws -> CardProfile {
         try CardProfileLoader.load(data: Data(json.utf8))
     }

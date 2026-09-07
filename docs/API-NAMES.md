@@ -2,7 +2,7 @@
 
 **Status:** binding for `eidkit-ios`; binding on `eidkit-android` when it is written.
 **Schema version covered:** 1.x
-**Last verified against the source tree:** 2026-09-07.
+**Last verified against the source tree:** 2026-09-07 (§5 token signature and §6.1/§6.2 added by the ceremony port).
 
 > **MAJOR API CHANGE, 2026-09-06 — §2.1.** The library no longer owns a reader
 > session on either platform. The host owns `NFCTagReaderSession` on iOS and
@@ -744,6 +744,30 @@ twelfth divergence, iOS-only, and is not in the eleven listed in
 `PACEHandler`: `init(cardAccess:channel:)`, `doPACE(password:keyReference:)`,
 `hashChallenge(_:)`.
 
+**`generateAuthenticationToken` NOW HAS THE TWIN'S SIGNATURE, and this is the
+manifest record of it.** It is internal on both platforms, so it is not public
+API, but it is a name in the protocol-engine vocabulary and a rename after the
+fact is a two-repository change. Android has always taken the four inputs the
+clause names — `generateAuthenticationToken(oid, cipherAlgorithm, publicPoint,
+macKey)`; iOS read the first two off the handler's own ceremony state and so had
+`generateAuthenticationToken(publicKey:macKey:)`. iOS now has BOTH, the
+one-argument form being a single call to the four-argument one, so there is no
+second implementation to drift:
+
+```
+generateAuthenticationToken(publicKey:macKey:)                        // the ceremony's own
+generateAuthenticationToken(oid:cipherAlgorithm:publicKey:macKey:)    // the twin's shape
+```
+
+The **iOS parameter is `publicKey` where Android's is `publicPoint`**, and that
+is a platform difference, not a drift: iOS passes an `EVP_PKEY` handle and
+Android a BouncyCastle `ECPoint`, which is the same difference already recorded
+for `createMappingKey()` returning `OpaquePointer` against `Any`.
+
+Why it changed: the token is defined over INPUTS, and a simulated chip has to
+compute its half of the mutual authentication from the same code the terminal
+uses rather than from a second copy of §3.4.3 written for a test. See §6.2.
+
 `PACEChannel`: `setAuthenticationTemplate(oid:keyReference:domainId:)`,
 `generalAuthenticate(data:expectedLength:isLast:)`,
 `installSecureMessaging(_:)`.
@@ -823,6 +847,61 @@ Base64 conveniences `signatureBase64`, `certificateBase64`,
 **These carry DER bytes, not parsed certificates**, and deliberately: the
 operations layer returns what the card gave it. A host that wants fields hands
 those bytes to `CardCertificate`.
+
+### 6.1 — the contract between a profile and the four convenience methods
+
+The native `pace` step reads its password out of the operation context under
+**the credential's own name**, and `signChallenge(pin:)` writes it under
+`ContextKey.pin`. A profile whose PACE credential is called something else still
+works through `EIDReader.run`, where the caller fills the context itself — but
+its PACE step is SKIPPED by the convenience methods, and the operation is then
+refused by the credential gate rather than failing on the card. **Both platforms
+behave this way and neither enforces it**, which is why it is written down here.
+`Fixtures.ceremonyCard` exists to exercise the path that honours it, and is the
+twin's `Fixtures.CEREMONY_CARD` — spelled in each language's own constant
+convention, because it is a test fixture and not a wire name.
+
+### 6.2 — the ceremony has now run end to end, over a transport
+
+`CeremonyTests` drives `EIDReader.signChallenge` against `SimulatedCard`, which
+answers `transceive` and runs the CHIP'S HALF of PACE for real — its own random
+ephemeral keys, its own mapping, its own session keys, and a refusal of any
+terminal whose authentication token does not verify. Secure messaging is
+performed from the card's side by `ChipSecureMessaging`, written from ICAO 9303
+part 11 §9.8 in the OTHER direction, so it is not the symmetric-agreement shape.
+
+**This is one layer below where the ceremony had ever been exercised on either
+platform.** `SpecPACECeremonyReplayTests`, and the twin's, drives `doPACE`
+against a `PACEChannel` double: that is the right anchor for the ARITHMETIC and
+the ORDER, because it can supply the published private scalars, and it reaches
+nothing below `PACEChannel`. The two are complementary and neither replaces the
+other. No value in `CeremonyTests` is a published one, and it is evidence about
+the WIRING only — the constants gate and the corpus own the rest.
+
+| Name | Kind | Notes |
+|---|---|---|
+| `SimulatedCard` | test class | Conforms to `CardTransport`. `exchanges`, `completedPACERuns`, `announcedCredentials`, `hexOf(_:)`. |
+| `SimulatedCard.Observed` | test struct | `plain`, `wasProtected`. Kotlin spells the type `Observed` too. |
+| `PACEChip` | test class | The chip's half of the ceremony. |
+| `ChipSecureMessaging` | test class | ICAO 9303-11 §9.8 from the card's side. |
+| `Fixtures.ceremonyCard` | test fixture | The twin's `Fixtures.CEREMONY_CARD`. |
+
+**THE TEST-CLASS SUFFIX IS THE ONE NAME THAT DIFFERS, AND IT ALREADY DID.** Swift
+suites in this package are plural (`TransportWrapperTests`,
+`SpecPACECeremonyReplayTests`) and the Kotlin ones singular
+(`TransportWrapperTest`), because each language's test runner convention is
+older than this manifest. `CeremonyTests` against `CeremonyTest` follows that
+existing pattern; every other name above is identical across the two.
+
+**`EllipticCurveKeyPair` IS ANDROID-ONLY AND MUST NOT BE GROWN HERE.** The twin
+needs a type to hold a BouncyCastle scalar and point together, because its
+mapping returns `ECDomainParameters`, which has nowhere for a scalar to live —
+that is what makes the private-key-in-the-mapped-parameters defect
+unreproducible there. On iOS the same guarantee comes from the mapping returning
+a keyless `EC_KEY` carrier, asserted directly by
+`SpecPACECeremonyReplayTests.theMappedDomainParametersCarryNoPrivateKey`, and
+`EVP_PKEY` already carries a scalar and a point together. A mirrored type would
+be a wrapper around nothing.
 
 ---
 
@@ -1049,7 +1128,7 @@ curve PACE negotiated. EF.CardAccess is now decoded as DER with `swift-asn1`,
 and the two names never need to exist on Android. Android's counterpart should
 decode with BouncyCastle's ASN.1 layer and must NOT grow an equivalent.
 
-### The four recorded platform differences
+### The five recorded platform differences
 
 1. `transceive(CommandAPDU) -> ResponseAPDU` rather than the byte-array
    signature the architecture document sketched (§1).
@@ -1058,6 +1137,9 @@ decode with BouncyCastle's ASN.1 layer and must NOT grow an equivalent.
 4. Typed throws has no Kotlin equivalent, so Android expresses the domain map in
    KDoc `@throws` (§3.1). The map itself, including which functions stay
    untyped and the fact that `EIDReader` throws three types, is identical.
+5. `generateAuthenticationToken` takes `publicKey: EVP_PKEY` here and
+   `publicPoint: ECPoint` there (§5), for the same reason as difference 3, and
+   `EllipticCurveKeyPair` exists only on Android (§6.2).
 
 There were five. The fourth was `StatusMessageProvider` being `@Sendable` with
 Kotlin carrying the requirement in documentation instead; it belonged to

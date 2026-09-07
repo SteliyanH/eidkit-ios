@@ -173,6 +173,59 @@ struct NegativeMatrixTests {
     }
 
     @Test
+    func readBinaryRefusesAnOffsetTwoOctetsCannotAddress() async throws {
+        // spec-cite ISO/IEC 7816-4 §11.2.3 — with bit 8 of P1 at zero, the READ
+        // BINARY offset IS P1 followed by P2, so 0xFFFF is the last address the
+        // command can name. A structure whose declared length carries the read
+        // past that has to STOP.
+        //
+        // THE GUARD THIS EXERCISES COULD NOT FIRE, AND THE ANDROID TWIN FOUND
+        // IT. It read `intToBin(amountRead, pad: 4).count >= 2`, and that
+        // function zero-pads to four hexadecimal digits, so it never returns
+        // fewer than two octets at any value. Past the two-octet ceiling it
+        // returns THREE and the first two were taken as P1/P2, so the card was
+        // asked to read from a DIFFERENT, VALID-LOOKING ADDRESS and the read
+        // carried on and returned a file assembled from the wrong place, with
+        // no error anywhere. That is what the last scripted response below stands for:
+        // against the old guard this test PASSES THROUGH it and `readBinary`
+        // returns successfully; against the guard as fixed it throws here.
+        let chunk = 21844
+        let raw = ScriptedCardTransport(script: [
+            // A structure declaring 65535 octets of content: 0x82 followed by
+            // two octets is BER's long form, and three is all the four-octet
+            // header has room for, so this is the largest a card can declare.
+            .init(response: success([0x30, 0x82, 0xFF, 0xFF])),
+            .init(response: success([UInt8](repeating: 0x11, count: chunk))),
+            .init(response: success([UInt8](repeating: 0x22, count: chunk))),
+            .init(response: success([UInt8](repeating: 0x33, count: chunk))),
+            // Reached only by an implementation that wrapped the offset: at this
+            // point 65532 octets have been read, the offset stands at 65536, and
+            // three octets are still outstanding.
+            .init(response: success([0x44, 0x55, 0x66]))
+        ])
+        let session = CardSession(profile: try Fixtures.profile(Fixtures.exampleCard),
+                                  chain: CardTransportChain(raw: raw, recording: false, logging: false))
+        session.overrideReadChunkSize(chunk)
+        do {
+            _ = try await session.readBinary()
+            Issue.record("a read past the two-octet offset field was allowed to continue")
+        } catch let error as CardError {
+            guard case .malformedResponse(let reason) = error else {
+                Issue.record("unexpected error \(error)")
+                return
+            }
+            #expect(reason == "read offset exceeds two bytes",
+                    "the wording is shared with the Android twin and must stay identical")
+        }
+        #expect(raw.sent.count == 4,
+                "the command carrying the unaddressable offset must never have been sent")
+        // And the last one that WAS sent addressed the last legal offset, most
+        // significant octet first — not a wrapped one.
+        let last = try #require(raw.sent.last)
+        #expect(last.p1 == 0xAA && last.p2 == 0xAC, "the third chunk was read from offset 43692")
+    }
+
+    @Test
     func readBinaryRejectsAZeroByteChunkWithoutLooping() async throws {
         // A card that answers a chunk request with data-free success and
         // still claims bytes remain must not be treated as progress: the

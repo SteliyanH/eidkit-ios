@@ -63,6 +63,14 @@ public final class CardSession {
     private let chain: CardTransportChain
     private var readPolicy = ChunkedReadPolicy()
 
+    /// The largest file offset a READ BINARY can address.
+    ///
+    /// spec-cite ISO/IEC 7816-4 11.2.3 — with bit 8 of P1 at zero, the offset is
+    /// carried in P1 and P2 and is therefore two octets wide. This is a bound of
+    /// the STANDARD'S command encoding, not a property of any card. Mirrors the
+    /// twin's `MAXIMUM_READ_OFFSET`.
+    static let maximumReadOffset = 0xFFFF
+
     /// The credentials PACE has established, in the order it established them.
     public private(set) var establishedCredentials: [String] = []
 
@@ -194,15 +202,31 @@ public final class CardSession {
             if readPolicy.chunkSize != 256 && remaining < readPolicy.chunkSize {
                 readAmount = remaining
             }
-            let position = intToBin(amountRead, pad: 4)
-            guard position.count >= 2 else {
+            // THIS GUARD USED TO BE UNABLE TO FIRE, AND THE ANDROID TWIN FOUND
+            // IT. The condition was `intToBin(amountRead, pad: 4).count >= 2`,
+            // and `intToBin(_:pad: 4)` zero-pads to four hexadecimal digits, so
+            // it NEVER returns fewer than two octets — measured across the whole
+            // reachable range of `amountRead`. Past the two-octet ceiling it
+            // returns THREE, the guard still passed, and the first two of those
+            // three were taken as P1/P2: the card was silently asked to read
+            // from a DIFFERENT, perfectly valid-looking address, and the read
+            // carried on assembling the wrong file with no error anywhere. The
+            // condition is now on the OFFSET, which is the thing that has a
+            // limit. Same error case and same wording as the twin, so both
+            // platforms report a file too long to address identically.
+            guard amountRead <= Self.maximumReadOffset else {
                 throw CardError.malformedResponse(reason: "read offset exceeds two bytes")
             }
+            // spec-cite ISO/IEC 7816-4 11.2.3 — with bit 8 of P1 at zero, P1 and
+            // P2 ARE the offset into the file, most significant octet first.
+            // Identical octets to the `intToBin` call this replaced for every
+            // offset the guard above admits; the offsets where the two differed
+            // are exactly the ones that are now refused.
             let command = CommandAPDU(cla: 0x00,
                                       // spec-cite ISO/IEC 7816-4 11.2.3 READ BINARY — the command header, from the standard.
                                       ins: 0xB0,
-                                      p1: position[0],
-                                      p2: position[1],
+                                      p1: UInt8(truncatingIfNeeded: amountRead >> 8),
+                                      p2: UInt8(truncatingIfNeeded: amountRead),
                                       data: nil,
                                       le: readAmount)
             response = try await transmit(command)
