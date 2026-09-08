@@ -300,6 +300,92 @@ struct PreWriteCheckTests {
         #expect(writesSeenBy(card) == 0)
     }
 
+    // MARK: - 5a. AND SO DO THE TWO CONVENIENCES THAT USED TO SAY THEY DID NOT
+
+    /// `signChallenge` NOW CARRIES THE SEAM, AND THE SNAPSHOT HAS THE
+    /// CERTIFICATE IN IT.
+    ///
+    /// ## WHAT WAS THERE BEFORE
+    ///
+    /// A comment: "NO PRE-WRITE CHECK, AND NOT BY OVERSIGHT: signing mutates
+    /// nothing, and the certificate this operation reads is RETURNED, so a caller
+    /// inspects it afterwards with nothing lost." Two things were wrong with it.
+    /// It asserted what a step list the PROFILE writes does, which is the one
+    /// thing this library must not do. And "inspects it afterwards" is not the
+    /// same offer: afterwards is after the card has already done whatever the
+    /// profile told it to.
+    ///
+    /// ## WHY THE PARAMETER RATHER THAN ONLY A REFUSAL
+    ///
+    /// A known write in `signChallenge` is refused at load — that half is
+    /// decidable. `mse` and `pso` are not: their effect is chosen by parameters
+    /// the profile supplies, and a signing ceremony genuinely needs both. Where
+    /// the library cannot know, it does not assert; it gives the host the seam.
+    ///
+    /// THIS TEST COULD NOT BE WRITTEN AGAINST THE PRECEDING TREE. It is not that
+    /// it failed — `signChallenge` had no such parameter, so the file did not
+    /// compile. That is the strongest form of red there is.
+    @Test
+    func signChallengeCarriesTheSeamAndTheSnapshotHasTheCertificate() async throws {
+        let profile = try profile()
+        let completed = try card(profile)
+        let readerThatFinishes = EIDReader(profile: profile,
+                                           connection: DirectCardConnection(transport: completed))
+        let signature = try await readerThatFinishes.signChallenge(challenge: "a challenge",
+                                                                   pin: personalIdentificationNumber,
+                                                                   can: cardAccessNumber,
+                                                                   keyType: .rsa)
+        #expect(!signature.signature.isEmpty)
+        let exchangesWhenCompleted = completed.exchanges.count
+
+        let aborted = try card(profile)
+        let reader = EIDReader(profile: profile, connection: DirectCardConnection(transport: aborted))
+        let seen = Mailbox<[UInt8]>()
+        let refusal = HolderMismatch(expected: "the signed-in holder", found: "somebody else")
+        await #expect(throws: refusal) {
+            try await reader.signChallenge(challenge: "a challenge",
+                                           pin: self.personalIdentificationNumber,
+                                           can: self.cardAccessNumber,
+                                           keyType: .rsa) { context in
+                seen.put(context[ContextKey.certificate]?.bytesValue ?? [])
+                throw refusal
+            }
+        }
+
+        #expect(seen.taken == holderFile,
+                "the check was handed the certificate the card served, before anything was signed")
+        #expect(aborted.exchanges.count < exchangesWhenCompleted,
+                "the abort stopped nothing: the same exchanges reached the card either way")
+        #expect(!aborted.exchanges.isEmpty,
+                "the session ran: the check is inside it, not before it")
+    }
+
+    /// `readCertificateChain` CARRIES IT TOO, AND FOR A PROFILE THAT GENUINELY
+    /// ONLY READS IT SAYS SO.
+    ///
+    /// The refusal is the RIGHT answer here rather than an awkward one. This
+    /// fixture's `readCertificateChain` is two reads and a native, every one of
+    /// which this library can vouch for, so there is nothing for a barrier to
+    /// stand in front of — and the caller is told that, truthfully, before the
+    /// card is reached, instead of being handed a check that would silently never
+    /// fire. That is the same defect `noWriteStepToGuard` has always existed to
+    /// prevent, arriving through a new door.
+    @Test
+    func readCertificateChainCarriesTheSeamAndRefusesItWhenThereIsNothingToStop() async throws {
+        let profile = try profile()
+        let card = try card(profile)
+        let reader = EIDReader(profile: profile, connection: DirectCardConnection(transport: card))
+
+        do {
+            _ = try await reader.readCertificateChain(pin: personalIdentificationNumber,
+                                                      can: cardAccessNumber) { _ in }
+            Issue.record("a check was accepted for an operation with nothing to guard")
+        } catch let error as ProfileError {
+            #expect(error == .noWriteStepToGuard(operation: StandardOperation.readCertificateChain))
+        }
+        #expect(card.exchanges.isEmpty, "the card was reached before the refusal")
+    }
+
     // MARK: - 6. A check that could never fire is refused before the card
 
     /// A caller who guards an operation that writes nothing believes it is

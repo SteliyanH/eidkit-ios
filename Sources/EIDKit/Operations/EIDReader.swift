@@ -108,11 +108,37 @@ public final class EIDReader: Sendable {
     ///     SHA-1 digest, chosen by an object identifier read out of
     ///     EF.CardAccess, which is the untrusted peer. It defaults to SHA-256
     ///     and `SigningDigest` has no SHA-1 case, so the floor is the type.
+    ///
+    ///     THAT FLOOR IS ONLY HALF OF ONE, AND THE OTHER HALF IS AT LOAD. The
+    ///     type fixes what a caller may ASK for; it cannot fix what the card is
+    ///     SENT, because that is the profile's step list. `CardProfileLoader`
+    ///     therefore refuses a `signChallenge` that does not hash the challenge
+    ///     and send exactly what it hashed.
+    ///   - beforeWriting: an optional check, run inside the card session
+    ///     immediately before the first step this library cannot promise leaves
+    ///     the card as it found it, and allowed to abandon the operation.
+    ///
+    ///     THIS PARAMETER USED NOT TO EXIST, AND THE COMMENT IN ITS PLACE READ
+    ///     "NO PRE-WRITE CHECK, AND NOT BY OVERSIGHT: signing mutates nothing."
+    ///     That is an assertion about a step list the PROFILE writes, made by the
+    ///     library that runs it. Half of it is now a checked claim — a known write
+    ///     in this operation is refused at load — and the half that is not
+    ///     decidable is this parameter. A signing ceremony reaches MANAGE SECURITY
+    ///     ENVIRONMENT and PERFORM SECURITY OPERATION with parameters the profile
+    ///     chose, and this library will not say what those do.
+    ///
+    ///     It is handed the same snapshot `changePin` gets, which for a profile
+    ///     that reads the certificate before signing means the certificate is
+    ///     already in it. Omitting it costs a caller nothing and changes nothing.
+    ///     Supplying it for a profile whose `signChallenge` is decidably inert
+    ///     from end to end is `ProfileError.noWriteStepToGuard`, before the
+    ///     connection is taken.
     public func signChallenge(challenge: String,
                               pin: String,
                               can: String? = nil,
                               keyType: CardKeyType,
-                              digest: SigningDigest = .default) async throws -> SignedChallenge {
+                              digest: SigningDigest = .default,
+                              beforeWriting: PreWriteCheck? = nil) async throws -> SignedChallenge {
         var context = OperationContext(keyType: keyType,
                                        values: [
                                            ContextKey.pin: .text(pin),
@@ -122,10 +148,9 @@ public final class EIDReader: Sendable {
         if let can {
             context[ContextKey.can] = .text(can)
         }
-        // NO PRE-WRITE CHECK, AND NOT BY OVERSIGHT: signing mutates nothing, and
-        // the certificate this operation reads is RETURNED, so a caller inspects
-        // it afterwards with nothing lost.
-        try await run(operation: StandardOperation.signChallenge, context: &context, beforeWriting: nil)
+        try await run(operation: StandardOperation.signChallenge,
+                      context: &context,
+                      beforeWriting: beforeWriting)
 
         guard let signature = context[ContextKey.signedChallenge]?.bytesValue else {
             throw ProfileError.unresolvedVariable(ContextKey.signedChallenge)
@@ -199,13 +224,29 @@ public final class EIDReader: Sendable {
     }
 
     /// Reads the citizen certificate and its chain.
-    public func readCertificateChain(pin: String, can: String? = nil) async throws -> CertificateChain {
+    ///
+    /// - Parameter beforeWriting: the same seam every other operation carries, and
+    ///   it is here for the same reason it is on `signChallenge`. The comment it
+    ///   replaces read "Reads only, and hands back what it read. Nothing to
+    ///   guard." — a statement about a step list the PROFILE writes. A known write
+    ///   here is now refused at load; what is left is the steps whose effect the
+    ///   profile decides, and this is how a host stops one.
+    ///
+    ///   FOR A PROFILE WHOSE `readCertificateChain` GENUINELY IS NOTHING BUT
+    ///   READS, SUPPLYING THIS IS `ProfileError.noWriteStepToGuard`, and that is
+    ///   the correct answer rather than an awkward one: the library is telling the
+    ///   caller, truthfully and before the card is reached, that there was nothing
+    ///   here to stop.
+    public func readCertificateChain(pin: String,
+                                     can: String? = nil,
+                                     beforeWriting: PreWriteCheck? = nil) async throws -> CertificateChain {
         var context = OperationContext(keyType: .rsa, values: [ContextKey.pin: .text(pin)])
         if let can {
             context[ContextKey.can] = .text(can)
         }
-        // Reads only, and hands back what it read. Nothing to guard.
-        try await run(operation: StandardOperation.readCertificateChain, context: &context, beforeWriting: nil)
+        try await run(operation: StandardOperation.readCertificateChain,
+                      context: &context,
+                      beforeWriting: beforeWriting)
         guard let certificate = context[ContextKey.certificate]?.bytesValue else {
             throw ProfileError.unresolvedVariable(ContextKey.certificate)
         }
@@ -216,11 +257,18 @@ public final class EIDReader: Sendable {
     /// Runs an operation the profile defines but this library has no named
     /// method for. The extension point for cards that do more than these four.
     ///
-    /// - Parameter beforeWriting: the same seam the two writing conveniences
-    ///   carry. It is offered here so that a profile-defined operation this
-    ///   library has never heard of gets the check on the same terms as the ones
-    ///   it has — otherwise the escape hatch a host reaches for would be the one
-    ///   place the check is unavailable, which is exactly backwards.
+    /// - Parameter beforeWriting: the same seam every named convenience carries.
+    ///   It is offered here so that a profile-defined operation this library has
+    ///   never heard of gets the check on the same terms as the ones it has —
+    ///   otherwise the escape hatch a host reaches for would be the one place the
+    ///   check is unavailable, which is exactly backwards.
+    ///
+    ///   AND THIS IS ALSO WHERE THE CLAIMS THE LOADER MAKES STOP. The refusals
+    ///   `CardProfileLoader` applies to `signChallenge` and `readCertificateChain`
+    ///   bind those NAMES, because that is where this library's own conveniences
+    ///   make a promise. An operation of the profile's own naming carries no such
+    ///   promise, so it gets no such refusal — and it gets this barrier instead,
+    ///   which is the whole of the trade.
     public func run(operationNamed name: String,
                     context: inout OperationContext,
                     beforeWriting: PreWriteCheck? = nil) async throws {
