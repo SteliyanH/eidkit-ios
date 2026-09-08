@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/SteliyanH/eidkit-ios/main/Schema/card-profile.schema.json",
   "title": "EIDKit card profile",
-  "description": "Describes one smart card to the EIDKit engine. THE LIBRARY SHIPS NO REAL PROFILE AND NEVER FETCHES ONE: a profile lives in the consuming application's own repository and is handed to the library at initialisation. Every example value in this file is INVENTED and corresponds to no real card. Treat a profile as code for review purposes — one that redirects which file a certificate is read from is security-relevant.",
+  "description": "Describes one smart card to the EIDKit engine. THE LIBRARY SHIPS NO REAL PROFILE AND NEVER FETCHES ONE: a profile lives in the consuming application's own repository and is handed to the library at initialisation. Every example value in this file is INVENTED and corresponds to no real card. Treat a profile as code for review purposes — one that redirects which file a certificate is read from is security-relevant. THE TEMPLATE THE LIBRARY SHIPS, template-profile.json, is a complete worked example in which every value is invented, and it is explained field by field in docs/CARD-PROFILE.md — which also carries the selection-mode table this schema cannot express, and the rule that a profile describing a real card must never be committed to the library repository.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -52,23 +52,23 @@
         "required": ["select"],
         "properties": {
           "select": {
-            "description": "MF selects the master file. FID selects by file identifier. DF selects a dedicated file. PATH selects by path from the master file.",
+            "description": "REQUIRED. How the library reaches this file. MF selects the master file. FID selects by file identifier. DF selects a dedicated file. PATH selects by path from the master file. Each mode makes the library send a DIFFERENT pair of selection parameters, and this schema cannot say which — the mapping is a property of the library's SELECT rather than of a profile, so it is written out with its clause citation in docs/CARD-PROFILE.md. Choosing the wrong mode does not produce an error: it produces a well formed command that asks the card for something else, and the read that follows returns the wrong octets or none. The mode comes from the issuer's specification where there is one, and from observation where there is not.",
             "enum": ["MF", "FID", "DF", "PATH"]
           },
           "id": {
-            "description": "File or directory identifier, hexadecimal. Required for FID and DF. Optional for MF, which defaults to the ISO 7816-4 reserved master file identifier.",
+            "description": "File or directory identifier, hexadecimal, an even number of characters. REQUIRED for FID and DF; OPTIONAL for MF, which defaults to the ISO 7816-4 reserved master file identifier; unused by PATH. THIS IS CARD KNOWLEDGE: it comes from the issuer's specification, or from observing the card, and it is the whole reason a profile is data the application owns rather than something compiled into this library. A wrong one is reported by the card as a file that is not there, which the library raises as fileNotFound.",
             "type": "string",
             "pattern": "^([0-9A-Fa-f]{2})+$",
             "examples": ["FA11"]
           },
           "path": {
-            "description": "Path from the master file, hexadecimal. Required for PATH.",
+            "description": "Path from the master file, hexadecimal, an even number of characters — the identifiers of each directory on the way down, concatenated, ending with the file itself. REQUIRED for PATH and unused otherwise. Card knowledge, from the same sources as id. A path that is right but selected with the wrong mode is the failure this schema cannot catch; see the note on select.",
             "type": "string",
             "pattern": "^([0-9A-Fa-f]{2})+$",
             "examples": ["FA117E57"]
           },
           "under": {
-            "description": "Another file in this profile that must be selected first.",
+            "description": "OPTIONAL. Another file in this profile that must be selected first, every time this one is. Use it where the card requires a parent to be current before a child can be named. The name must be defined in this same files section; a name nothing defines is a load failure.",
             "type": "string"
           }
         },
@@ -113,7 +113,7 @@
             "examples": ["F0"]
           },
           "length": {
-            "description": "Expected length in characters, when the card fixes one. Checked before the value is sent.",
+            "description": "OPTIONAL. Expected length in characters, when the card fixes one. Checked before the value is sent, so a password of the wrong length costs no retry counter. Omit it where the card accepts a range.",
             "type": "integer",
             "minimum": 1
           }
@@ -122,7 +122,7 @@
     },
 
     "keys": {
-      "description": "Named key slots, one entry per supported key type.",
+      "description": "Named key slots, one entry per supported key type. The reference bytes inside are CARD KNOWLEDGE and that is why they are here: the library holds no key reference of its own, and which slot is used is chosen by the CALLER through the keyType argument rather than compiled in. A profile may declare rsa, ec, or both; asking for a type the profile does not declare is a named failure rather than a silent fallback.",
       "type": "object",
       "additionalProperties": {
         "type": "object",
@@ -146,7 +146,7 @@
     },
 
     "operations": {
-      "description": "Named step lists. MAY BE EMPTY. The library looks for establishSession, signChallenge, changePin, unblockCard and readCertificateChain, and a host can assert at start-up that the ones it needs are present.",
+      "description": "Named step lists. MAY BE EMPTY. The library looks for five names and does one thing with each: establishSession runs first, before EVERY other operation, and is where the card is opened and the secure channel comes up; signChallenge must leave the signature under the signedChallenge context key; readCertificateChain must leave the certificate under certificate, and the group under certificateChain where it reads one; changePin and unblockCard must each contain at least one changeReferenceData step, because that is the step a caller's pre-write check is placed in front of. Any other name may be defined and is reachable through EIDReader.run. A host can assert at start-up that the ones it needs are present.",
       "type": "object",
       "additionalProperties": {
         "type": "object",
@@ -254,8 +254,16 @@
           "description": "The context variable to store this step's output under.",
           "type": "string"
         },
-        "p1": { "type": "string", "pattern": "^[0-9A-Fa-f]{2}$" },
-        "p2": { "type": "string", "pattern": "^[0-9A-Fa-f]{2}$" },
+        "p1": {
+          "description": "REQUIRED for mse, changeReferenceData and pso, and unused elsewhere. The first command parameter, one hexadecimal octet. Card knowledge for these three: it comes from the issuer's specification. Wrong values here are the dangerous kind, because a card commonly answers a valid-looking command rather than refusing it.",
+          "type": "string",
+          "pattern": "^[0-9A-Fa-f]{2}$"
+        },
+        "p2": {
+          "description": "REQUIRED wherever p1 is. The second command parameter, one hexadecimal octet, from the same source and carrying the same hazard.",
+          "type": "string",
+          "pattern": "^[0-9A-Fa-f]{2}$"
+        },
         "keyRef": { "$ref": "#/$defs/value" },
         "data": { "$ref": "#/$defs/value" },
         "le": { "$ref": "#/$defs/value" },
@@ -268,12 +276,12 @@
           "type": "string"
         },
         "expectSw": {
-          "description": "Status words to accept as success in addition to 9000.",
+          "description": "OPTIONAL. Status words this step accepts as success in addition to the standard success word. Use it where a card answers something of its own that is not a failure. Four characters each, hexadecimal digits or a wildcard nibble.",
           "type": "array",
           "items": { "type": "string", "pattern": "^[0-9A-Fa-f?]{4}$" }
         },
         "onSw": {
-          "description": "Step-local status word meanings, consulted before the profile-wide table.",
+          "description": "OPTIONAL. Step-local status word meanings, consulted BEFORE the profile-wide statusWords table, which is itself consulted before the library's generic table. Use it where one status word means something different in one step than it does everywhere else on the same card.",
           "type": "object",
           "propertyNames": { "pattern": "^[0-9A-Fa-f?]{4}$" },
           "additionalProperties": { "$ref": "#/$defs/statusWordMapping" }

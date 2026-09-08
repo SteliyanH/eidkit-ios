@@ -64,16 +64,43 @@ public enum CardProfileLoader {
         return try load(data: try Data(contentsOf: url))
     }
 
-    /// The empty template shipped with the library.
+    /// The card profile TEMPLATE shipped with the library — a complete, worked
+    /// example in which EVERY VALUE IS INVENTED.
     ///
-    /// Structurally complete, semantically empty. Useful as a starting point
-    /// and as a fixture; it cannot talk to a card.
+    /// It used to be empty: nine sections, six of them `{}`, structurally valid
+    /// and pedagogically worthless. It is now filled in — all four selection
+    /// modes, a file group, three credentials, both key slots, a wildcard status
+    /// word and a card-specific one, and full step lists for the five operations
+    /// this library looks for. `docs/CARD-PROFILE.md` explains it field by
+    /// field, because JSON has nowhere to put a comment.
+    ///
+    /// IT IS THE THING TO COPY, NOT THE THING TO RUN. It describes no card and
+    /// none of its identifiers belongs to one, so a host that reaches this
+    /// because it forgot to load its own profile will reach a card and be told
+    /// the file is not there. **A host can, and should, refuse it at start-up:
+    /// its `cardIdentifier` is the literal string `template`, which no real
+    /// profile has any reason to use.** That check is one line and it is the
+    /// replacement for the inertness the empty version used to give for free —
+    /// see `docs/CARD-PROFILE.md`, which states it as an instruction rather than
+    /// leaving it to be inferred.
+    ///
+    /// `CardProfile.isTemplate` is still about EMPTINESS and is therefore FALSE
+    /// for this profile. The two questions are different — "does this describe
+    /// nothing?" and "is this the shipped example?" — and conflating them was
+    /// only possible while the shipped example described nothing.
     public static func template() throws -> CardProfile {
         guard let url = Bundle.module.url(forResource: "template-profile", withExtension: "json") else {
             throw ProfileError.notValidJSON("the template profile is missing from the library bundle")
         }
         return try load(contentsOf: url)
     }
+
+    /// The `card.id` the shipped template carries, so a host can refuse it.
+    ///
+    /// Public because refusing it is a thing a host is asked to do, and a host
+    /// asked to compare against a literal it has to copy will eventually copy it
+    /// wrong. Mirrored on both platforms.
+    public static let templateCardIdentifier = "template"
 
     // MARK: - Parsing
 

@@ -29,10 +29,15 @@ struct ProfileLoaderTests {
         #expect(profile.operations.isEmpty)
     }
 
+    /// The shipped template still validates. What it no longer is, is EMPTY:
+    /// it is a complete worked example of invented values, and everything else
+    /// about it is asserted in `TemplateProfileTests`. `isTemplate` is about
+    /// emptiness and so is false for it; the property that replaced it is the
+    /// identifier the file names itself with.
     @Test
     func shippedTemplateResourceValidates() throws {
         let profile = try CardProfileLoader.template()
-        #expect(profile.isTemplate)
+        #expect(profile.cardIdentifier == CardProfileLoader.templateCardIdentifier)
     }
 
     @Test

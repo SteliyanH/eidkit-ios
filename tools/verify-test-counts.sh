@@ -28,7 +28,10 @@
 # the phase-two reimplementation of the crypto core, which added 22
 # clause-level tests including the end-to-end PACE ceremony replay, and from
 # 220 to 232 by the port of the Android twin's transport-level ceremony test
-# (`CeremonyTests`, ten tests) and its `readBinary` offset guard (one). The gap below the real
+# (`CeremonyTests`, ten tests) and its `readBinary` offset guard (one), and from
+# 232 to 254 on 2026-09-08 by the pre-write check seam (`PreWriteCheckTests`, ten
+# tests) and the worked template (`TemplateProfileTests`, twelve). Measured that
+# day: 54 XCTest / 266 Swift Testing. The gap below the real
 # count is deliberate headroom so ordinary growth never trips this script, but a
 # silent collapse of most of a runner's tests still does. If you deliberately remove tests and the floor
 # fires, lower it here and say in the commit why the new, lower count is
@@ -43,7 +46,7 @@
 set -uo pipefail
 
 XCTEST_FLOOR=40
-SWIFT_TESTING_FLOOR=232
+SWIFT_TESTING_FLOOR=254
 
 LOG="${1:-}"
 if [[ -z "$LOG" ]]; then

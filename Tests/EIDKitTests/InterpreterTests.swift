@@ -222,14 +222,17 @@ struct InterpreterTests {
         }
     }
 
+    /// Subject moved from `CardProfileLoader.template()` to
+    /// `Fixtures.emptyTemplate` when the shipped template stopped being empty.
+    /// It is the same nine empty sections; no assertion here changed.
     @Test
-    func eIDReaderRejectsATemplateProfileBeforeTouchingTheCard() async throws {
+    func eIDReaderRejectsAnEmptyProfileBeforeTouchingTheCard() async throws {
         let transport = ScriptedCardTransport(script: [])
-        let reader = EIDReader(profile: try CardProfileLoader.template(),
+        let reader = EIDReader(profile: try Fixtures.profile(Fixtures.emptyTemplate),
                                connection: DirectCardConnection(transport: transport))
         do {
             _ = try await reader.signChallenge(challenge: "c", pin: "123456", keyType: .rsa)
-            Issue.record("expected the template to be refused")
+            Issue.record("expected the empty profile to be refused")
         } catch let error as ProfileError {
             if case .undefinedOperation = error {
                 // expected

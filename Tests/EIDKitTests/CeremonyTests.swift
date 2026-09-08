@@ -345,16 +345,22 @@ struct CeremonyTests {
     }
 
     /// A PROFILE WITH NO `establishSession` IS REFUSED THE SAME WAY, and this is
-    /// the case the shipped empty template falls into.
+    /// the case an empty profile falls into.
+    ///
+    /// It used to name `CardProfileLoader.template()`, because the shipped
+    /// template WAS this profile. The template is now a complete worked example,
+    /// so the subject moved to `Fixtures.emptyTemplate`, which is the same nine
+    /// empty sections the shipped file used to hold. NOTHING ASSERTED HERE
+    /// CHANGED — same expected error, same "the card was never reached".
     @Test
     func aProfileWithoutEstablishSessionIsRefusedBeforeTheConnectionIsTaken() async throws {
         let card = try card(try profile())
-        let reader = EIDReader(profile: try CardProfileLoader.template(),
+        let reader = EIDReader(profile: try Fixtures.profile(Fixtures.emptyTemplate),
                                connection: DirectCardConnection(transport: card))
         var context = OperationContext(keyType: .rsa)
         do {
             try await reader.run(operationNamed: StandardOperation.signChallenge, context: &context)
-            Issue.record("the empty template reached a card")
+            Issue.record("an empty profile reached a card")
         } catch let error as ProfileError {
             #expect(error == .undefinedOperation(StandardOperation.establishSession))
         }

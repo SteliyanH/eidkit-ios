@@ -780,7 +780,8 @@ taxonomy exists to delete.
 `operations`, `isTemplate`, `validate(requiringOperations:)`,
 `operation(named:)`, `file(named:)`, `credential(named:)`, `key(named:)`.
 
-`CardProfileLoader` members: `load(data:)`, `load(contentsOf:)`, `template()`.
+`CardProfileLoader` members: `load(data:)`, `load(contentsOf:)`, `template()`,
+`templateCardIdentifier`.
 On Android `load(contentsOf:)` becomes `load(stream:)` — **divergence 2**, and
 an unavoidable one: Android reads profiles from APK assets, which are streams
 and not files. Neither platform exposes a URL-taking overload, so neither has a
@@ -793,6 +794,35 @@ then hard-coded `.rsa` at both call sites.
 
 `JSONCursor` and `JSONValue` are INTERNAL on both platforms. They are the
 loader's parsing vocabulary, not API.
+
+#### 4.1 THE SHIPPED TEMPLATE IS A WORKED EXAMPLE, AND IT USED TO BE EMPTY
+
+`template-profile.json` was nine sections with six of them `{}`. It proved the
+loader accepted a profile and taught nothing. **It is now a complete worked
+example in which every value is invented** — all four selection modes, a file
+group, three credentials, both key slots, a wildcard status word and a
+card-specific one, and full step lists for the five operations the library looks
+for. `docs/CARD-PROFILE.md` explains it field by field, because JSON has nowhere
+to put a comment.
+
+It is a SHARED ARTEFACT: byte-identical in both repositories and pinned by
+SHA-256 in `SharedArtefactParityTest`, exactly like the schema. So is
+`docs/CARD-PROFILE.md`. Changing any of the three is a two-repository change in
+one review.
+
+**`CardProfile.isTemplate` IS STILL ABOUT EMPTINESS AND IS THEREFORE FALSE FOR
+IT.** While the shipped file was empty, "does this describe nothing?" and "is
+this the shipped example?" had the same answer and one property served both. They
+have come apart. The second question is
+`cardIdentifier == CardProfileLoader.templateCardIdentifier` — the literal string
+`template` — and **that is the property that replaces the inertness the empty
+template used to give for free.** A host is instructed, in the README and in
+`docs/CARD-PROFILE.md`, to check it at start-up and refuse. The library does not
+enforce it, for the same reason it enforces nothing else about a profile: the
+profile is the host's.
+
+Both platforms carry the constant under the same name, and both suites assert
+that the shipped file names itself with it.
 
 ### Wire format — identical by definition
 

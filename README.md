@@ -166,7 +166,19 @@ NFCCardTransport
 ## Card profiles
 
 Schema: [`Schema/card-profile.schema.json`](Schema/card-profile.schema.json).
-Template: `Sources/EIDKit/Resources/template-profile.json`.
+Template: `Sources/EIDKit/Resources/template-profile.json` — a complete worked
+example in which **every value is invented**, explained field by field in
+[`docs/CARD-PROFILE.md`](docs/CARD-PROFILE.md).
+
+It is the thing to COPY, not the thing to run. It describes no card, and its
+`card.id` is the literal string `template`, which is the handle a host uses to
+refuse it at start-up:
+
+```swift
+guard profile.cardIdentifier != CardProfileLoader.templateCardIdentifier else {
+    throw MyAppError.noCardProfileWasShipped
+}
+```
 
 The loader is strict. An unknown field, a missing required field, a bad
 enumeration value, an unsupported `schemaVersion` or a reference to something

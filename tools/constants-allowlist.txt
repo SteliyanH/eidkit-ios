@@ -37,8 +37,33 @@
 #        keyReferenceBinding, fileIdentifierBinding, profileDataBinding,
 #        statusWordOverride, namedCard
 #
-# THIRTY ENTRIES. Each names one path and one value. None of them is a card
+# SIXTY-FOUR ENTRIES. Each names one path and one value. None of them is a card
 # value; the reasons say why, one by one.
+#
+# THIS COUNT WAS STALE AND IS NOW COUNTED RATHER THAN REMEMBERED. It said
+# THIRTY while the file held thirty-nine, because two later blocks were appended
+# without the header being touched. Corrected 2026-09-08; if you add an entry,
+# count the lines rather than trusting this number.
+#
+# TWENTY-FIVE OF THEM ARRIVED WITH THE WORKED TEMPLATE, 2026-09-08, AND THE
+# REASON THEY COULD NOT BE AVOIDED IS WORTH WRITING DOWN. The shipped
+# template-profile.json used to be nine sections with six of them empty; it
+# proved the loader accepted a profile and taught nothing. It is now a complete
+# worked example. A card profile IS a bag of file identifiers, key references,
+# command parameters and status words — that is what the format is — so a
+# template that demonstrates the shape necessarily contains values of that
+# shape, and `unexplainedByteRun` forbids the SHAPE rather than a list of
+# values. Choosing less plausible-looking values does not help and this was
+# MEASURED rather than assumed: a probe file carrying 0102, ABAB, DEAD,
+# AAAAAAAA and FFFF was reported exactly as the template is. There is no
+# hexadecimal identifier under Sources/ that the rule does not fire on, which
+# is the rule working as designed.
+#
+# The values below are the SAME invented vocabulary the test fixtures and the
+# schema examples already use, deliberately: a reviewer checks one made-up
+# vocabulary rather than two. Several of them spell English words in
+# hexadecimal, which is how they were chosen and how a reader can tell at a
+# glance that they were made up.
 
 # ── The shared JSON Schema ────────────────────────────────────────────────
 # Not editable here: eidkit-android pins this file's SHA-256 against this copy.
@@ -109,3 +134,36 @@ proseByteRun|docs/architecture/wave3-dh-deprecations.md|050101|OpenSSL console o
 proseByteRun|docs/architecture/wave3-dh-deprecations.md|05010101|The adjacent line of the same probe: `DHX : keygen over explicit params init=1 gen=1`. Same origin, one run longer.
 proseByteRun|docs/architecture/wave2-crypto-relight.md|000104|English prose naming the DO'8E' lengths that crashed the predecessor: "lengths 0, 1, 4 and 7 crashed with". The numbers are a sentence.
 proseByteRun|docs/architecture/phase-two-crypto-reimplementation.md|060708|English prose citing defect numbers: "(6, 7, 8) are all in `SecureMessaging`". An enumeration of findings, not of bytes.
+
+# ── The shipped template profile, 2026-09-08 ─────────────────────────────────
+# `Sources/EIDKit/Resources/template-profile.json` is the worked example a host
+# copies. Every value in it is invented, it corresponds to no card, and it is
+# byte-identical to the eidkit-android copy and pinned there by SHA-256. See
+# docs/CARD-PROFILE.md, which explains it field by field and states the rule
+# that a profile describing a REAL card never comes near either repository.
+
+unexplainedByteRun|Sources/EIDKit/Resources/template-profile.json|FA11|An invented two-byte file identifier, the template's example of an FID selection. The same value the JSON Schema publishes in its own `examples` array for the `id` field, and the same one the test fixtures use. No card is known to use it.
+unexplainedByteRun|Sources/EIDKit/Resources/template-profile.json|7E57|An invented two-byte directory identifier, the template's example of a DF selection. It spells "TEST" in hexadecimal, which is how it was chosen.
+unexplainedByteRun|Sources/EIDKit/Resources/template-profile.json|7E57BEEF|An invented four-byte path, the template's example of a PATH selection. "TEST" followed by "BEEF" — visibly not any card's.
+unexplainedByteRun|Sources/EIDKit/Resources/template-profile.json|7E57F00D|The second invented four-byte path, under the same invented directory. "TEST" followed by "F00D".
+unexplainedByteRun|Sources/EIDKit/Resources/template-profile.json|7E57FEED|The third invented four-byte path, completing the example certificate group. "TEST" followed by "FEED".
+unexplainedByteRun|Sources/EIDKit/Resources/template-profile.json|FA117E577E57BEEF7E57F00D7E57FEED|Not a value: the scanner assembles a run across as many as six lines, and the template's six file entries are consecutive. This is the four invented identifiers above concatenated by that rolling window. Each half is allowlisted separately with its own reason.
+unexplainedByteRun|Sources/EIDKit/Resources/template-profile.json|7E577E57BEEF7E57F00D7E57FEED|The same rolling window one line further down, so the run begins at the second identifier. Same four invented values.
+unexplainedByteRun|Sources/EIDKit/Resources/template-profile.json|7E57BEEF7E57F00D7E57FEED|The same window again, beginning at the third. Same invented values.
+unexplainedByteRun|Sources/EIDKit/Resources/template-profile.json|7E57F00D7E57FEED|The last pair of the same window. Same invented values.
+unexplainedByteRun|Sources/EIDKit/Resources/template-profile.json|6F01|An invented status word the template gives a meaning of its own, demonstrating the profile-defined mapping and, at a second site, the step-local `onSw` override that outranks it. The MECHANISM is the library's; this particular meaning belongs to no card.
+keyReferenceBinding|Sources/EIDKit/Resources/template-profile.json|06F1|The template's first credential: an invented password reference F1 with a declared length of 6. The rule fires because the line binds a keyRef to a byte, which is exactly what a credential entry does and exactly what the template exists to show.
+keyReferenceBinding|Sources/EIDKit/Resources/template-profile.json|06F2|The template's second credential: invented reference F2, length 6. Same reason.
+keyReferenceBinding|Sources/EIDKit/Resources/template-profile.json|08F3|The template's third credential: invented reference F3, length 8. Same reason.
+keyReferenceBinding|Sources/EIDKit/Resources/template-profile.json|2941A1|The template's MSE step: invented command parameters 41 and A1, on a line whose keyRef is a REFERENCE — `$keys.signing.ref` — and not a value. The step names no reference byte of its own; the two parameters are what the rule saw.
+profileDataBinding|Sources/EIDKit/Resources/template-profile.json|2941A1|The same MSE line, reported a second time by the profile-vocabulary rule because it carries a `p1` key. Same invented parameters.
+profileDataBinding|Sources/EIDKit/Resources/template-profile.json|AE|An invented first command parameter on the template's PERFORM SECURITY OPERATION step, written on its own line.
+profileDataBinding|Sources/EIDKit/Resources/template-profile.json|AA|The invented second parameter of the same step, on the next line.
+profileDataBinding|Sources/EIDKit/Resources/template-profile.json|A1|An invented first command parameter on the template's CHANGE REFERENCE DATA step, written on its own line.
+profileDataBinding|Sources/EIDKit/Resources/template-profile.json|A7|The invented second parameter of the same step, on the next line.
+profileDataBinding|Sources/EIDKit/Resources/template-profile.json|A1A7|The same two invented parameters where the second writing step keeps them on one line. One value per site, as the format requires.
+profileDataBinding|Sources/EIDKit/Resources/template-profile.json|DF|The two-letter token "DF" as the value of a `select` field — the NAME of a selection mode, not a file identifier. The template lists it beside "FID", "MF" and "PATH".
+keyReferenceBinding|Schema/card-profile.schema.json|EC|Two hex-looking characters inside the English word "select", in the expanded prose description of the `keys` section. There is no value on that line: the sentence it appears in says that the library holds no key reference of its own.
+unexplainedByteRun|Sources/EIDKit/Resources/template-profile.json|FA117E57|The same rolling window at its shortest: the first two invented identifiers, read as one run because their lines are adjacent. Both halves are allowlisted individually above.
+unexplainedByteRun|Sources/EIDKit/Resources/template-profile.json|FA117E577E57BEEF|The same window one line longer. Same three invented values.
+unexplainedByteRun|Sources/EIDKit/Resources/template-profile.json|FA117E577E57BEEF7E57F00D|The same window one line longer again. Same four invented values.

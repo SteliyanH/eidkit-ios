@@ -123,11 +123,20 @@ public struct CardProfile: Sendable {
     }
 
     /// True when the profile is structurally valid but describes no card
-    /// behaviour — the shipped template, or a profile still being written.
+    /// behaviour — a profile still being written, or one whose sections were
+    /// deliberately left empty.
     ///
     /// This is the seam that resolves the tension between "the loader is strict
-    /// at load time" and "the library ships an empty template". Emptiness is
-    /// not malformedness. A template validates; it simply cannot act.
+    /// at load time" and "an empty profile must still load". Emptiness is not
+    /// malformedness. Such a profile validates; it simply cannot act.
+    ///
+    /// IT IS FALSE FOR THE SHIPPED TEMPLATE, AND THAT CHANGED. The template used
+    /// to be empty, so "is this empty?" and "is this the shipped example?" had
+    /// the same answer and one property served both. The template is now a
+    /// complete worked example of invented values, so the two questions have
+    /// come apart. This one is still about emptiness. The other is
+    /// `cardIdentifier == CardProfileLoader.templateCardIdentifier`, which is
+    /// what a host checks at start-up.
     public var isTemplate: Bool {
         operations.isEmpty && files.isEmpty && credentials.isEmpty
     }
