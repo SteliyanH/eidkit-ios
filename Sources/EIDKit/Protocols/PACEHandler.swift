@@ -68,7 +68,12 @@ public final class PACEHandler {
     // The parameters read out of EF.CardAccess at the start of the ceremony.
     // `private(set)` rather than `private`: the Generic Mapping extension lives
     // in PACEMapping.swift and reads them, and only `doPACE` writes them.
-    private var paceKey: [UInt8] = []
+    /// K_pi, the password key, for the length of ONE ceremony and no longer.
+    ///
+    /// `private(set)` rather than `private` so that its lifetime is observable
+    /// to a test in this module. Nothing outside the module can read it, and
+    /// nothing inside it writes it but `doPACE`.
+    private(set) var paceKey: [UInt8] = []
     private(set) var paceKeyReference: UInt8 = 0
     private(set) var paceOID: String = ""
     private(set) var parameterSpec: Int32 = -1
@@ -155,6 +160,17 @@ public final class PACEHandler {
 
         // spec-cite BSI TR-03110 part 3 A.2.3 — K_pi, the password key.
         paceKey = try createPaceKey(fromKey: password)
+        // WIPED ON EVERY EXIT, INCLUDING THE FAILING ONES. K_pi is needed by
+        // step 1 and by nothing after it, and it used to live on this object for
+        // as long as the object did — through the whole of the rest of the
+        // ceremony, through the operation the ceremony was for, and past every
+        // error path. The `defer` is what makes its lifetime the ceremony's
+        // rather than the handler's.
+        //
+        // WHAT IT DOES NOT DO IS WRITTEN AT `wipe`: a Swift array is
+        // copy-on-write and no copy the runtime made can be reached from here.
+        // This shortens the window; it does not close it.
+        defer { wipe(&paceKey) }
 
         // Never log paceKey, the password, or any value derived from them.
         Logger.pace.debug("""
@@ -169,6 +185,10 @@ public final class PACEHandler {
                                                         domainId: domainId)
 
         let decryptedNonce = try await doStep1()
+        // THE EARLIEST POINT K_pi CAN GO. It is needed by step 1 and by nothing
+        // after it; the `defer` above is the catch-all for the paths that never
+        // reach here. Mirrors the twin's explicit wipe at the same line.
+        wipe(&paceKey)
         let ephemeralParams = try await doStep2(cardNonce: decryptedNonce)
         defer { EVP_PKEY_free(ephemeralParams) }
         let (ephemeralKeyPair, cardPublicKey) = try await doStep3KeyExchange(ephemeralParams: ephemeralParams)

@@ -234,3 +234,31 @@ public func unwrapDO(tag: UInt8, wrappedData: [UInt8]) throws(CardError) -> [UIn
     }
     return [UInt8](record.value)
 }
+
+/// Overwrites `bytes` in place and then empties it.
+///
+/// ## WHAT THIS GUARANTEES, AND WHAT IT CANNOT
+///
+/// It guarantees that THIS buffer no longer holds the secret when the call
+/// returns, and that the array is empty afterwards so a later reader gets
+/// nothing rather than stale material. That is worth having: a key that lives
+/// for one step of a ceremony is a smaller target than one that lives for the
+/// whole session.
+///
+/// It does NOT guarantee that no copy survives, and saying otherwise would be
+/// the kind of comfortable lie this project does not write down. A Swift `Array`
+/// is copy-on-write: any earlier assignment, any value passed into a function
+/// that retained it, and any reallocation the runtime performed while the array
+/// grew may have left a copy on the heap that nothing here can reach. Neither
+/// the language nor the allocator offers a way to find them.
+///
+/// `withUnsafeMutableBufferPointer` is used rather than a loop over subscripts
+/// so that the write cannot be optimised away as a store to a value that is
+/// about to be discarded — the same reason C code reaches for `explicit_bzero`.
+func wipe(_ bytes: inout [UInt8]) {
+    bytes.withUnsafeMutableBufferPointer { buffer in
+        guard let base = buffer.baseAddress else { return }
+        memset_s(base, buffer.count, 0, buffer.count)
+    }
+    bytes.removeAll(keepingCapacity: false)
+}

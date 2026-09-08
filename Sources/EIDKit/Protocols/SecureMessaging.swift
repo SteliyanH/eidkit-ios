@@ -49,8 +49,11 @@ import CryptoTokenKit
 /// Instances are stateful: the send sequence counter advances on every command
 /// and every response, and a counter that falls out of step ends the session.
 public final class SecureMessaging {
-    private let ksenc: [UInt8]
-    private let ksmac: [UInt8]
+    // `var` RATHER THAN `let`, AND ONLY SO THEY CAN BE WIPED. Nothing assigns
+    // to either after `init`; the deinitialiser below is the whole reason they
+    // are mutable. See `wipe` for what that is worth and what it is not.
+    private var ksenc: [UInt8]
+    private var ksmac: [UInt8]
     private var ssc: [UInt8]
     private let algorithm: SecureMessagingAlgorithm
 
@@ -109,6 +112,25 @@ public final class SecureMessaging {
         self.ssc = Self.normalised(counter: ssc, for: algorithm)
         self.algorithm = algorithm
         self.blockSize = algorithm == .des ? 8 : 16
+    }
+
+    /// The session keys do not outlive the session.
+    ///
+    /// A `SecureMessaging` is constructed inside a `withTransport` body, used by
+    /// one interpreter, and destroyed when the body returns — that is already
+    /// stated in docs/API-NAMES.md §1.1 as the reason it is deliberately not
+    /// shareable. This makes the keys' lifetime the same as the object's rather
+    /// than the allocator's, which is the most a deterministic deinitialiser can
+    /// buy. The Kotlin twin CANNOT DO THIS AT ALL and says so where the keys are
+    /// declared: the JVM offers no deterministic destruction, and a finaliser is
+    /// not one.
+    ///
+    /// What it does not do is at `wipe`, and is not repeated here in softer
+    /// words.
+    deinit {
+        wipe(&ksenc)
+        wipe(&ksmac)
+        wipe(&ssc)
     }
 
     /// The counter as it currently stands, at its cipher's width.
