@@ -169,25 +169,31 @@ struct TransportWrapperTests {
 
     // MARK: - A transcript never carries a credential
 
-    /// THE RECORDER SAW THE PIN IN THE CLEAR, AND PUT IT IN A PUBLIC `Codable`.
+    /// THE RECORDER SEES THE PIN IN THE CLEAR, AND WOULD PUT IT IN A PUBLIC
+    /// `Codable`.
     ///
     /// It sits ABOVE `SecureMessagingWrapper` — deliberately, because that is
-    /// what makes a transcript replayable — so VERIFY's data field is the PIN
-    /// and CHANGE REFERENCE DATA's is the new PIN, both in plaintext, both
-    /// recorded verbatim into a value a host could print, encode or upload.
+    /// what makes a transcript replayable — so a password in a data field is
+    /// plaintext by the time it gets here.
     ///
     /// The command the CARD receives is untouched; only the recorded copy is
     /// blanked, and the length survives so the transcript stays faithful.
+    ///
+    /// **THE REDACTION IS BY PROVENANCE NOW, AND THIS TEST SAYS SO BY USING AN
+    /// INSTRUCTION THAT WAS NEVER ON THE OLD LIST.** The recorder is told the
+    /// value is a credential; what the command IS makes no difference at all.
     @Test
     func aRecordedTranscriptNeverCarriesACredential() async throws {
-        // Not a PIN, and not shaped like one: an invented byte string that this
-        // test can look for afterwards.
+        // Not a PIN, and not shaped like one: an invented byte string this test
+        // can look for afterwards.
         let secret: [UInt8] = [0xC0, 0xFF, 0xEE, 0x12, 0x34, 0x56]
-        // spec-cite ISO/IEC 7816-4 11.5.6 VERIFY, and ISO/IEC 7816-8 5.4 CHANGE
-        // REFERENCE DATA — the two instructions whose data field is a password.
-        for instruction: UInt8 in [0x20, 0x24] {
+        // spec-cite ISO/IEC 7816-4 11.5.11 MANAGE SECURITY ENVIRONMENT and
+        // 11.5.6 VERIFY — one instruction the old denylist named and one it did
+        // not, so the assertion below is about the VALUE and not the header.
+        for instruction: UInt8 in [0x22, 0x20] {
             let raw = ScriptedCardTransport(script: [.init(response: success([]))])
             let recorder = RecordingWrapper(base: raw)
+            recorder.redactValue(secret)
             let command = CommandAPDU(cla: 0x00, ins: instruction, p1: 0x00, p2: 0x00, data: secret)
             _ = try await recorder.transceive(command)
 
@@ -202,19 +208,103 @@ struct TransportWrapperTests {
         }
     }
 
+    /// **THE CASE THE DENYLIST MISSED, AND THE REASON IT HAD TO GO.**
+    ///
+    /// A profile is free to put `$pin` into the data field of a `generalAuthen-
+    /// ticate` step — or a `pso`, or an `mse`. Every one of those is a different
+    /// instruction from VERIFY, none was among the three the recorder knew, and
+    /// the PIN went into the transcript verbatim. The library was deciding what a
+    /// command CONTAINS from what a command IS.
+    ///
+    /// The interpreter registers the context's credentials before the first step
+    /// runs, so the value is blanked in a command that is not a VERIFY at all.
+    ///
+    /// THIS FAILED AGAINST THE PRECEDING TREE: the PIN was in the transcript.
+    ///
+    /// The fixture is deliberately the smallest thing that can carry the attack —
+    /// one step, whose only required field is its data — so this test names no
+    /// command parameter and no file identifier.
+    @Test
+    func aCredentialAProfilePlacesInAnotherStepIsRedactedToo() async throws {
+        let json = """
+        {
+          "schemaVersion": "1.0",
+          "profileVersion": "1.0.0",
+          "card": { "id": "provenance", "name": "Provenance fixture" },
+          "files": {}, "fileGroups": {}, "credentials": {}, "keys": {},
+          "statusWords": {},
+          "operations": {
+            "\(StandardOperation.establishSession)": { "steps": [] },
+            "leakThePin": {
+              "steps": [ { "op": "generalAuthenticate", "data": "$\(ContextKey.pin)" } ]
+            }
+          }
+        }
+        """
+        let profile = try Fixtures.profile(json)
+        let pin = "unlock"
+
+        let raw = ScriptedCardTransport(script: [.init(response: success([]))])
+        let chain = CardTransportChain(raw: raw, recording: true)
+        let session = CardSession(profile: profile, chain: chain)
+        let interpreter = StepInterpreter(session: session)
+        StandardNativeOperations.register(on: interpreter)
+
+        var context = OperationContext(keyType: .rsa, values: [ContextKey.pin: .text(pin)])
+        // The STEP fails, because a scripted transport answering an empty body is
+        // not a well formed authentication response — and that is immaterial and
+        // deliberately not repaired. The command was built, sent and RECORDED
+        // before anything parsed the answer, which is the whole of what this test
+        // is about. Making the card answer properly would add a ceremony that
+        // proves nothing further.
+        _ = try? await interpreter.run(operationNamed: "leakThePin", context: &context)
+
+        let pinOctets = Array(pin.utf8)
+        // The card got the real thing — WRAPPED IN THE STANDARD'S OWN TEMPLATE,
+        // which is why the match has to be "carries" and not "equals". The data
+        // field this step produces is not the password; it CONTAINS it. A
+        // redaction that compared for equality would have missed this exactly as
+        // the instruction list did.
+        #expect(containsSubsequence(raw.sent.first?.data ?? [], pinOctets))
+        // The transcript did not.
+        let recorder = try #require(chain.recorder)
+        #expect(recorder.transcript.count == 1)
+        for entry in recorder.transcript {
+            #expect(!containsSubsequence(entry.command, pinOctets),
+                    "the PIN reached the transcript through a step the old denylist did not name")
+        }
+    }
+
     /// A command that carries no credential is recorded EXACTLY, so the
-    /// redaction is about the instruction and not about recording.
+    /// redaction is about the VALUE and not about recording.
     @Test
     func aCommandThatCarriesNoCredentialIsRecordedVerbatim() async throws {
         let body: [UInt8] = [0xC0, 0xFF, 0xEE]
         let raw = ScriptedCardTransport(script: [.init(response: success([]))])
         let recorder = RecordingWrapper(base: raw)
-        // spec-cite ISO/IEC 7816-4 11.5.11 MANAGE SECURITY ENVIRONMENT — an
-        // instruction whose data field is a control reference template, not a
-        // password.
-        let command = CommandAPDU(cla: 0x00, ins: 0x22, p1: 0x41, p2: 0xA4, data: body)
+        recorder.redactValue([0x11, 0x22, 0x33])
+        // spec-cite ISO/IEC 7816-4 11.5.6 VERIFY — an instruction the OLD denylist
+        // named. It is recorded verbatim now, because nothing told this recorder
+        // that its body was a password, and that is the point: the header is not
+        // evidence.
+        let command = CommandAPDU(cla: 0x00, ins: 0x20, p1: 0x00, p2: 0x00, data: body)
         _ = try await recorder.transceive(command)
         #expect(recorder.transcript.first?.command == (try command.serialize()))
+    }
+
+    /// A credential WRAPPED in something larger is still caught, because the test
+    /// is "does this data carry the value" and not "is this data the value".
+    @Test
+    func aCredentialWrappedInAlargerBodyIsRedacted() async throws {
+        let secret: [UInt8] = [0xC0, 0xFF, 0xEE]
+        let raw = ScriptedCardTransport(script: [.init(response: success([]))])
+        let recorder = RecordingWrapper(base: raw)
+        recorder.redactValue(secret)
+        let command = CommandAPDU(cla: 0x00, ins: 0x2A, p1: 0x00, p2: 0x00,
+                                  data: [0x11, 0x22] + secret + [0x33])
+        _ = try await recorder.transceive(command)
+        let recorded = try #require(recorder.transcript.first)
+        #expect(!containsSubsequence(recorded.command, secret))
     }
 
     /// The redaction survives a command that arrived PRE-ENCODED, which is the
@@ -226,9 +316,56 @@ struct TransportWrapperTests {
         let encoded: [UInt8] = [0x00, 0x20, 0x00, 0x00, UInt8(secret.count)] + secret
         let raw = ScriptedCardTransport(script: [.init(response: success([]))])
         let recorder = RecordingWrapper(base: raw)
+        recorder.redactValue(secret)
         _ = try await recorder.transceive(try CommandAPDU(rawEncoding: encoded))
         let recorded = try #require(recorder.transcript.first)
         #expect(!containsSubsequence(recorded.command, secret))
+    }
+
+    /// `CardSession.verify` KNOWS ITS ARGUMENT IS A PASSWORD, by construction, and
+    /// registers it without anybody asking. So does `changeReferenceData`. This is
+    /// what covers a host that drives a session directly rather than through the
+    /// interpreter — the path the denylist used to be the only cover for.
+    @Test
+    func theSessionRegistersACredentialItWasHandedByConstruction() async throws {
+        let profile = try Fixtures.profile(Fixtures.exampleCard)
+        let raw = ScriptedCardTransport(script: [.init(response: success([])),
+                                                 .init(response: success([]))])
+        let chain = CardTransportChain(raw: raw, recording: true)
+        let session = CardSession(profile: profile, chain: chain)
+
+        let password: [UInt8] = [0xC0, 0xFF, 0xEE, 0x01]
+        let replacement: [UInt8] = [0xC0, 0xFF, 0xEE, 0x02]
+        _ = try await session.verify(credential: try profile.credential(named: "userPin"), value: password)
+        _ = try await session.changeReferenceData(p1: 0x00, p2: 0x00, data: replacement)
+
+        let recorder = try #require(chain.recorder)
+        #expect(recorder.transcript.count == 2)
+        for entry in recorder.transcript {
+            #expect(!containsSubsequence(entry.command, password))
+            #expect(!containsSubsequence(entry.command, replacement))
+        }
+    }
+
+    /// `reset()` clears the credentials with the transcript. A recorder holding
+    /// passwords for a transcript that no longer exists is paying a cost with
+    /// nothing left to buy.
+    @Test
+    func resetClearsTheCredentialsWithTheTranscript() async throws {
+        let secret: [UInt8] = [0xC0, 0xFF, 0xEE]
+        let raw = ScriptedCardTransport(script: [.init(response: success([])),
+                                                 .init(response: success([]))])
+        let recorder = RecordingWrapper(base: raw)
+        recorder.redactValue(secret)
+        let command = CommandAPDU(cla: 0x00, ins: 0x2A, p1: 0x00, p2: 0x00, data: secret)
+        _ = try await recorder.transceive(command)
+        #expect(!containsSubsequence(try #require(recorder.transcript.first).command, secret))
+
+        recorder.reset()
+        #expect(recorder.transcript.isEmpty)
+        _ = try await recorder.transceive(command)
+        #expect(containsSubsequence(try #require(recorder.transcript.first).command, secret),
+                "reset cleared the transcript but kept the credentials")
     }
 
     private func containsSubsequence(_ haystack: [UInt8], _ needle: [UInt8]) -> Bool {

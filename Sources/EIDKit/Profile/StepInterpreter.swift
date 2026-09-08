@@ -202,6 +202,7 @@ public final class StepInterpreter {
             throw ProfileError.noWriteStepToGuard(operation: name)
         }
         try session.requireCredentials(operation.requires, operation: name)
+        markCredentials(in: context)
         Logger.profile.debug("Running operation '\(name)' — \(operation.steps.count) steps")
         var checkHasRun = false
         for (index, step) in operation.steps.enumerated() {
@@ -219,6 +220,37 @@ public final class StepInterpreter {
             } catch let error as CardError {
                 Logger.profile.error("Operation '\(name)' failed at step \(index): \(error.localizedDescription)")
                 throw error
+            }
+        }
+    }
+
+    /// Tells the session's recorder which of this context's values are passwords,
+    /// BEFORE any step runs.
+    ///
+    /// ## WHY THE INTERPRETER AND NOT THE TRANSPORT
+    ///
+    /// `RecordingWrapper` used to recognise a credential by the command's
+    /// INSTRUCTION BYTE — a denylist of three. It missed the case that matters
+    /// most here: a profile is free to put `$pin` into the data field of a `pso`,
+    /// an `mse` or a `generalAuthenticate` step, and those are different
+    /// instructions that were not on any list. Only this layer knows that the
+    /// octets a step is about to send came out of the context under a
+    /// credential's name, so only this layer can say so.
+    ///
+    /// ## WHICH NAMES
+    ///
+    /// The union of `ContextKey.credentialBearing` — the names this library's own
+    /// conveniences write a password under — and the PROFILE'S OWN credential
+    /// names, because `verify` and the `pace` native look their password up under
+    /// the credential's name and a profile chooses those freely.
+    ///
+    /// Registering a name that happens to hold something harmless costs a blanked
+    /// transcript entry. Missing one costs a password. The union is the direction
+    /// that fails safe.
+    private func markCredentials(in context: OperationContext) {
+        for name in ContextKey.credentialBearing + Array(session.profile.credentials.keys) {
+            if let value = context[name]?.bytesValue {
+                session.markCredentialValue(value)
             }
         }
     }

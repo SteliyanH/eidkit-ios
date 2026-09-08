@@ -83,4 +83,22 @@ public enum ContextKey {
     public static let certificate = "certificate"
     /// Produced by reading the certificate chain file group.
     public static let certificateChain = "certificateChain"
+
+    /// THE CONTEXT KEYS WHOSE VALUE IS A CREDENTIAL.
+    ///
+    /// A value stored under one of these is a password, and this is the library's
+    /// own list of the names it puts one under: `EIDReader`'s four conveniences
+    /// fill exactly these. It is the PROVENANCE half of transcript redaction —
+    /// `StepInterpreter` registers every value it finds under one of these names
+    /// with the recorder, so a `$pin` a profile places in a `pso`, an `mse` or a
+    /// `generalAuthenticate` step is blanked like any other.
+    ///
+    /// IT IS NOT THE WHOLE LIST AT RUN TIME, AND MUST NOT BE READ AS ONE. A
+    /// profile names its own credentials, and the `verify` and `pace` steps look
+    /// their password up under the CREDENTIAL'S name rather than under one of
+    /// these. `StepInterpreter` therefore takes the union of this list and the
+    /// profile's own `credentials` keys. This constant is here so that the names
+    /// this library itself writes are stated once, in the same file as the names
+    /// it reads.
+    public static let credentialBearing = [can, pin, puk, newPin]
 }

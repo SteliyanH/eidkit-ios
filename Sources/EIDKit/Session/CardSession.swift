@@ -91,6 +91,21 @@ public final class CardSession {
     /// The captured transcript, when the session was built with recording on.
     public var transcript: [TranscriptEntry] { chain.recorder?.transcript ?? [] }
 
+    /// Tells the recorder, if there is one, that `value` is a credential.
+    ///
+    /// THIS IS THE PROVENANCE SEAM, AND IT REPLACED AN INSTRUCTION DENYLIST.
+    /// `RecordingWrapper` used to decide what a command CONTAINED from what a
+    /// command WAS — three instruction bytes, which missed every credential a
+    /// profile placed in some other step and missed one of the standard's own two
+    /// VERIFY encodings. What a value IS, is known here and by `StepInterpreter`,
+    /// and nowhere else; so it is said here rather than guessed there.
+    ///
+    /// A no-op when the session was not built with recording on, which is every
+    /// production session.
+    func markCredentialValue(_ value: [UInt8]) {
+        chain.recorder?.redactValue(value)
+    }
+
     /// Overrides the read chunk size. For diagnostics; not for production use.
     public func overrideReadChunkSize(_ size: Int) {
         readPolicy.override(chunkSize: size)
@@ -268,22 +283,32 @@ public final class CardSession {
     }
 
     /// VERIFY, ISO 7816-4 §7.5.6.
+    ///
+    /// `value` IS THE VERIFICATION DATA, which for a password-protected card is
+    /// the password. That is known here BY CONSTRUCTION — it is what this
+    /// method's argument means — so the recorder is told before the command is
+    /// built, rather than being left to recognise the instruction afterwards.
     @discardableResult
     public func verify(credential: ProfileCredential, value: [UInt8]) async throws -> ResponseAPDU {
+        markCredentialValue(value)
+        // spec-cite ISO/IEC 7816-4 11.5.6 VERIFY — the instruction byte and the P1/P2 controls, from the standard's own instruction table. No card's reinterpretation of either appears here.
         let command = CommandAPDU(cla: 0x00,
                                   ins: 0x20,
                                   p1: 0x00,
-                                  // spec-cite ISO/IEC 7816-4 and 7816-8 — the command headers and status words used here are the standards' own, from their instruction tables.
                                   p2: credential.keyReference,
                                   data: value,
                                   le: nil)
-        // spec-cite ISO/IEC 7816-4 11.5.6 VERIFY — the instruction byte, from the standard.
         return try await transmit(command)
     }
 
     /// CHANGE REFERENCE DATA, ISO 7816-8 §5.4.
+    ///
+    /// `data` IS THE REFERENCE DATA BEING STORED, which is the new password. Known
+    /// here by construction, for the same reason as `verify` above.
     @discardableResult
     public func changeReferenceData(p1: UInt8, p2: UInt8, data: [UInt8]) async throws -> ResponseAPDU {
+        markCredentialValue(data)
+        // spec-cite ISO/IEC 7816-8 5.4 CHANGE REFERENCE DATA — the instruction byte, from the standard's own instruction table.
         let command = CommandAPDU(cla: 0x00, ins: 0x24, p1: p1, p2: p2, data: data, le: nil)
         return try await transmit(command)
     }
