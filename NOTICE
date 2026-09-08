@@ -95,6 +95,44 @@ session, the card profile schema, loader and step interpreter, the operations
 layer and the typed error taxonomy — are original to this project.
 
 
+### THE JMRTD / LGPL-3.0 CLAIM, AND ITS WITHDRAWAL
+
+An earlier version of this record raised a further link in the chain: that
+AndyQ/NFCPassportReader is itself a port of JMRTD (https://jmrtd.org), which is
+LGPL-3.0; that whether an MIT licence can carry LGPL-derived material downstream
+is a question for a lawyer; and that this was a BLOCKING ITEM BEFORE ANY PUSH
+applying equally to both repositories.
+
+THE CLAIM IS WITHDRAWN, AND WHAT IS WITHDRAWN IS A CLAIM, NOT AN ANSWER. It was
+never verified. It was asserted by a subagent during a review, relayed to the
+user as a finding, and then written into this record in the voice of something
+established. Relaying it as a finding was the error. No JMRTD source file,
+revision or licence header was ever read; no comparison against AndyQ's code was
+ever made. A question nobody investigated has not been answered, and this
+section must not be read as answering it.
+
+WHAT THE EVIDENCE DOES ESTABLISH IS ONE LINK, NOT TWO. The predecessor of this
+library was copied from AndyQ/NFCPassportReader, which is MIT, with the upstream
+notice stripped. That link is evidenced, it is attributed, and Andy Qua's
+copyright notice and the full MIT permission text are reproduced above. That is
+the whole of what is known and the whole of what is claimed here.
+
+IT IS THEREFORE NOT A BLOCKING ITEM, in this repository or in its twin. A
+blocking gate raised on an unverified assertion is not caution: it is a gate
+nobody can ever clear, because there is no evidence to clear it with, and it
+cheapens the gates in this project that were bought with real incidents. If
+anyone later establishes a JMRTD derivation by actually reading the code, that
+is a NEW finding with evidence attached, and it is handled then -- in both
+repositories, in one review, like every other cross-repository change.
+
+THIS SECTION IS IDENTICAL IN BOTH NOTICE FILES, AND THAT IS THE SECOND HALF OF
+THE CORRECTION. The two used to disagree with each other: the Android NOTICE
+declared the question open and blocking and stated that it was "recorded in both
+repositories", while the iOS NOTICE did not mention it at all and an iOS
+architecture note recorded the framing as withdrawn. A record that exists in one
+repository while a second repository asserts it exists in both is not a record.
+
+
 Dependencies
 ------------
 
