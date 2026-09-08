@@ -331,6 +331,44 @@ A reference is a NAME LOOKUP and nothing more. There is no arithmetic, no
 concatenation and no conditional. A name that resolves to nothing is a named
 failure that says which name failed.
 
+### The grammar of a reference name
+
+**THIS IS THE ONE STATEMENT OF THE GRAMMAR.** Both platforms' loader and both
+platforms' step interpreter cite this section by name, and none of the four
+states it again.
+
+```
+reference  ::=  "$" component ( "." component )*
+component  ::=  one or more characters, none of them "."
+```
+
+In words: after the `$`, a reference name is one or more DOT-SEPARATED
+COMPONENTS and **every component is non-empty**. A name that is empty, that
+begins with a dot, that ends with a dot, or that contains two dots in a row is
+**refused at load**, naming the path of the field that carried it.
+
+*Wrong value:* `$keys..ref`, `$keys.signing.ref.`, `$.hashedChallenge`, `$` —
+each a named load failure, none of them ever reaching a card.
+
+**WHY THIS IS A LOAD-TIME REFUSAL AND NOT A PARSING CONVENTION.** A dotted name
+is split on `.`, and the NUMBER OF PIECES chooses which of two branches resolves
+it: exactly three pieces reads the profile's own metadata, any other count reads
+the operation context. The two platforms' standard libraries disagree about empty
+pieces — Swift's `split(separator:)` discards them unless asked not to, Kotlin's
+`split('.')` keeps them — so `keys..ref` was three pieces on one platform and two
+on the other, and `keys.signing.ref.` was four on one and three on the other. One
+profile, both platforms accepting it, and a DIFFERENT BRANCH taken on each: the
+branch decides both the octets sent to the card and the provenance stamp the
+return-time check reads back.
+
+Teaching each parser to imitate the other would have settled that disagreement
+while leaving it expressible. Refusing these names at load DELETES THE SPACE the
+two parsers could disagree in — no loaded profile carries an empty component, so
+no split is ever asked what an empty component means. The two parsers were made
+identical as well, both keeping empty pieces, so that a later edit to this
+refusal cannot quietly reopen a platform difference; it can only move both
+platforms at once.
+
 ---
 
 ## The operations, and what the library does with each
