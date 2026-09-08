@@ -461,7 +461,30 @@ public final class SecureMessaging {
             Logger.secureMessaging.error("DO'8E' is \(declaredLength) octets; \(Self.checksumLength) required")
             throw CardError.secureMessagingDataObjectMalformed(tag: 0x8E)
         }
-        guard offset + 2 + declaredLength <= body.count else {
+        // NOTHING MAY FOLLOW THE CHECKSUM, AND THIS USED TO BE `<=`.
+        //
+        // spec-cite ICAO Doc 9303 part 11 9.8.5.2 — the protected response is
+        // DO'87' (optional), DO'99', DO'8E', and then the response's own status
+        // word. DO'8E' is the LAST data object; the standard leaves no room
+        // after it.
+        //
+        // With `<=`, anything a card — or whoever holds the link — appended
+        // after the checksum was silently discarded. The checksum is computed
+        // over the counter, DO'87' and DO'99' only, so those trailing octets
+        // were never authenticated by anything, and "everything after the
+        // authenticated region is dropped" and "the response is authenticated"
+        // cannot both be true of the same bytes. Length is the only thing that
+        // distinguishes them, so length is checked.
+        //
+        // The comparison is against `body.count - 2`: `body` is the data field
+        // FOLLOWED BY the two status octets (`ResponseAPDU.rawEncoding`), and
+        // those two are the outer, unauthenticated status word — the one the
+        // guard at the top of this method has already required to be success.
+        // The status the caller receives is DO'99''s, which is inside the
+        // checksum.
+        let outerStatusWordOctets = 2
+        guard offset + 2 + declaredLength == body.count - outerStatusWordOctets else {
+            Logger.secureMessaging.error("data follows DO'8E' in a protected response")
             throw CardError.secureMessagingDataObjectMalformed(tag: 0x8E)
         }
         let cardChecksum = [UInt8](body[offset + 2..<offset + 2 + declaredLength])

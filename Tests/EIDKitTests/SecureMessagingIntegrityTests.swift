@@ -54,6 +54,56 @@ struct SecureMessagingIntegrityTests {
         ResponseAPDU(data: do99() + [0x8E, UInt8(checksum.count)] + checksum, sw1: 0x90, sw2: 0x00)
     }
 
+    // MARK: - Nothing may follow the checksum
+
+    /// TRAILING DATA AFTER DO'8E' WAS ACCEPTED, UNAUTHENTICATED, AND DISCARDED.
+    ///
+    /// The checksum is computed over the counter, DO'87' and DO'99' only, so
+    /// anything appended after DO'8E' is authenticated by nothing at all. The
+    /// bounds check was `<=` rather than `==`, so it was read past and dropped,
+    /// and a response the card never sent verified exactly as one it did.
+    ///
+    /// The appended bytes are an HONEST checksum with rubbish behind it: the
+    /// point is precisely that everything the old code checked still passes.
+    @Test
+    func dataFollowingTheChecksumIsRejected() {
+        let honest = honestChecksum(algorithm: .aes, ssc: 1)
+        let secureMessaging = makeSecureMessaging(algorithm: .aes)
+        let trailing = ResponseAPDU(data: do99() + [0x8E, UInt8(honest.count)] + honest + [0x00, 0x00],
+                                    sw1: 0x90,
+                                    sw2: 0x00)
+        let error = #expect(throws: CardError.self) {
+            _ = try secureMessaging.unprotect(rapdu: trailing)
+        }
+        #expect(error == .secureMessagingDataObjectMalformed(tag: 0x8E))
+    }
+
+    /// One octet is enough. There is no length of unauthenticated tail that is
+    /// small enough to wave through.
+    @Test
+    func evenOneOctetAfterTheChecksumIsRejected() {
+        let honest = honestChecksum(algorithm: .aes, ssc: 1)
+        let secureMessaging = makeSecureMessaging(algorithm: .aes)
+        let trailing = ResponseAPDU(data: do99() + [0x8E, UInt8(honest.count)] + honest + [0x00],
+                                    sw1: 0x90,
+                                    sw2: 0x00)
+        #expect(throws: CardError.self) {
+            _ = try secureMessaging.unprotect(rapdu: trailing)
+        }
+    }
+
+    /// And the well-formed response — DO'8E' ending exactly where the outer
+    /// status word begins — is still accepted, so the guard is about the tail
+    /// and not about the format.
+    @Test
+    func aResponseThatEndsAtTheChecksumIsStillAccepted() throws {
+        let secureMessaging = makeSecureMessaging(algorithm: .aes)
+        let honest = response(checksum: honestChecksum(algorithm: .aes, ssc: 1))
+        #expect(throws: Never.self) {
+            _ = try secureMessaging.unprotect(rapdu: honest)
+        }
+    }
+
     // MARK: - The defect
 
     /// THE REGRESSION TEST. A response carrying a checksum the card could not
