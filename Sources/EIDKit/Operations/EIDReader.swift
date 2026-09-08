@@ -103,7 +103,10 @@ public final class EIDReader: Sendable {
         if let can {
             context[ContextKey.can] = .text(can)
         }
-        try await run(operation: StandardOperation.signChallenge, context: &context)
+        // NO PRE-WRITE CHECK, AND NOT BY OVERSIGHT: signing mutates nothing, and
+        // the certificate this operation reads is RETURNED, so a caller inspects
+        // it afterwards with nothing lost.
+        try await run(operation: StandardOperation.signChallenge, context: &context, beforeWriting: nil)
 
         guard let signature = context[ContextKey.signedChallenge]?.bytesValue else {
             throw ProfileError.unresolvedVariable(ContextKey.signedChallenge)
@@ -114,7 +117,30 @@ public final class EIDReader: Sendable {
     }
 
     /// Changes the card's PIN.
-    public func changePin(oldPin: String, newPin: String, can: String? = nil) async throws {
+    ///
+    /// - Parameter beforeWriting: an optional check, run INSIDE the card session,
+    ///   immediately before the command that replaces the PIN is sent, and
+    ///   allowed to abandon the operation.
+    ///
+    ///   THIS IS THE ANSWER TO A REAL GAP. Both applications this library is
+    ///   extracted from read the certificate off the card, compared an identifier
+    ///   in it against the signed-in user, and refused to change the PIN when the
+    ///   two did not match. Without this parameter a host migrating here either
+    ///   loses that check or rebuilds the whole operation out of `run`.
+    ///
+    ///   It is handed a snapshot of the operation context, so the certificate a
+    ///   profile has read by that point is
+    ///   `context[ContextKey.certificate]?.bytesValue`. Throwing ABANDONS THE
+    ///   OPERATION AND SENDS NO WRITE COMMAND — the step is never dispatched, so
+    ///   the card never sees it — and the error reaches the caller unchanged.
+    ///
+    ///   Supplying it for a profile whose `changePin` writes nothing is
+    ///   `ProfileError.noWriteStepToGuard`, raised before the connection is taken.
+    ///   Omitting it costs a host nothing.
+    public func changePin(oldPin: String,
+                          newPin: String,
+                          can: String? = nil,
+                          beforeWriting: PreWriteCheck? = nil) async throws {
         var context = OperationContext(keyType: .rsa, values: [
             ContextKey.pin: .text(oldPin),
             ContextKey.newPin: .text(newPin)
@@ -122,7 +148,9 @@ public final class EIDReader: Sendable {
         if let can {
             context[ContextKey.can] = .text(can)
         }
-        try await run(operation: StandardOperation.changePin, context: &context)
+        try await run(operation: StandardOperation.changePin,
+                      context: &context,
+                      beforeWriting: beforeWriting)
     }
 
     /// Resets a blocked PIN using the PUK.
@@ -130,13 +158,25 @@ public final class EIDReader: Sendable {
     /// - Parameter newPin: THE REPLACEMENT PIN, SUPPLIED BY THE CALLER. The
     ///   source implementation wrote a fixed literal into the card here, so
     ///   every unblocked card in the field ended up with the same PIN.
-    public func unblockCard(puk: String, newPin: String, can: String) async throws {
+    /// - Parameter beforeWriting: the same seam `changePin` carries, and it is
+    ///   here because THIS OPERATION SHARES THE GAP AND SHARES IT MORE ACUTELY.
+    ///   `changePin` at least proves the caller knew the old PIN. An unblock
+    ///   proves nothing about whose card is against the reader — the PIN is
+    ///   blocked, so no PIN was presented — and it ends with a PIN of the
+    ///   caller's choosing stored on it. If a host has a reason to check the
+    ///   holder before a PIN is written, it has a stronger reason here.
+    public func unblockCard(puk: String,
+                            newPin: String,
+                            can: String,
+                            beforeWriting: PreWriteCheck? = nil) async throws {
         var context = OperationContext(keyType: .rsa, values: [
             ContextKey.puk: .text(puk),
             ContextKey.newPin: .text(newPin),
             ContextKey.can: .text(can)
         ])
-        try await run(operation: StandardOperation.unblockCard, context: &context)
+        try await run(operation: StandardOperation.unblockCard,
+                      context: &context,
+                      beforeWriting: beforeWriting)
     }
 
     /// Reads the citizen certificate and its chain.
@@ -145,7 +185,8 @@ public final class EIDReader: Sendable {
         if let can {
             context[ContextKey.can] = .text(can)
         }
-        try await run(operation: StandardOperation.readCertificateChain, context: &context)
+        // Reads only, and hands back what it read. Nothing to guard.
+        try await run(operation: StandardOperation.readCertificateChain, context: &context, beforeWriting: nil)
         guard let certificate = context[ContextKey.certificate]?.bytesValue else {
             throw ProfileError.unresolvedVariable(ContextKey.certificate)
         }
@@ -155,16 +196,37 @@ public final class EIDReader: Sendable {
 
     /// Runs an operation the profile defines but this library has no named
     /// method for. The extension point for cards that do more than these four.
-    public func run(operationNamed name: String, context: inout OperationContext) async throws {
-        try await run(operation: name, context: &context)
+    ///
+    /// - Parameter beforeWriting: the same seam the two writing conveniences
+    ///   carry. It is offered here so that a profile-defined operation this
+    ///   library has never heard of gets the check on the same terms as the ones
+    ///   it has — otherwise the escape hatch a host reaches for would be the one
+    ///   place the check is unavailable, which is exactly backwards.
+    public func run(operationNamed name: String,
+                    context: inout OperationContext,
+                    beforeWriting: PreWriteCheck? = nil) async throws {
+        try await run(operation: name, context: &context, beforeWriting: beforeWriting)
     }
 
     // MARK: - Private
 
-    private func run(operation name: String, context: inout OperationContext) async throws {
+    private func run(operation name: String,
+                     context: inout OperationContext,
+                     beforeWriting: PreWriteCheck?) async throws {
         // Fail before touching the card if the profile cannot do this at all.
         _ = try profile.operation(named: StandardOperation.establishSession)
-        _ = try profile.operation(named: name)
+        let operation = try profile.operation(named: name)
+
+        // AND FAIL HERE TOO IF THE CHECK COULD NEVER RUN. A caller that supplies
+        // a pre-write check for an operation that writes nothing believes it is
+        // guarding something. Letting the operation proceed would leave that
+        // belief intact and unearned, so it is refused before the connection is
+        // taken and the card is never reached. `StepInterpreter` repeats the
+        // check for an interpreter driven directly; the two answer to different
+        // owners and neither is redundant.
+        if beforeWriting != nil, !operation.steps.contains(where: { $0.kind.writesToCard }) {
+            throw ProfileError.noWriteStepToGuard(operation: name)
+        }
 
         var capturedContext = context
         try await connection.withTransport { transport in
@@ -175,10 +237,16 @@ public final class EIDReader: Sendable {
             StandardNativeOperations.register(on: interpreter)
 
             connection.report(.establishingSecureChannel)
+            // NO CHECK ON `establishSession`. It is the library's own preamble,
+            // it is the same for every operation, and nothing it can read has
+            // been read yet. The seam belongs to the operation the caller asked
+            // for.
             try await interpreter.run(operationNamed: StandardOperation.establishSession,
                                       context: &capturedContext)
             connection.report(.running(operation: name))
-            try await interpreter.run(operationNamed: name, context: &capturedContext)
+            try await interpreter.run(operationNamed: name,
+                                      context: &capturedContext,
+                                      beforeWriting: beforeWriting)
         }
         context = capturedContext
     }

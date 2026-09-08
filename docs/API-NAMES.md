@@ -597,6 +597,7 @@ taxonomy.
 | `CardTransport.transceive(_:)` | Genuinely spans two domains. `SecureMessagingWrapper` sits inside the decorator chain and raises `CardError.secureMessagingChecksumMismatch`, which is not a transport failure — so `throws(TransportError)` would be false. `throws(CardError)` is the legal widening, since `CardError` contains `TransportError`, but it would change the VALUE a caller catches, from `TransportError.commandTooLong` to `CardError.transport(.commandTooLong)`. Tests exist specifically to assert that a `TransportError` reaches the caller UNCHANGED. Widening is an API change with its own migration, not a refactor. |
 | `CardConnection.withTransport(_:)` | `body` belongs to the CALLER. Its failures are in the caller's error domain and must come back unchanged. |
 | `NativeOperation` | Supplied by the host, same reason; and it reaches the card through `CardSession`, which sits above `transceive`. |
+| `PreWriteCheck` | **The third member of this set, and the same ruling for the third time.** The check is the CALLER'S code, run inside the library's session; its failures are in the caller's error domain and must come back UNCHANGED. The library neither wraps it, nor logs it as one of its own, nor converts it — the call sits deliberately OUTSIDE the `catch let error as CardError` the interpreter wraps each step in. `PreWriteCheckTests.theCallersErrorComesBackUnchanged` asserts the VALUE, not the category. |
 | `SecureMessaging.protect(apdu:)` | Every failure it raises itself is a `CardError`, but its last statement re-encodes through `CommandAPDU(rawEncoding:)`, which is `throws(TransportError)`. Widening would rewrap it. `unprotect` IS typed, because it raises nothing but `CardError`. |
 | `CardProfileLoader.load(contentsOf:)`, `.template()` | They do FILE I/O. "The file is not there" is not a statement about a card profile, and forcing it into `ProfileError` would mean inventing a case or flattening it into `notValidJSON`, which would be a lie. `load(data:)` beside them IS typed. |
 
@@ -726,7 +727,16 @@ case becomes shared, with the same name on both sides.
 `unsupportedSchemaVersion(found:supported:)` · `danglingReference(path:name:)` ·
 `unresolvedVariable(_:)` · `undefinedOperation(_:)` ·
 `requiredCapabilityMissing(_:)` · `unregisteredNativeOperation(_:)` ·
-`unexpectedStatusWord(operation:step:statusWord:)`
+`unexpectedStatusWord(operation:step:statusWord:)` ·
+`noWriteStepToGuard(operation:)`
+
+`noWriteStepToGuard(operation:)` is raised when a caller supplies a
+`PreWriteCheck` for an operation whose step list contains no
+`changeReferenceData` step — a check that could never fire. It is raised BEFORE
+the connection is taken, and again by `StepInterpreter` before its first step,
+for an interpreter driven directly. **A check that silently never runs is worse
+than no check at all**, because the caller believes it aborted the write that
+never happened and would believe it just as firmly about a write that did.
 
 ### `PACEStep`
 
@@ -763,6 +773,7 @@ taxonomy exists to delete.
 | `OperationContext` | struct / data class |
 | `RuntimeValue` | enum / sealed class |
 | `NativeOperation` | typealias / fun interface |
+| `PreWriteCheck` | typealias / fun interface |
 
 `CardProfile` members: `schemaVersion`, `profileVersion`, `cardIdentifier`,
 `cardName`, `files`, `fileGroups`, `credentials`, `keys`, `statusWords`,
@@ -922,15 +933,85 @@ IS implemented and tested. It is only the key exchange that stops.
 | `NativeOperationName` | namespace / object |
 | `ContextKey` | namespace / object |
 | `StandardNativeOperations` | namespace / object |
+| `PreWriteCheck` | typealias / fun interface |
 
 ```
 EIDReader(profile:connection:recordTranscripts:)
     signChallenge(challenge:pin:can:keyType:) -> SignedChallenge
-    changePin(oldPin:newPin:can:)
-    unblockCard(puk:newPin:can:)
+    changePin(oldPin:newPin:can:beforeWriting:)
+    unblockCard(puk:newPin:can:beforeWriting:)
     readCertificateChain(pin:can:) -> CertificateChain
-    run(operationNamed:context:)
+    run(operationNamed:context:beforeWriting:)
 ```
+
+### 6.3 — `beforeWriting:` AND THE `PreWriteCheck` SEAM
+
+**THE GAP IT CLOSES IS A REAL ONE AND IT COST A SECURITY CHECK.** Both
+applications this library is extracted from read the certificate off the card,
+compared an identifier in it against the signed-in user, and refused to change
+the PIN when the two did not match. `changePin` could not express that: it ran a
+whole step list and returned nothing until the list was finished. A host
+migrating here either DROPPED THE CHECK or rebuilt the operation out of
+`run(operationNamed:context:)`.
+
+```
+PreWriteCheck            (OperationContext) async throws -> Void   // iOS
+PreWriteCheck            suspend fun check(context: OperationContext)  // Kotlin fun interface
+```
+
+**Where it fires.** Once, inside the same card session, immediately before the
+FIRST step whose kind `writesToCard`. `ProfileStepKind.writesToCard` is public on
+both platforms and is true for exactly one kind, `changeReferenceData`.
+
+* `verify` is deliberately NOT a write. It PRESENTS a password rather than
+  storing one, and it is the step that authorises everything after it, so a
+  barrier in front of it would fire before the card had returned anything worth
+  inspecting.
+* `native` is NOT a write either, and that is a STATED LIMIT: a native operation
+  is code the host registered and the library cannot see inside it.
+* `establishSession` never carries the check. It is the library's own preamble.
+
+**What it is handed, and why it is the context rather than the certificate.** A
+SNAPSHOT of the operation context — every value the steps before the write have
+read out of the card, under the names the profile's `into` fields gave them. The
+certificate is `context[ContextKey.certificate]?.bytesValue`. A parameter typed
+as certificate bytes would be right for `changePin` and wrong for the rule: the
+seam is ONE rule applied to `changePin`, `unblockCard` and any profile-defined
+operation that writes, and only the context is common to all three. It would also
+force the library to invent an empty value for a profile that reads no
+certificate, and would hide everything else the card returned. Kotlin hands a
+COPY for the same reason Swift does — a struct is a value there and a fresh
+`OperationContext` is constructed here — so neither platform lets a check mutate
+the running operation.
+
+**What throwing does.** The write step is NEVER DISPATCHED. Not "the write
+fails": the command is never encoded and never reaches the transport. Both suites
+COUNT the write instruction on a transport that would have answered one and
+assert zero, and assert that a permissive check produces byte-for-byte the same
+exchanges as no check at all.
+
+**`unblockCard` SHARES THE GAP AND SHARES IT MORE ACUTELY**, which is why it
+carries the same parameter. `changePin` at least proves the caller knew the old
+PIN. An unblock proves nothing about whose card is against the reader — the PIN
+is blocked, so no PIN was presented — and it ends with a PIN of the caller's
+choosing stored on it.
+
+**`run` carries it too.** It is what a host reaches for when its profile defines
+an operation this library has never heard of, and leaving the seam off it would
+put the check out of reach exactly where a host has most need of it — which is
+also the workaround this whole seam exists to make unnecessary.
+
+**`signChallenge` and `readCertificateChain` do NOT carry it, and not by
+oversight.** Neither mutates the card, and both RETURN the certificate they read,
+so a caller inspects it afterwards with nothing lost.
+
+**A host that does not want it pays nothing.** The parameter defaults to nothing
+on both platforms.
+
+`StepInterpreter.run(operationNamed:context:beforeWriting:)` carries the same
+parameter, and refuses a check for a step list that writes nothing before its
+first step — the same refusal `EIDReader` makes before it takes the connection.
+The two answer to different owners and neither is redundant.
 
 `newPin` on `unblockCard` is a parameter with no default. The predecessor wrote
 a fixed literal into the card there.

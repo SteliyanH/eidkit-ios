@@ -80,6 +80,50 @@ public typealias NativeOperation = @Sendable (
     _ context: inout OperationContext
 ) async throws -> Void
 
+/// A caller's own check, run inside the card session immediately before the
+/// first step that writes to the card, and allowed to STOP it.
+///
+/// ## WHY THIS EXISTS
+///
+/// Both applications this library is extracted from read the certificate off the
+/// card, compared an identifier in it against the signed-in user, and abandoned
+/// the operation when the two did not match. `changePin` could not express that:
+/// it ran a whole step list and handed back nothing until the step list was
+/// finished, so a host had two options — drop the check, or rebuild the whole
+/// operation out of `EIDReader.run`. Neither is acceptable for a check that is
+/// the only thing standing between one person's PIN and another person's card.
+///
+/// ## WHAT IT IS HANDED
+///
+/// A SNAPSHOT of the operation context as it stands at that moment: every value
+/// the steps before the write have read out of the card, under the names the
+/// profile's `into` fields gave them. The certificate a profile reads into
+/// `ContextKey.certificate` is `context[ContextKey.certificate]?.bytesValue`.
+///
+/// The context and not the certificate alone, and that is a deliberate choice.
+/// The seam is one rule applied to every operation that writes — `changePin`,
+/// `unblockCard`, and any operation a profile defines that this library has
+/// never heard of — and only the context is common to all of them. A parameter
+/// typed as certificate bytes would be right for one operation, would force the
+/// library to invent an empty value for a profile that reads no certificate, and
+/// would silently hide everything else the card returned. Nothing is lost: the
+/// certificate is in there under a name the contract fixes.
+///
+/// ## WHAT THROWING DOES
+///
+/// The step that writes is NEVER DISPATCHED. Not "the write fails" — the command
+/// is never encoded and never reaches the transport, so a scripted transport
+/// records zero write exchanges. `PreWriteCheckTests` counts them.
+///
+/// ## PLAIN `throws`, AND FOR THE THIRD TIME THE SAME REASON
+///
+/// The error belongs to the CALLER'S domain and comes back UNCHANGED. This
+/// library neither wraps it, nor logs it as one of its own, nor converts it.
+/// `CardConnection.withTransport`'s body and `NativeOperation` are already
+/// annotated this way for exactly this reason (docs/API-NAMES.md §3.1); this is
+/// the third member of that set and it is not a new decision.
+public typealias PreWriteCheck = (OperationContext) async throws -> Void
+
 /// Executes a profile's step lists.
 public final class StepInterpreter {
     private let session: CardSession
@@ -97,11 +141,44 @@ public final class StepInterpreter {
     public var registeredNativeOperations: [String] { natives.keys.sorted() }
 
     /// Runs a named operation from the profile.
-    public func run(operationNamed name: String, context: inout OperationContext) async throws {
+    ///
+    /// - Parameter beforeWriting: an optional check, run once, immediately before
+    ///   the FIRST step whose kind `writesToCard`. Throwing from it abandons the
+    ///   operation with that error, unchanged, and the write step is never
+    ///   dispatched.
+    ///
+    ///   A CHECK SUPPLIED FOR AN OPERATION THAT WRITES NOTHING IS REFUSED BEFORE
+    ///   THE FIRST STEP RUNS, with `ProfileError.noWriteStepToGuard`. It is
+    ///   checked here as well as in `EIDReader` because the two answer to
+    ///   different owners — `EIDReader` fails before it even takes the
+    ///   connection, and this one covers an interpreter driven directly — and
+    ///   because a check that never fires is the failure mode the whole seam
+    ///   exists to prevent. The cost of both is one `contains`.
+    public func run(operationNamed name: String,
+                    context: inout OperationContext,
+                    beforeWriting: PreWriteCheck? = nil) async throws {
         let operation = try session.profile.operation(named: name)
+        // BEFORE the credential gate, deliberately. A check supplied for an
+        // operation that writes nothing is a mistake in the CALLER'S code and is
+        // true of the profile alone; "you have not established pace:x yet" is a
+        // fact about session state and would be the wrong first thing to tell
+        // somebody whose call could never have worked whatever the state was.
+        if beforeWriting != nil, !operation.steps.contains(where: { $0.kind.writesToCard }) {
+            throw ProfileError.noWriteStepToGuard(operation: name)
+        }
         try session.requireCredentials(operation.requires, operation: name)
         Logger.profile.debug("Running operation '\(name)' — \(operation.steps.count) steps")
+        var checkHasRun = false
         for (index, step) in operation.steps.enumerated() {
+            if let beforeWriting, !checkHasRun, step.kind.writesToCard {
+                checkHasRun = true
+                // OUTSIDE the `do` below, deliberately. What the caller throws
+                // here is the caller's, not a step failure of ours, so it is
+                // neither logged as one nor filtered through a `catch` that
+                // names one of our types.
+                let snapshot = context
+                try await beforeWriting(snapshot)
+            }
             do {
                 try await run(step: step, context: &context)
             } catch let error as CardError {
