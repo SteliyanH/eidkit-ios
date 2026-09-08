@@ -127,6 +127,32 @@ public final class PACEHandler {
         digestAlg = try paceInfo.getDigestAlgorithm()          // SHA-1 or SHA-256
         keyLength = try paceInfo.getKeyLength()                // 128, 192 or 256
         paceKeyReference = keyReference
+
+        // NEITHER INTEGRATED NOR CHIP AUTHENTICATION MAPPING IS IMPLEMENTED, AND
+        // BOTH ARE REFUSED BEFORE A SINGLE COMMAND IS SENT.
+        //
+        // spec-cite BSI TR-03110 part 3 3.4.2 — Integrated Mapping is a distinct
+        // mapping and has never been implemented here. It used to be detected in
+        // step 2, which is one MSE:Set AT and one GENERAL AUTHENTICATE too late;
+        // the Android twin has always refused it here, and this is the mirror.
+        //
+        // spec-cite BSI TR-03110 part 3 3.2.2 and 3.2.4 — Chip Authentication
+        // Mapping performs Generic Mapping in step 2 and differs in step 4,
+        // where the chip returns encrypted chip-authentication data in DO'8A'
+        // ALONGSIDE its authentication token. That object is what CAM exists
+        // for: it is the evidence that the chip holds a genuine static key pair,
+        // and verifying it is the whole of the difference between CAM and GM.
+        //
+        // This library does not verify it — `doStep4KeyAgreement` reads DO'86'
+        // and ignores DO'8A' entirely. So a CAM card was silently run through
+        // the GENERIC MAPPING ceremony, secure messaging was installed, and PACE
+        // reported SUCCESS, while the one property the card advertised CAM in
+        // order to prove had not been checked at all. A protocol that is not
+        // implemented must FAIL, not quietly become the weaker one next to it.
+        guard mappingType == .gm else {
+            throw CardError.unsupportedMappingType(mappingType.description)
+        }
+
         // spec-cite BSI TR-03110 part 3 A.2.3 — K_pi, the password key.
         paceKey = try createPaceKey(fromKey: password)
 
@@ -198,12 +224,14 @@ public final class PACEHandler {
     /// identifier, not negotiated here.
     func doStep2(cardNonce: [UInt8]) async throws -> OpaquePointer {
         Logger.pace.debug("=== PACE step 2 — map nonce ===")
+        // `doPACE` has already refused everything but Generic Mapping, before
+        // any command was sent. This switch is the same rule stated where the
+        // work happens, so an interpreter driven straight into step 2 — which
+        // the test seam can do — meets it too. Two owners, neither redundant.
         switch mappingType {
-        case .cam, .gm:
-            // Chip Authentication Mapping performs Generic Mapping for this
-            // step and differs only in step 4.
+        case .gm:
             return try await doPACEStep2GM(cardNonce: cardNonce)
-        case .im:
+        case .cam, .im:
             throw CardError.unsupportedMappingType(mappingType.description)
         }
     }
@@ -426,9 +454,12 @@ public final class PACEHandler {
             throw CardError.paceFailed(step: .keyAgreement, reason: "card authentication token mismatch")
         }
 
-        // Chip Authentication Mapping would read the encrypted chip
-        // authentication data from tlvResponse[1] (DO'8A') here. Not
-        // implemented: no card this library targets has advertised CAM.
+        // CHIP AUTHENTICATION MAPPING WOULD READ THE ENCRYPTED CHIP
+        // AUTHENTICATION DATA FROM tlvResponse[1] (DO'8A') HERE, AND DOES NOT.
+        // THAT IS WHY CAM IS NOW REFUSED IN `doPACE` RATHER THAN ARRIVING HERE:
+        // this line used to be reached by a CAM card, which then completed the
+        // Generic Mapping ceremony and was reported as a successful PACE run
+        // with the one property CAM exists to establish unchecked.
         return (encKey, macKey)
     }
 
