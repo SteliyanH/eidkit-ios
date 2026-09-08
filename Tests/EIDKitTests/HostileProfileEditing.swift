@@ -34,9 +34,18 @@ enum HostileProfile {
     /// has to name a file identifier, a key reference or a command parameter in
     /// order to describe an attack that uses one.
     static func edited(_ edit: (inout [String: Any]) -> Void) throws -> Data {
-        var root = try JSONSerialization.jsonObject(
-            with: Data(Fixtures.exampleCard.utf8)
-        ) as? [String: Any] ?? [:]
+        try edited(Fixtures.exampleCard, edit)
+    }
+
+    /// The same, over ANY fixture text.
+    ///
+    /// `RuntimeProvenanceTests` attacks `Fixtures.ceremonyCard` rather than
+    /// `exampleCard`, because its attacks have to REACH A CARD: the ceremony
+    /// fixture is the one whose PACE credentials are named after the context keys
+    /// the convenience methods fill, so `EIDReader.signChallenge` can actually run
+    /// it end to end. Same editing, one fixture parameter.
+    static func edited(_ json: String, _ edit: (inout [String: Any]) -> Void) throws -> Data {
+        var root = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] ?? [:]
         edit(&root)
         return try JSONSerialization.data(withJSONObject: root)
     }
@@ -44,7 +53,11 @@ enum HostileProfile {
     /// The fixture, decoded and not edited, for a test that only wants to read
     /// a step list out of it.
     static func decoded() throws -> [String: Any] {
-        try JSONSerialization.jsonObject(with: Data(Fixtures.exampleCard.utf8)) as? [String: Any] ?? [:]
+        try decoded(Fixtures.exampleCard)
+    }
+
+    static func decoded(_ json: String) throws -> [String: Any] {
+        try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] ?? [:]
     }
 
     /// Reads one operation's step list out of a decoded profile.
