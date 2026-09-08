@@ -304,6 +304,36 @@ extension OperationContext {
     /// read either, so absence returns nil and only a value with the wrong
     /// origin throws. The caller decides whether absence matters;
     /// `readCertificateChain` decides that it does and says so itself.
+    ///
+    /// ## WHAT THE STAMP CLAIMS, AND WHAT IT LEAVES TO THE HOST
+    ///
+    /// **`cardFileContents` says the octets CAME OFF A CARD FILE. It does not
+    /// say they came off a PARTICULAR one.** The profile chooses which `files`
+    /// entry each read selects, so a profile that reads a different file into
+    /// `ContextKey.certificate` produces a value whose stamp is TRUTHFUL, and
+    /// this returns it normally. The check cannot see that substitution: the
+    /// thing substituted is the profile's own choice, and the profile is this
+    /// library's INPUT rather than the adversary the check was built against.
+    ///
+    /// What it does still promise is not nothing. The octets were NOT INVENTED:
+    /// anything the host handed in, anything a step computed and anything a
+    /// native operation produced carries a different stamp and is refused right
+    /// here. So the value came off the card that was in front of the reader,
+    /// and the only question left open is WHICH FILE on it.
+    ///
+    /// **BINDING A CERTIFICATE TO AN EXPECTED IDENTITY — validating the chain to
+    /// a trusted issuer, matching the subject to the signed-in user, checking
+    /// revocation — IS THE HOST'S SERVER'S DUTY. This library does not do it and
+    /// does not claim to.** Only that server knows who was expected.
+    ///
+    /// It stops here rather than naming the file, and that is a decision and not
+    /// an oversight. A stamp could carry the profile's NAME for the file it
+    /// read, but that name is chosen by the same profile that chose the read, so
+    /// it would catch a careless profile and never a hostile one. Carrying the
+    /// file's REAL identifier would mean this library holding card identifiers,
+    /// which it refuses on principle and which the constants gate forbids by
+    /// shape. Stated for profile authors in `docs/CARD-PROFILE.md`, "What a
+    /// card-file stamp claims, and what your server still owes".
     func cardFileValueThisLibraryCanVouchFor(forKey key: String) throws(ProfileError) -> RuntimeValue? {
         guard let value = self[key] else { return nil }
         let found = provenance(of: key)

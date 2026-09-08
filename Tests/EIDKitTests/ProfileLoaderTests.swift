@@ -101,6 +101,101 @@ struct ProfileLoaderTests {
         #expect(error == .unsupportedSchemaVersion(found: "2.0", supported: "1.x"))
     }
 
+    // MARK: - The schemaVersion grammar
+
+    /// **THE SAME DOTTED-STRING DEFECT AS THE REFERENCE NAMES, ONE FIELD EARLIER.**
+    ///
+    /// `checkSchemaVersion` split the version and read the FIRST PIECE as the
+    /// major, and this platform's `split(separator:)` DISCARDS empty pieces, so
+    /// `".1"` arrived at that read as the single piece `"1"` and LOADED HERE AS
+    /// MAJOR 1. The twin took `substringBefore('.')`, got the empty string, and
+    /// refused. One profile, opposite verdicts on the two platforms.
+    ///
+    /// That asymmetry IS the defect. It is the reference-name defect said the
+    /// other way round: there both loaders accepted and the two RESOLVED the
+    /// name differently, here the two disagree about accepting at all. Both come
+    /// from the same cause — two standard libraries that split a dotted string
+    /// differently — and both are settled the same way, by refusing the string
+    /// at load so no split is ever asked what an empty component means.
+    ///
+    /// The grammar is `docs/CARD-PROFILE.md`, "The grammar of a dotted name",
+    /// which states both of this format's dotted strings in one place. It is the
+    /// grammar `Schema/card-profile.schema.json` has declared for this field all
+    /// along, so the loaders are being brought to the shared schema rather than
+    /// given a new rule.
+    ///
+    /// THIS TEST FAILED AGAINST THE TREE THAT PRECEDED IT ON THIS PLATFORM: the
+    /// profile loaded and there was no error to catch. It PASSED on the twin,
+    /// which already refused this one.
+    @Test
+    func aSchemaVersionWithALeadingEmptyComponentIsRefusedAtLoad() {
+        expectSchemaVersionRefused(".1")
+    }
+
+    /// A doubled dot is the same fault as a leading one and was refused, or not,
+    /// on the same platforms: it loaded here as major 1 because both empty
+    /// pieces were discarded, and was refused on the twin.
+    ///
+    /// THIS TEST FAILED AGAINST THE TREE THAT PRECEDED IT ON THIS PLATFORM, and
+    /// passed on the twin.
+    @Test
+    func aSchemaVersionWithADoubledDotIsRefusedAtLoad() {
+        expectSchemaVersionRefused("..1")
+    }
+
+    /// **THIS ONE LOADED ON BOTH PLATFORMS, AND IT IS THE DELIBERATE NARROWING.**
+    ///
+    /// A trailing dot leaves an empty final component. This platform discarded
+    /// it and read major 1; the twin never looked past the first dot and also
+    /// read major 1. So `"1."` was accepted by both and meant the same thing on
+    /// both — no platform disagreement, just a malformed string that the shared
+    /// JSON Schema already refused and both loaders let through.
+    ///
+    /// Refusing it NARROWS what loads. Nothing that loaded on both platforms and
+    /// meant the same thing on both now means something else: a string either
+    /// still loads with the meaning it had, or is refused outright. That is why
+    /// this lands without a migration.
+    ///
+    /// THIS TEST FAILED AGAINST THE TREE THAT PRECEDED IT ON BOTH PLATFORMS.
+    @Test
+    func aSchemaVersionWithATrailingEmptyComponentIsRefusedAtLoad() {
+        expectSchemaVersionRefused("1.")
+    }
+
+    /// THE CONTROL FOR THE THREE ABOVE, and it is why they are a narrowing and
+    /// not a rewrite. A version that is one or more non-empty runs of digits
+    /// still loads, with one dot, two dots, or none at all.
+    ///
+    /// It passed before the refusal landed and passes after, on both platforms.
+    /// If it ever fails alongside those three, the refusal was widened past the
+    /// grammar rather than narrowed to it.
+    @Test
+    func aWellFormedSchemaVersionStillLoads() throws {
+        for version in ["1", "1.0", "1.2.3"] {
+            let json = Fixtures.mutating(Fixtures.emptyTemplate,
+                                         replace: "\"schemaVersion\": \"1.0\"",
+                                         with: "\"schemaVersion\": \"\(version)\"")
+            let profile = try Fixtures.profile(json)
+            #expect(profile.schemaVersion == version)
+        }
+    }
+
+    /// Refusing a version is `invalidValue` naming the field, not the
+    /// unsupported-version failure: `"..1"` does not name a major version this
+    /// build could compare against, so there is nothing to report as
+    /// unsupported. The two failures stay distinguishable to a host.
+    private func expectSchemaVersionRefused(_ version: String) {
+        let json = Fixtures.mutating(Fixtures.emptyTemplate,
+                                     replace: "\"schemaVersion\": \"1.0\"",
+                                     with: "\"schemaVersion\": \"\(version)\"")
+        let error = #expect(throws: ProfileError.self) { try Fixtures.profile(json) }
+        if case .invalidValue(let path, _) = error {
+            #expect(path == "schemaVersion")
+        } else {
+            Issue.record("expected an invalid-value refusal of \"\(version)\", got \(String(describing: error))")
+        }
+    }
+
     @Test
     func danglingFileGroupMemberIsAHardFailure() {
         let json = Fixtures.mutating(Fixtures.exampleCard,

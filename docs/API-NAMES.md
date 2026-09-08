@@ -1036,6 +1036,15 @@ library holds no public key and does no verification — or that P1 and P2 named
 signing operation. Both are outside what this library knows, and the honest floor
 is the chain of custody rather than a pretence of card semantics.
 
+**AND NOT WHICH FILE.** A `cardFileContents` stamp says the octets came off a
+card file, not off a PARTICULAR one: the profile chooses which `files` entry a
+read selects, so a redirected read returns normally with a truthful stamp. What
+survives is that the octets were not invented — anything else is stamped
+otherwise and refused. Binding a certificate to an expected identity, which is
+chain validation, subject matching and revocation, is the host's server's duty.
+`docs/CARD-PROFILE.md`, "What a card-file stamp claims, and what your server
+still owes", states it for profile authors and says why the library stops there.
+
 **WHAT A HOST SEES.** `ProfileError.unprovenReturnValue(key:required:found:)` /
 `ProfileError.UnprovenReturnValue(key, required, found)` — a fourteenth case on
 iOS and its mirror on Android. Both operands are SHAPES and never octets, so the

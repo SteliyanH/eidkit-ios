@@ -45,14 +45,19 @@ public enum ProfileValue: Hashable, Sendable {
     /// THE GRAMMAR OF A REFERENCE NAME. IT IS WRITTEN DOWN IN ONE PLACE AND THIS
     /// IS THE ONE CHECK OF IT.
     ///
-    /// `docs/CARD-PROFILE.md`, "The grammar of a reference name":
+    /// `docs/CARD-PROFILE.md`, "The grammar of a dotted name":
     ///
-    ///     reference  ::=  "$" component ( "." component )*
+    ///     dotted     ::=  component ( "." component )*
     ///     component  ::=  one or more characters, none of them "."
+    ///     reference  ::=  "$" dotted
     ///
     /// So: one or more dot-separated components, every one of them non-empty. A
     /// leading dot, a trailing dot and a doubled dot are all the same fault said
     /// three ways, and all three are refused here, at load.
+    ///
+    /// That section states the rule for `schemaVersion` as well, which is the
+    /// same shape with digits for components; `CardProfileLoader` checks that
+    /// one. ONE RULE ABOUT DOTTED STRINGS, TWO FIELDS THAT OBEY IT.
     ///
     /// ## WHY A REFUSAL AND NOT A PARSING RULE, WHICH IS THE WHOLE POINT
     ///

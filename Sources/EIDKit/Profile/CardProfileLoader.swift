@@ -146,13 +146,45 @@ public enum CardProfileLoader {
         return profile
     }
 
+    /// **`schemaVersion` IS A DOTTED STRING AND THIS FORMAT HAS ONE RULE ABOUT
+    /// THOSE.** The grammar is written down once, in `docs/CARD-PROFILE.md`,
+    /// "The grammar of a dotted name", and this check does not restate it: a
+    /// version is dot-separated components, none of them empty, each a run of
+    /// ASCII digits. It is what `Schema/card-profile.schema.json` has declared
+    /// for this field all along; the loader is being brought to the shared
+    /// schema, not given a rule of its own.
+    ///
+    /// ## WHY THE GRAMMAR AND NOT JUST "READ THE FIRST PIECE"
+    ///
+    /// Reading the first piece is what this did, with `split(separator:)`, which
+    /// DISCARDS empty pieces unless told otherwise. So `".1"` and `"..1"` became
+    /// the single piece `"1"` and LOADED HERE AS MAJOR 1, while the twin's
+    /// `substringBefore('.')` got the empty string and refused them. The same
+    /// profile, accepted on one platform and refused on the other — the same
+    /// cause as the reference-name defect, one field earlier, and settled the
+    /// same way: refuse the malformed string at load so no split is ever asked
+    /// what an empty component means.
+    ///
+    /// **EVERY CASE THIS CHANGED IS A NARROWING.** A string that loaded on both
+    /// platforms and meant the same thing on both still loads and still means
+    /// it; the strings that stopped loading either meant DIFFERENT things on the
+    /// two platforms (`".1"`, `"..1"`) or were malformed under the shared schema
+    /// and accepted anyway (`"1."`). No profile that is valid on both platforms
+    /// today changes meaning, which is what lets this land without a migration.
+    ///
+    /// The major is compared as a NUMBER, so a digit run too long to be one is
+    /// not this build's major version and is reported as unsupported rather than
+    /// as malformed: it is a well-formed version, just not one of ours.
     private static func checkSchemaVersion(_ version: String) throws(ProfileError) {
-        let parts = version.split(separator: ".")
-        guard let first = parts.first, let major = Int(first), parts.count >= 1 else {
+        let components = version.split(separator: ".", omittingEmptySubsequences: false)
+        let wellFormed = components.allSatisfy { component in
+            !component.isEmpty && component.allSatisfy { $0.isASCII && $0.isNumber }
+        }
+        guard let first = components.first, wellFormed else {
             throw ProfileError.invalidValue(path: "schemaVersion",
                                             reason: "expected a dotted version such as \"1.0\"")
         }
-        guard major == supportedMajorVersion else {
+        guard let major = Int(first), major == supportedMajorVersion else {
             throw ProfileError.unsupportedSchemaVersion(found: version,
                                                         supported: CardProfile.supportedSchemaVersions)
         }

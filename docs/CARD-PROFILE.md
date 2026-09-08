@@ -142,6 +142,10 @@ major versions it implements and refuses anything else **at load**, before any
 other field is interpreted, so a profile written against a future schema is never
 read under this build's assumptions about what its fields mean.
 
+Its SHAPE is a dotted string, and this format states the rule for those in one
+place: "The grammar of a dotted name", below. Both loaders check it there and
+neither restates it.
+
 *Wrong value:* a named load failure naming both versions. Never a silent parse.
 
 ### `profileVersion` — required
@@ -331,24 +335,58 @@ A reference is a NAME LOOKUP and nothing more. There is no arithmetic, no
 concatenation and no conditional. A name that resolves to nothing is a named
 failure that says which name failed.
 
-### The grammar of a reference name
+### The grammar of a dotted name
 
-**THIS IS THE ONE STATEMENT OF THE GRAMMAR.** Both platforms' loader and both
-platforms' step interpreter cite this section by name, and none of the four
-states it again.
+**THIS IS THE ONE STATEMENT OF THE GRAMMAR, AND IT COVERS BOTH OF THE DOTTED
+STRINGS THIS FORMAT HAS.** Both platforms' loader and both platforms' step
+interpreter cite this section by name, and none of them states it again. There
+is ONE rule about dotted strings here, not one per field.
 
 ```
-reference  ::=  "$" component ( "." component )*
+dotted     ::=  component ( "." component )*
 component  ::=  one or more characters, none of them "."
+
+reference  ::=  "$" dotted
+version    ::=  digits ( "." digits )*
+digits     ::=  one or more ASCII digits, "0" to "9"
 ```
 
-In words: after the `$`, a reference name is one or more DOT-SEPARATED
-COMPONENTS and **every component is non-empty**. A name that is empty, that
-begins with a dot, that ends with a dot, or that contains two dots in a row is
-**refused at load**, naming the path of the field that carried it.
+In words: a dotted name is one or more DOT-SEPARATED COMPONENTS and **every
+component is non-empty**. A string that is empty, that begins with a dot, that
+ends with a dot, or that contains two dots in a row is **refused at load**,
+naming the path of the field that carried it.
+
+**A REFERENCE NAME** is that, after the `$`, with no restriction on what a
+component is made of.
 
 *Wrong value:* `$keys..ref`, `$keys.signing.ref.`, `$.hashedChallenge`, `$` —
 each a named load failure, none of them ever reaching a card.
+
+**`schemaVersion`** is that, with ONE WORD ADDED: every component is a run of
+ASCII digits, so the first component is a number the library can compare against
+the major versions it implements. This is the grammar that
+`Schema/card-profile.schema.json` has declared for the field all along —
+`^[0-9]+(\.[0-9]+)*$` — and the two loaders now enforce exactly it, instead of
+each reading up to the first dot in its own way.
+
+*Accepted:* `"1"`, `"1.0"`, `"1.2.3"`. Also `"01"`, which is a digit run whose
+value is 1; a leading zero is not this rule's business.
+
+*Wrong value:* `""`, `".1"`, `"..1"`, `"1."` — an empty component, exactly as
+for a reference name. And `"v1"`, `"1.0-beta"` — a component that is not
+digits. Each is a named load failure against `schemaVersion`, reported as an
+invalid value rather than as an unsupported version, because a string that is
+not a version names no major version to call unsupported.
+
+**REFUSING THESE NARROWS WHAT LOADS AND CHANGES THE MEANING OF NOTHING.** Every
+string this rule newly refuses either meant DIFFERENT THINGS on the two
+platforms — `".1"` loaded as major 1 on iOS and was refused on Android — or was
+malformed under that shared schema and accepted by both loaders anyway, as
+`"1."` was. A string that loaded on both platforms and meant the same thing
+on both still loads and still means it. **No profile that is valid on both platforms
+today changes meaning**, which is what lets this land with no migration: the
+only possible effect on a profile in the field is that a malformed version now
+fails at load, loudly, instead of being read two different ways.
 
 **WHY THIS IS A LOAD-TIME REFUSAL AND NOT A PARSING CONVENTION.** A dotted name
 is split on `.`, and the NUMBER OF PIECES chooses which of two branches resolves
@@ -368,6 +406,16 @@ no split is ever asked what an empty component means. The two parsers were made
 identical as well, both keeping empty pieces, so that a later edit to this
 refusal cannot quietly reopen a platform difference; it can only move both
 platforms at once.
+
+**`schemaVersion` HAD THE SAME DEFECT ONE FIELD EARLIER, AND IT IS WHY THE TWO
+GRAMMARS ARE NOW ONE.** Each loader read the major version its own way — iOS
+split the string and took the first piece, discarding empty ones; Android took
+everything before the first dot — so `".1"` and `"..1"` LOADED AS MAJOR 1 ON iOS
+AND WERE REFUSED ON ANDROID. The same profile, accepted by one platform and
+rejected by the other, which is worse than the reference-name case: there both
+platforms at least agreed to load. The remedy is the same and it is stated once,
+above, for both fields — because a format with two different rules about dotted
+strings is a format that will grow a third.
 
 ---
 
@@ -462,6 +510,41 @@ What this does **not** claim: that a signature verifies, or that your `p1` and
 card's signing ceremony cannot be expressed in this shape, write an operation
 under a name of your own and run it through `EIDReader.run`, where the library
 makes no promise about what comes back and the question is yours.
+
+### What a card-file stamp claims, and what your server still owes
+
+**A card-file stamp says the octets CAME OFF A CARD FILE. It does not say they
+came off a PARTICULAR one.** The distinction is the whole of this section, and
+it is a property of the design rather than a gap in it.
+
+Your profile chooses which `files` entry the certificate is read from. A profile
+that reads a different file into the `certificate` key gets octets that really
+were read off the card, so the stamp is TRUTHFUL and `signChallenge` returns
+normally — with whatever that other file holds. The check above cannot see the
+substitution, because the thing substituted is the profile's own choice and the
+profile is the input, not the adversary the check was built for.
+
+**What the library still promises there, and it is not nothing:** the octets
+were NOT INVENTED. Anything the host handed in, anything a step computed and
+anything a native operation produced is stamped as such and is REFUSED at
+return; only a value read out of a card file survives. So a certificate you are
+handed came off the card in front of the reader, and the question left open is
+only WHICH FILE on it.
+
+**That remaining question is your server's, and this library does not answer
+it and does not claim to:** binding a certificate to an expected identity —
+validating the chain to an issuer you trust, matching the subject to the user
+who is signed in, and checking revocation — belongs to your own back end, which
+is the only party that knows who was expected.
+
+**WHY THE LIBRARY STOPS HERE RATHER THAN NAMING THE FILE.** A stamp could carry
+the profile's NAME for the file it read, and it would be worth little: that name
+is chosen by the same profile that chose the read, so it would catch a careless
+profile and not a hostile one. Carrying the file's REAL identifier instead would
+mean this library holding card identifiers, which it refuses on principle — see
+the rule at the top of this document — and which its constants gate forbids by
+shape rather than by list. So the library states its limit precisely and leaves
+the identity question where the knowledge to answer it actually is.
 
 ---
 

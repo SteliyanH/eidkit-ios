@@ -382,7 +382,7 @@ struct HostileProfileTests {
     ///
     /// The remedy is not to make one split imitate the other. It is to refuse the
     /// name, on both platforms, so the disagreement has nothing to be about. The
-    /// grammar is `docs/CARD-PROFILE.md`, "The grammar of a reference name".
+    /// grammar is `docs/CARD-PROFILE.md`, "The grammar of a dotted name".
     ///
     /// THIS TEST FAILED AGAINST THE TREE THAT PRECEDED IT: the profile loaded and
     /// there was no error to catch.
