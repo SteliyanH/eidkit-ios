@@ -391,32 +391,42 @@ struct CeremonyTests {
 
     /// TURNING RECORDING ON CHANGES NOTHING ABOUT THE CEREMONY.
     ///
-    /// The recorder is a decorator like any other and a recorder that altered
-    /// the exchange would be worse than none. That the transcript holds the
-    /// LOGICAL command rather than the wire one — the property that makes it
-    /// worth reading, and on a real card exactly why one must never be committed
-    /// here — is asserted at the chain level in `TransportWrapperTests`, where
-    /// the assembled order is what is under test.
+    /// The recorder is a decorator like any other and one that altered the
+    /// exchange would be worse than none. That the transcript holds the LOGICAL
+    /// command rather than the wire one — the property that makes it worth
+    /// reading, and on a real card exactly why one must never be committed here
+    /// — is asserted at the chain level in `TransportWrapperTests`, where the
+    /// assembled order is what is under test.
+    ///
+    /// DRIVEN THROUGH `CardSession` AND NOT `EIDReader`, BECAUSE THE READER NO
+    /// LONGER OFFERS THE SWITCH. `recordTranscripts:` exposed no transcript and
+    /// captured the credentials on the way past, so it was removed; a host that
+    /// wants a transcript assembles the chain, exactly as this test now does.
     @Test
     func recordingChangesNothingAboutTheCeremony() async throws {
         let profile = try profile()
-        let recorded = try card(profile)
-        _ = try await EIDReader(profile: profile,
-                                connection: DirectCardConnection(transport: recorded),
-                                recordTranscripts: true)
-            .signChallenge(challenge: challenge,
-                           pin: personalIdentificationNumber,
-                           can: nil,
-                           keyType: .rsa)
 
-        let plain = try card(profile)
-        _ = try await EIDReader(profile: profile,
-                                connection: DirectCardConnection(transport: plain),
-                                recordTranscripts: false)
-            .signChallenge(challenge: challenge,
-                           pin: personalIdentificationNumber,
-                           can: nil,
-                           keyType: .rsa)
+        func run(recording: Bool) async throws -> SimulatedCard {
+            let card = try card(profile)
+            let session = CardSession(profile: profile,
+                                      chain: CardTransportChain(raw: card,
+                                                                recording: recording,
+                                                                logging: false))
+            let interpreter = StepInterpreter(session: session)
+            StandardNativeOperations.register(on: interpreter)
+            var context = OperationContext(keyType: .rsa, values: [
+                ContextKey.pin: .text(personalIdentificationNumber),
+                ContextKey.challenge: .text(challenge)
+            ])
+            try await interpreter.run(operationNamed: StandardOperation.establishSession,
+                                      context: &context)
+            try await interpreter.run(operationNamed: StandardOperation.signChallenge,
+                                      context: &context)
+            return card
+        }
+
+        let recorded = try await run(recording: true)
+        let plain = try await run(recording: false)
 
         #expect(recorded.completedPACERuns == 1)
         #expect(recorded.exchanges.map { [$0.plain.ins, $0.wasProtected ? 1 : 0] }

@@ -58,7 +58,6 @@ public struct CertificateChain: Hashable, Sendable {
 public final class EIDReader: Sendable {
     private let profile: CardProfile
     private let connection: CardConnection
-    private let recordTranscripts: Bool
 
     /// - Parameters:
     ///   - profile: the card description. Supplied by the host from its own
@@ -68,12 +67,18 @@ public final class EIDReader: Sendable {
     ///     from a tag the host's own `NFCTagReaderSession` detected, or a stub
     ///     in a test. The library does not own a reader session; see
     ///     `docs/HOST-NFC-SESSION.md`.
-    ///   - recordTranscripts: capture the logical APDU exchange. Transcripts
-    ///     recorded from a real card must not be committed to this repository.
-    public init(profile: CardProfile, connection: CardConnection, recordTranscripts: Bool = false) {
+    ///
+    /// THERE IS NO `recordTranscripts:` ANY MORE, AND ITS REMOVAL IS A FIX
+    /// RATHER THAN A TIDY-UP. It switched a `RecordingWrapper` into the chain,
+    /// and `EIDReader` exposed no accessor for the transcript — so the flag
+    /// produced nothing a caller could read and, because the recorder sits ABOVE
+    /// secure messaging, captured the PIN and the new PIN in the clear on the
+    /// way past. It could only cost; it could not pay. A host that genuinely
+    /// wants a transcript builds `CardSession(profile:transport:recording:)`
+    /// itself and holds the chain, which is where the recorder is reachable.
+    public init(profile: CardProfile, connection: CardConnection) {
         self.profile = profile
         self.connection = connection
-        self.recordTranscripts = recordTranscripts
     }
 
     // MARK: - Operations
@@ -230,9 +235,7 @@ public final class EIDReader: Sendable {
 
         var capturedContext = context
         try await connection.withTransport { transport in
-            let session = CardSession(profile: profile,
-                                      transport: transport,
-                                      recording: recordTranscripts)
+            let session = CardSession(profile: profile, transport: transport)
             let interpreter = StepInterpreter(session: session)
             StandardNativeOperations.register(on: interpreter)
 

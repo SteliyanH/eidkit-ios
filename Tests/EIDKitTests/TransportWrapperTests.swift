@@ -167,6 +167,79 @@ struct TransportWrapperTests {
         #expect(raw.sent.count == 2)
     }
 
+    // MARK: - A transcript never carries a credential
+
+    /// THE RECORDER SAW THE PIN IN THE CLEAR, AND PUT IT IN A PUBLIC `Codable`.
+    ///
+    /// It sits ABOVE `SecureMessagingWrapper` — deliberately, because that is
+    /// what makes a transcript replayable — so VERIFY's data field is the PIN
+    /// and CHANGE REFERENCE DATA's is the new PIN, both in plaintext, both
+    /// recorded verbatim into a value a host could print, encode or upload.
+    ///
+    /// The command the CARD receives is untouched; only the recorded copy is
+    /// blanked, and the length survives so the transcript stays faithful.
+    @Test
+    func aRecordedTranscriptNeverCarriesACredential() async throws {
+        // Not a PIN, and not shaped like one: an invented byte string that this
+        // test can look for afterwards.
+        let secret: [UInt8] = [0xC0, 0xFF, 0xEE, 0x12, 0x34, 0x56]
+        // spec-cite ISO/IEC 7816-4 11.5.6 VERIFY, and ISO/IEC 7816-8 5.4 CHANGE
+        // REFERENCE DATA — the two instructions whose data field is a password.
+        for instruction: UInt8 in [0x20, 0x24] {
+            let raw = ScriptedCardTransport(script: [.init(response: success([]))])
+            let recorder = RecordingWrapper(base: raw)
+            let command = CommandAPDU(cla: 0x00, ins: instruction, p1: 0x00, p2: 0x00, data: secret)
+            _ = try await recorder.transceive(command)
+
+            // The card got the real thing.
+            #expect(raw.sent.first?.data == secret)
+            // The transcript did not.
+            let recorded = try #require(recorder.transcript.first)
+            #expect(!containsSubsequence(recorded.command, secret),
+                    "the credential reached the transcript for instruction \(instruction)")
+            // And the exchange is still there, at its real length.
+            #expect(recorded.command.count == (try command.serialize().count))
+        }
+    }
+
+    /// A command that carries no credential is recorded EXACTLY, so the
+    /// redaction is about the instruction and not about recording.
+    @Test
+    func aCommandThatCarriesNoCredentialIsRecordedVerbatim() async throws {
+        let body: [UInt8] = [0xC0, 0xFF, 0xEE]
+        let raw = ScriptedCardTransport(script: [.init(response: success([]))])
+        let recorder = RecordingWrapper(base: raw)
+        // spec-cite ISO/IEC 7816-4 11.5.11 MANAGE SECURITY ENVIRONMENT — an
+        // instruction whose data field is a control reference template, not a
+        // password.
+        let command = CommandAPDU(cla: 0x00, ins: 0x22, p1: 0x41, p2: 0xA4, data: body)
+        _ = try await recorder.transceive(command)
+        #expect(recorder.transcript.first?.command == (try command.serialize()))
+    }
+
+    /// The redaction survives a command that arrived PRE-ENCODED, which is the
+    /// shape `serialize()` returns verbatim and the one a naive fix would miss.
+    @Test
+    func aPreEncodedCredentialCommandIsRedactedToo() async throws {
+        let secret: [UInt8] = [0xC0, 0xFF, 0xEE, 0x12]
+        // spec-cite ISO/IEC 7816-4 5.1 — a case 3S command: header, Lc, body.
+        let encoded: [UInt8] = [0x00, 0x20, 0x00, 0x00, UInt8(secret.count)] + secret
+        let raw = ScriptedCardTransport(script: [.init(response: success([]))])
+        let recorder = RecordingWrapper(base: raw)
+        _ = try await recorder.transceive(try CommandAPDU(rawEncoding: encoded))
+        let recorded = try #require(recorder.transcript.first)
+        #expect(!containsSubsequence(recorded.command, secret))
+    }
+
+    private func containsSubsequence(_ haystack: [UInt8], _ needle: [UInt8]) -> Bool {
+        guard !needle.isEmpty, haystack.count >= needle.count else { return false }
+        for start in 0...(haystack.count - needle.count)
+        where Array(haystack[start..<start + needle.count]) == needle {
+            return true
+        }
+        return false
+    }
+
     @Test
     func chainOrdersSecureMessagingOutsideGetResponse() async throws {
         // The source ran its 61xx loop against the raw link and unwrapped only
