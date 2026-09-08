@@ -1,0 +1,1 @@
+// invented: an older firmware also said the card is asleep here

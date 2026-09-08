@@ -419,11 +419,32 @@ while (my $record = <STDIN>) {
             if index($soup, $rule->{hex}) >= 0;
     }
 
+    # `wording` — a card-specific meaning written in prose.
+    #
+    # THE EXEMPTION KEYS ON THE MATCHED TEXT, AND IT USED TO KEY ON THE LITERAL
+    # STRING "wording". Every other kind here names the VALUE it found — the hex
+    # of a sequence, the reassembled byte set of a context hit, the run itself —
+    # so an entry exempts one thing. This kind named the KIND, so a single entry
+    # `<rule>|<path>|wording|<reason>` silenced that rule for the whole of that
+    # file, for every phrase it could ever match, and it did so while satisfying
+    # the allowlist's own "the value must be named" check, because "wording" IS
+    # a named value as far as that parser can tell.
+    #
+    # THAT IS THE EXACT SHAPE THE ALLOWLIST HEADER SAYS WAS REMOVED — "an entry
+    # therefore silenced every constant of that class in that file". It was
+    # latent: no such entry existed on either platform when this was found. A
+    # hole nobody has stepped in is still a hole, and this one was reachable by
+    # writing four fields correctly.
+    #
+    # The matched text is now both the key and the reported value, so an entry
+    # exempts the phrase it names and the report tells the reader what to write.
     for my $rule (@wordings) {
-        next if allowed($rule->{rule}, $path, "wording");
         my $re = $rule->{re};
-        report($rule->{rule}, $origin, $path, $lineno, $text, "wording")
-            if $text =~ /$re/i;
+        next unless $text =~ /$re/i;
+        # @- / @+ rather than $&, which slows every match in the program.
+        my $matched = substr($text, $-[0], $+[0] - $-[0]);
+        next if allowed($rule->{rule}, $path, $matched);
+        report($rule->{rule}, $origin, $path, $lineno, $text, $matched);
     }
 
     my $values;

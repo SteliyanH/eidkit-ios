@@ -7,6 +7,14 @@
 #   - the value names the SPECIFIC constant being exempted
 #   - the reason says why that specific value is not card material
 #
+# FOR A `wording` RULE THE VALUE IS THE MATCHED PHRASE, and the finding prints
+# it, so an entry is written by copying it out of the report. It used to be the
+# literal string `wording` — the KIND rather than the match — so one entry
+# silenced that rule for a whole file while satisfying every check above,
+# because "wording" IS a named value as far as the parser can tell. That is the
+# hole this header says was removed, in a second costume. It was latent: no
+# entry of that shape ever existed here.
+#
 # An earlier version matched paths by prefix and exempted a whole RULE for a
 # whole FILE. One entry therefore silenced every constant of that class in that
 # file — and in any path that merely began with the same characters — without

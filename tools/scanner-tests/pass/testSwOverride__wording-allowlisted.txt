@@ -1,0 +1,1 @@
+// invented: this product's firmware reports that the card is asleep

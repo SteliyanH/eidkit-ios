@@ -63,6 +63,10 @@
 #   context   <rule> <regex>   a line matching <regex> that also carries any
 #                              byte-valued literal. Citable.
 #   wording   <rule> <regex>   a card-specific meaning written in prose.
+#                             An allowlist entry for one names THE MATCHED
+#                             PHRASE, which is what the finding prints. It
+#                             used to name the kind, and one entry then
+#                             silenced the rule for a whole file.
 #   sequence  <rule> <hex>     a byte sequence that must never appear.
 #                              Unconditional: no citation exempts it.
 #   citable   <rule> <hex>     same, but a `spec-cite` marker or an allowlist

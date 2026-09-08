@@ -1,3 +1,11 @@
 # Test allowlist. Exercises exact-path, named-value exemption.
 testFileIds|tools/scanner-tests/pass/allowlisted-exact.txt|AB01|invented value, exemption is the case under test
 testRun|tools/scanner-tests/pass/testRun__allowlisted.txt|715C|invented value, exemption is the case under test
+# A `wording` exemption names THE MATCHED PHRASE, like every other kind names
+# its value. It silences that phrase in that file and nothing else.
+testSwOverride|tools/scanner-tests/pass/testSwOverride__wording-allowlisted.txt|card is asleep|invented phrase, exemption is the case under test
+# AND THE OLD KEY MUST NOT WORK. This entry is the defect, kept as the test: it
+# keys on the literal string "wording", which is what the engine used to look
+# for, and it names a path in fire/ because the rule must still fire in spite of
+# it. One entry of this shape once silenced a whole rule for a whole file.
+testSwOverride|tools/scanner-tests/fire/testSwOverride__wording-kind-key.txt|wording|keying on the KIND must not silence the rule; this entry exists to prove it does not
