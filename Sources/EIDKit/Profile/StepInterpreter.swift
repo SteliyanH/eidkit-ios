@@ -520,7 +520,21 @@ public final class StepInterpreter {
     /// Reads `keys.<name>.ref`, `keys.<name>.signatureLength` and
     /// `credentials.<name>.keyRef` out of the profile.
     private func resolveProfileReference(_ name: String, context: OperationContext) throws -> RuntimeValue? {
-        let parts = name.split(separator: ".").map(String.init)
+        // THE SPLIT KEEPS EMPTY COMPONENTS, AND SO DOES THE TWIN'S. IT IS ONE
+        // GRAMMAR, WRITTEN DOWN ONCE: `docs/CARD-PROFILE.md`, "The grammar of a
+        // reference name", checked at load by
+        // `ProfileValue.isWellFormedReferenceName`.
+        //
+        // The count below chooses the branch — three pieces reads the profile,
+        // anything else reads the context — so what counts as a piece decides
+        // which octets reach the card and which provenance is stamped. This line
+        // used to read `split(separator: ".")`, which DISCARDS empty pieces, while
+        // the twin's `split('.')` keeps them; the same `keys..ref` was two pieces
+        // here and three there. The load now refuses every name with an empty
+        // component, so no such name can arrive; keeping empties here as well
+        // means that if that refusal is ever weakened, both platforms move
+        // together rather than silently apart. The redundancy is the point.
+        let parts = name.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
         guard parts.count == 3 else { return nil }
         switch parts[0] {
         case "keys":

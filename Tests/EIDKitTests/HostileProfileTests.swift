@@ -345,4 +345,84 @@ struct HostileProfileTests {
         let profile = try CardProfileLoader.load(data: json)
         #expect(profile.operations["signSomethingElse"] != nil)
     }
+
+    // MARK: - 4. A reference name the two platforms would read differently
+
+    /// The profile's OWN reference, with one component emptied out. Nothing is
+    /// typed: `keys.signing.ref` becomes `keys..ref`, and `keys.signing.ref.`
+    /// is the same name with a trailing separator. No card value appears here.
+    private func signingReferenceRewritten(_ transform: ([String]) -> [String]) throws -> Data {
+        try hostile { root in
+            var list = steps(root, StandardOperation.signChallenge)
+            for index in list.indices {
+                guard let keyRef = list[index]["keyRef"] as? String, keyRef.hasPrefix("$") else { continue }
+                let components = String(keyRef.dropFirst())
+                    .split(separator: ".", omittingEmptySubsequences: false)
+                    .map(String.init)
+                list[index]["keyRef"] = "$" + transform(components).joined(separator: ".")
+            }
+            setSteps(&root, StandardOperation.signChallenge, list)
+        }
+    }
+
+    /// A REFERENCE NAME WITH A DOUBLED DOT IS REFUSED AT LOAD.
+    ///
+    /// ## THE ATTACK, AND WHY IT IS AN ATTACK ON THE PAIR OF PLATFORMS
+    ///
+    /// `keys..ref` is not a name that resolves anywhere. It is a name the TWO
+    /// PLATFORMS DISAGREE ABOUT. `StepInterpreter` splits a dotted name and
+    /// branches on how many pieces it got — exactly three reads the profile's own
+    /// metadata, any other count reads the operation context — and Swift's
+    /// `split(separator:)` used to discard empty pieces where Kotlin's
+    /// `split('.')` keeps them. So this one name was TWO pieces here and THREE on
+    /// the twin: the context branch on iOS, and on Android a lookup of the key
+    /// named by the empty string, which throws. One profile, both loaders
+    /// accepting it, and the branch that chooses the octets sent to the card and
+    /// the provenance stamp read back at return taken differently on each.
+    ///
+    /// The remedy is not to make one split imitate the other. It is to refuse the
+    /// name, on both platforms, so the disagreement has nothing to be about. The
+    /// grammar is `docs/CARD-PROFILE.md`, "The grammar of a reference name".
+    ///
+    /// THIS TEST FAILED AGAINST THE TREE THAT PRECEDED IT: the profile loaded and
+    /// there was no error to catch.
+    @Test
+    func aReferenceNameWithADoubledDotIsRefusedAtLoad() throws {
+        let json = try signingReferenceRewritten { components in
+            var edited = components
+            if edited.count >= 2 { edited[edited.count - 2] = "" }
+            return edited
+        }
+        let path = try refusedPath(json)
+        #expect(path.hasSuffix(".keyRef"))
+    }
+
+    /// A REFERENCE NAME WITH A TRAILING DOT IS REFUSED AT LOAD.
+    ///
+    /// The mirror image of the case above, and the one that runs the OTHER way
+    /// round. `keys.signing.ref.` was three pieces here — the profile-metadata
+    /// branch, a real key reference byte, stamped `profileMetadata` — and four on
+    /// the twin, which is the context branch and a different value entirely.
+    /// Neither platform was wrong about its own split; they were different, and a
+    /// difference is the whole defect.
+    ///
+    /// THIS TEST FAILED AGAINST THE TREE THAT PRECEDED IT, for the same reason.
+    @Test
+    func aReferenceNameWithATrailingDotIsRefusedAtLoad() throws {
+        let json = try signingReferenceRewritten { $0 + [""] }
+        let path = try refusedPath(json)
+        #expect(path.hasSuffix(".keyRef"))
+    }
+
+    /// THE CONTROL. The fixture's own reference is well formed and still loads.
+    ///
+    /// Without this, both tests above would pass against a loader that refused
+    /// every reference, which is a refusal of the format rather than of the
+    /// defect.
+    @Test
+    func aWellFormedDottedReferenceStillLoads() throws {
+        let unmutated = try CardProfileLoader.load(data: HostileProfile.edited { _ in })
+        let loaded = try CardProfileLoader.load(data: signingReferenceRewritten { $0 })
+        #expect(loaded.cardIdentifier == unmutated.cardIdentifier)
+    }
 }
