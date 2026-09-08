@@ -97,7 +97,8 @@ public typealias NativeOperation = @Sendable (
 ) async throws -> Void
 
 /// A caller's own check, run inside the card session immediately before the
-/// first step that writes to the card, and allowed to STOP it.
+/// first step this library cannot promise leaves the card as it found it, and
+/// allowed to STOP it.
 ///
 /// ## WHY THIS EXISTS
 ///
@@ -125,9 +126,24 @@ public typealias NativeOperation = @Sendable (
 /// would silently hide everything else the card returned. Nothing is lost: the
 /// certificate is in there under a name the contract fixes.
 ///
+/// ## WHERE IT FIRES, AND WHY THAT IS NOT ONLY "BEFORE A WRITE"
+///
+/// Before the first step whose `ProfileStepKind.mayMutateCard` is true — a known
+/// write, OR a step whose effect on retained card state the PROFILE decides and
+/// this library therefore cannot promise anything about (`ProfileStepKind` and
+/// `CardMutation` say which is which and why). It used to be "the first step
+/// that writes", where "writes" was a `Bool` with no spelling for "I cannot
+/// know", so a step the library could not decide was silently treated as inert.
+///
+/// NOTHING MOVED FOR THE OPERATIONS THAT ALREADY HAD A BARRIER. `changePin` and
+/// `unblockCard` reach `changeReferenceData` through steps that are all decidably
+/// inert, so the check fires exactly where it always did. What changed is that
+/// an operation whose only questionable step is one the profile parameterises now
+/// gets a barrier at all, instead of being told there was nothing to guard.
+///
 /// ## WHAT THROWING DOES
 ///
-/// The step that writes is NEVER DISPATCHED. Not "the write fails" — the command
+/// The step is NEVER DISPATCHED. Not "the write fails" — the command
 /// is never encoded and never reaches the transport, so a scripted transport
 /// records zero write exchanges. `PreWriteCheckTests` counts them.
 ///
@@ -159,12 +175,15 @@ public final class StepInterpreter {
     /// Runs a named operation from the profile.
     ///
     /// - Parameter beforeWriting: an optional check, run once, immediately before
-    ///   the FIRST step whose kind `writesToCard`. Throwing from it abandons the
-    ///   operation with that error, unchanged, and the write step is never
-    ///   dispatched.
+    ///   the FIRST step whose kind `mayMutateCard`. Throwing from it abandons the
+    ///   operation with that error, unchanged, and that step is never dispatched.
     ///
-    ///   A CHECK SUPPLIED FOR AN OPERATION THAT WRITES NOTHING IS REFUSED BEFORE
-    ///   THE FIRST STEP RUNS, with `ProfileError.noWriteStepToGuard`. It is
+    ///   A CHECK SUPPLIED FOR AN OPERATION WITH NO SUCH STEP IS REFUSED BEFORE
+    ///   THE FIRST STEP RUNS, with `ProfileError.noWriteStepToGuard`. The
+    ///   acceptance predicate and the firing predicate are THE SAME ONE, which is
+    ///   what makes "accepted" mean "will fire"; they were allowed to differ once
+    ///   and a check that is accepted and never fires is the exact defect this
+    ///   refusal exists to prevent. It is
     ///   checked here as well as in `EIDReader` because the two answer to
     ///   different owners — `EIDReader` fails before it even takes the
     ///   connection, and this one covers an interpreter driven directly — and
@@ -179,14 +198,14 @@ public final class StepInterpreter {
         // true of the profile alone; "you have not established pace:x yet" is a
         // fact about session state and would be the wrong first thing to tell
         // somebody whose call could never have worked whatever the state was.
-        if beforeWriting != nil, !operation.steps.contains(where: { $0.kind.writesToCard }) {
+        if beforeWriting != nil, !operation.steps.contains(where: { $0.kind.mayMutateCard }) {
             throw ProfileError.noWriteStepToGuard(operation: name)
         }
         try session.requireCredentials(operation.requires, operation: name)
         Logger.profile.debug("Running operation '\(name)' — \(operation.steps.count) steps")
         var checkHasRun = false
         for (index, step) in operation.steps.enumerated() {
-            if let beforeWriting, !checkHasRun, step.kind.writesToCard {
+            if let beforeWriting, !checkHasRun, step.kind.mayMutateCard {
                 checkHasRun = true
                 // OUTSIDE the `do` below, deliberately. What the caller throws
                 // here is the caller's, not a step failure of ours, so it is

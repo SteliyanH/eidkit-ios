@@ -42,8 +42,9 @@ public enum ProfileError: Error, Hashable, Sendable {
     case requiredCapabilityMissing(String)
     /// A step named a native operation that is not registered.
     case unregisteredNativeOperation(String)
-    /// A caller supplied a `PreWriteCheck` for an operation that writes nothing,
-    /// so the check could never have run.
+    /// A caller supplied a `PreWriteCheck` for an operation in which every step
+    /// is one this library can promise leaves the card as it found it, so the
+    /// check could never have run.
     ///
     /// Raised BEFORE the connection is taken. A check that silently never fires
     /// is worse than no check at all: the caller believes it aborted the write
@@ -80,7 +81,8 @@ extension ProfileError: LocalizedError {
         case .unregisteredNativeOperation(let name):
             return "No native operation is registered under the name '\(name)'."
         case .noWriteStepToGuard(let operation):
-            return "Operation '\(operation)' writes nothing, so the supplied pre-write check could never run."
+            return "Operation '\(operation)' has no step this library cannot vouch for, "
+                 + "so the supplied pre-write check could never run."
         case .unexpectedStatusWord(let operation, let step, let statusWord):
             return "Operation '\(operation)' step \(step) returned unexpected status word \(statusWord)."
         }

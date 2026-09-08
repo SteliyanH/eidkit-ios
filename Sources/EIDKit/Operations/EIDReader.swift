@@ -243,7 +243,7 @@ public final class EIDReader: Sendable {
         // taken and the card is never reached. `StepInterpreter` repeats the
         // check for an interpreter driven directly; the two answer to different
         // owners and neither is redundant.
-        if beforeWriting != nil, !operation.steps.contains(where: { $0.kind.writesToCard }) {
+        if beforeWriting != nil, !operation.steps.contains(where: { $0.kind.mayMutateCard }) {
             throw ProfileError.noWriteStepToGuard(operation: name)
         }
 
