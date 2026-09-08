@@ -405,8 +405,17 @@ extension CardSession: PACEChannel {
         }
     }
 
-    public func installSecureMessaging(_ secureMessaging: SecureMessaging) {
-        chain.secureMessaging.install(secureMessaging)
+    /// Hands the derived session keys to the chain's secure messaging stage.
+    ///
+    /// KEY MATERIAL, NOT A `SecureMessaging`. Nothing here ever holds one: the
+    /// wrapper constructs the object it will use and keeps the only reference,
+    /// which is what makes its exclusion cover the counter it protects. See
+    /// `SecureMessagingWrapper.install`.
+    public func installSecureMessaging(algorithm: SecureMessagingAlgorithm,
+                                       ksenc: [UInt8],
+                                       ksmac: [UInt8],
+                                       ssc: [UInt8]) {
+        chain.secureMessaging.install(algorithm: algorithm, ksenc: ksenc, ksmac: ksmac, ssc: ssc)
     }
 
     /// Whether secure messaging is currently established.

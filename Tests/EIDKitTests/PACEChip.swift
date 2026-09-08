@@ -335,5 +335,6 @@ private final class RefusingPACEChannel: PACEChannel {
         throw SimulatedCardFault.chipArithmeticFailed("the chip's helper must never reach a channel")
     }
 
-    func installSecureMessaging(_ secureMessaging: SecureMessaging) {}
+    func installSecureMessaging(algorithm: SecureMessagingAlgorithm,
+                                ksenc: [UInt8], ksmac: [UInt8], ssc: [UInt8]) {}
 }

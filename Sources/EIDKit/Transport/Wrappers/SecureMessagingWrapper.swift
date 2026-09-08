@@ -69,8 +69,46 @@ import Foundation
 ///      is worse: it would ACCEPT two commands in an order nobody chose, which
 ///      is the thing that breaks a card, with a lock around it.
 ///
+/// ## AND THAT FIX WAS STILL UNSOUND, FOR THE SAME REASON ONE LAYER OVER
+///
+/// **THIS IS THE FOURTH TIME IN THIS PROJECT THAT A REPAIR HAS CARRIED THE
+/// DEFECT IT REPAIRED.** The paragraph above moved the exclusion to "the type
+/// that needs it" and then put the flag on the WRAPPER, while the mutable state
+/// it protects — the send sequence counter — lived in a `SecureMessaging` the
+/// wrapper did not own. `install` was public and took an externally supplied
+/// reference, so ONE `SecureMessaging` could be installed into TWO wrappers.
+/// Each wrapper then consulted its own `isExchanging`, each was satisfied, and
+/// both went on to call `protect` on the same object: an unsynchronised
+/// read-modify-write of `ssc`, which is a data race, which is exactly what the
+/// annotation promises does not happen. The exclusion was per WRAPPER; the state
+/// was per `SecureMessaging`; nothing made those the same thing.
+///
+/// ## THE CHOICE, AND WHY IT WENT THE WAY IT DID
+///
+/// There were two honest answers: put the exclusion where the state is, or make
+/// the state unshareable. **The state is now unshareable, and this wrapper OWNS
+/// IT OUTRIGHT.** `install` no longer accepts a `SecureMessaging`; it accepts the
+/// session key material and CONSTRUCTS the one it will use, under the lock,
+/// keeping the only reference in existence. Two wrappers given the same key
+/// material now hold two separate objects with two separate counters — a
+/// protocol mistake by whoever did it, and not a data race — and no caller can
+/// obtain the instance to install it anywhere else, because no caller is ever
+/// handed one.
+///
+/// PUTTING THE EXCLUSION INSIDE `SecureMessaging` WAS THE OTHER ANSWER AND IT
+/// CANNOT WORK. The unit that must be exclusive is not `protect`, and not
+/// `unprotect`: it is protect → send → unprotect, a span that contains an
+/// `await` on a card. `SecureMessaging` never sees that span — it is handed two
+/// separate calls with the transport in between — so a lock inside it would make
+/// each half atomic and still allow two exchanges to interleave between the
+/// halves. That is memory-safe and protocol-dead, which is the outcome this very
+/// file already rejects two paragraphs above as a reason not to make
+/// `SecureMessaging` `Sendable`. Rejecting it there and adopting it here would
+/// have been the same error a third time.
+///
 /// `SecureMessaging` itself still does not claim shareability, and must not.
-/// That decision is unchanged and is what makes the assertion land here.
+/// That decision is unchanged, and it is now backed by the fact that nothing
+/// outside this class can get one that this class is using.
 public final class SecureMessagingWrapper: CardTransportWrapper, @unchecked Sendable {
     public let base: CardTransport
 
@@ -95,8 +133,27 @@ public final class SecureMessagingWrapper: CardTransportWrapper, @unchecked Send
     /// Re-installing is legitimate: PACE may be run twice in one session, first
     /// with a card access number and then, over that channel, with a PIN. The
     /// second run replaces the first channel's keys.
-    public func install(_ secureMessaging: SecureMessaging) {
-        lock.withLock { self.secureMessaging = secureMessaging }
+    ///
+    /// ## IT TAKES KEY MATERIAL AND NOT A `SecureMessaging`, AND THAT IS THE FIX
+    ///
+    /// It used to take one, publicly, which meant a caller could hold the
+    /// reference and install the SAME object into a second wrapper. Each wrapper
+    /// then applied its own exclusion flag, both were satisfied at once, and both
+    /// mutated one send sequence counter — the data race the `@unchecked
+    /// Sendable` above exists to deny, sitting inside the change that was made to
+    /// make that annotation true.
+    ///
+    /// The instance is CONSTRUCTED HERE, under the lock, and never handed out. No
+    /// second reference to it exists anywhere, so the exclusion this class
+    /// enforces covers every access to the state it protects, which is what makes
+    /// the assertion sound rather than nearly sound.
+    public func install(algorithm: SecureMessagingAlgorithm,
+                        ksenc: [UInt8],
+                        ksmac: [UInt8],
+                        ssc: [UInt8]) {
+        lock.withLock {
+            self.secureMessaging = SecureMessaging(algorithm: algorithm, ksenc: ksenc, ksmac: ksmac, ssc: ssc)
+        }
     }
 
     /// Tears the channel down.

@@ -108,11 +108,66 @@ struct TransportWrapperTests {
         // Passed straight through, unwrapped: the class byte is untouched.
         #expect(raw.sent[0].cla == 0x00)
 
-        wrapper.install(SecureMessaging(algorithm: .aes,
-                                        ksenc: [UInt8](repeating: 0x11, count: 16),
-                                        ksmac: [UInt8](repeating: 0x22, count: 16),
-                                        ssc: [UInt8](repeating: 0x00, count: 8)))
+        wrapper.install(algorithm: .aes,
+                        ksenc: [UInt8](repeating: 0x11, count: 16),
+                        ksmac: [UInt8](repeating: 0x22, count: 16),
+                        ssc: [UInt8](repeating: 0x00, count: 8))
         #expect(wrapper.isEstablished)
+    }
+
+    /// ONE SET OF KEYS, TWO WRAPPERS, TWO COUNTERS — AND THE RACE IS NOW
+    /// UNWRITABLE.
+    ///
+    /// ## THE DEFECT THIS CLOSES, WHICH LIVED INSIDE THE FIX FOR THE LAST ONE
+    ///
+    /// The exclusion below is per WRAPPER. The mutable state it protects — the
+    /// send sequence counter — lived in a `SecureMessaging` the wrapper did not
+    /// own, and `install` was public and took an externally supplied reference. So
+    /// ONE `SecureMessaging` could be installed into TWO wrappers; each consulted
+    /// its own `isExchanging`, each was satisfied, and both then called `protect`
+    /// on the same object. That is an unsynchronised read-modify-write of `ssc`:
+    /// the data race `@unchecked Sendable` promises does not happen, sitting
+    /// inside the change that was made to make that promise true.
+    ///
+    /// ## WHAT IS ASSERTED, AND WHY IT IS THIS
+    ///
+    /// The state is now UNSHAREABLE: `install` takes key material and the wrapper
+    /// constructs the object it owns, keeping the only reference. So two wrappers
+    /// given identical keys hold two independent counters, and the two protected
+    /// commands are BYTE-IDENTICAL — each wrapper's first exchange is its own
+    /// first exchange.
+    ///
+    /// Under the shared instance they differed: the first exchange advanced the
+    /// counter to one and the second to two, so the second command carried a
+    /// different initialisation vector and a different checksum. Identical output
+    /// is therefore exactly the observable shape of "these do not share state",
+    /// and the old code could not produce it.
+    ///
+    /// THE ORIGINAL RACE CANNOT BE WRITTEN AGAINST THIS TREE AT ALL. There is no
+    /// overload of `install` that accepts a `SecureMessaging`, and nothing hands
+    /// one out, so the two-wrapper sharing this test replaces does not compile.
+    @Test
+    func twoWrappersBuiltFromOneSetOfKeysDoNotShareACounter() async throws {
+        let command = CommandAPDU(cla: 0x00, ins: 0xA4, p1: 0x00, p2: 0x0C, data: [0x3F, 0x00])
+        let encryption = [UInt8](repeating: 0x11, count: 16)
+        let checksum = [UInt8](repeating: 0x22, count: 16)
+
+        func firstProtectedCommand() async throws -> [UInt8] {
+            let raw = ScriptedCardTransport(script: [.init(response: success([]))])
+            let wrapper = SecureMessagingWrapper(base: raw)
+            wrapper.install(algorithm: .aes,
+                            ksenc: encryption,
+                            ksmac: checksum,
+                            ssc: SecureMessaging.zeroedCounter(for: .aes))
+            _ = try? await wrapper.transceive(command)
+            return try #require(raw.sent.first).serialize()
+        }
+
+        let one = try await firstProtectedCommand()
+        let two = try await firstProtectedCommand()
+        // Different bytes here can only mean the two wrappers advanced ONE
+        // counter between them, which is the race this shape removes.
+        #expect(one == two)
     }
 
     /// TWO OVERLAPPING EXCHANGES ARE REFUSED, AND THE REFUSAL IS THIS CLASS'S.
@@ -130,10 +185,10 @@ struct TransportWrapperTests {
     func aSecondOverlappingExchangeIsRefusedRatherThanRaced() async throws {
         let base = FirstExchangeBlocksTransport()
         let wrapper = SecureMessagingWrapper(base: base)
-        wrapper.install(SecureMessaging(algorithm: .aes,
-                                        ksenc: [UInt8](repeating: 0x11, count: 16),
-                                        ksmac: [UInt8](repeating: 0x22, count: 16),
-                                        ssc: SecureMessaging.zeroedCounter(for: .aes)))
+        wrapper.install(algorithm: .aes,
+                        ksenc: [UInt8](repeating: 0x11, count: 16),
+                        ksmac: [UInt8](repeating: 0x22, count: 16),
+                        ssc: SecureMessaging.zeroedCounter(for: .aes))
 
         let command = CommandAPDU(cla: 0x00, ins: 0xA4, p1: 0x00, p2: 0x0C)
         async let held: ResponseAPDU = wrapper.transceive(command)

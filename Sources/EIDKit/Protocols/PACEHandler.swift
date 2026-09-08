@@ -57,7 +57,14 @@ public protocol PACEChannel: AnyObject {
                              expectedLength: Int,
                              isLast: Bool) async throws -> ResponseAPDU
     /// Install the derived session keys. Called once, on success.
-    func installSecureMessaging(_ secureMessaging: SecureMessaging)
+    ///
+    /// KEY MATERIAL, NOT A `SecureMessaging`. The object is built by whoever owns
+    /// the channel and is never shared; see `SecureMessagingWrapper.install` for
+    /// the race that shape closes.
+    func installSecureMessaging(algorithm: SecureMessagingAlgorithm,
+                                ksenc: [UInt8],
+                                ksmac: [UInt8],
+                                ssc: [UInt8])
 }
 
 /// Runs the PACE ceremony and, on success, establishes secure messaging.
@@ -500,10 +507,10 @@ public final class PACEHandler {
         default:
             throw CardError.unsupportedCipherAlgorithm(cipherAlg)
         }
-        channel.installSecureMessaging(
-            SecureMessaging(algorithm: algorithm, ksenc: ksEnc, ksmac: ksMac,
-                            ssc: SecureMessaging.zeroedCounter(for: algorithm))
-        )
+        channel.installSecureMessaging(algorithm: algorithm,
+                                       ksenc: ksEnc,
+                                       ksmac: ksMac,
+                                       ssc: SecureMessaging.zeroedCounter(for: algorithm))
     }
 
     // MARK: - Challenge hashing

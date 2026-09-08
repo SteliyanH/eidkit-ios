@@ -336,7 +336,8 @@ final class SilentPACEChannel: PACEChannel {
         throw TransportError.notConnected
     }
 
-    func installSecureMessaging(_ secureMessaging: SecureMessaging) {}
+    func installSecureMessaging(algorithm: SecureMessagingAlgorithm,
+                                ksenc: [UInt8], ksmac: [UInt8], ssc: [UInt8]) {}
 }
 
 /// Builds a synthetic EF.CardAccess advertising one PACEInfo.

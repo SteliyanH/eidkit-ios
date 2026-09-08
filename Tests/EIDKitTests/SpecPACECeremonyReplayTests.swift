@@ -206,8 +206,9 @@ struct SpecPACECeremonyReplayTests {
             }
         }
 
-        func installSecureMessaging(_ secureMessaging: SecureMessaging) {
-            installed = secureMessaging
+        func installSecureMessaging(algorithm: SecureMessagingAlgorithm,
+                                    ksenc: [UInt8], ksmac: [UInt8], ssc: [UInt8]) {
+            installed = SecureMessaging(algorithm: algorithm, ksenc: ksenc, ksmac: ksmac, ssc: ssc)
         }
     }
 
