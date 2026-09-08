@@ -119,14 +119,39 @@ WHAT THIS REPOSITORY DOES CONTAIN. Generic protocol values from the standards
 listed below: command headers, data object tags, padding markers, domain
 parameter identifiers and interindustry status words. Every one of them is
 published, and every one of them carries either an inline `spec-cite` marker
-naming the clause it comes from — there are 58, across 17 files in Sources/ —
-or an entry in tools/constants-allowlist.txt naming the exact path, the exact
-value and the reason. There are 30 of those.
+naming the clause it comes from, or an entry in tools/constants-allowlist.txt
+naming the exact path, the exact value and the reason.
+
+HOW MANY OF EACH IS DELIBERATELY NOT WRITTEN HERE. This paragraph used to state
+both figures, and both were wrong: it said fifty-eight markers across seventeen
+files where the tree carried a hundred and thirty-nine across twenty, and thirty
+allowlist entries where the file carried sixty-four. Each had been true once.
+A count that has to be REMEMBERED goes stale in silence, and a stale count in
+the document that certifies this repository's claims is the same class of defect
+as the false paragraph recorded below — this file has now been wrong about
+itself twice, in two different ways, which is the argument for not writing the
+numbers down a third time. They are DERIVED instead:
+
+    tools/measure-citations.sh
+
+counts the markers in Sources/, the files carrying them and the entries in the
+allowlist, prints them with the date it measured them, and fails closed rather
+than reporting a small number if it cannot read the tree. It is not a gate and
+asserts nothing: there is no correct number of citations, only a correct number
+of UNEXPLAINED bytes, and tools/no-card-constants.sh is what holds that at zero.
 
 WHAT IT DOES NOT CONTAIN. No card-specific file identifier, directory path,
 applet identifier, credential reference or status-word reinterpretation. Those
-live only in the private card profiles of consuming applications, and this
-repository ships an EMPTY template profile.
+live only in the private card profiles of consuming applications.
+
+WHAT IT SHIPS INSTEAD, AND THIS PARAGRAPH WAS ALSO FALSE. It said an EMPTY
+template profile. The shipped Sources/EIDKit/Resources/template-profile.json is
+a COMPLETE WORKED EXAMPLE in which every value is invented, explained field by
+field in docs/CARD-PROFILE.md and byte-identical to the Kotlin twin's copy. It
+names itself — its `card.id` is the literal string `template` — so a host can
+refuse it at start-up in one line, which is the property that replaced the
+inertness of the empty file. war-council.yaml records the trade and how to
+reverse it.
 
 THE PREVIOUS VERSION OF THIS PARAGRAPH WAS FALSE, AND SAYING SO IS PART OF THE
 RECORD. It asserted that no card-specific identifier, key reference or status
@@ -139,10 +164,12 @@ scanner's self-exclusion was cut to two paths that are each justified where
 they are declared, and the commit history was rewritten so that no reachable
 commit or commit message carries the values.
 
-tools/no-card-constants.sh enforces the two paragraphs above over the working
-tree, over every commit reachable from any ref, and over every commit message.
-It refuses to run at all unless 97 fixtures across two corpora first prove that
-both its engine and this repository's own rules still fire.
+tools/no-card-constants.sh enforces the paragraphs above over the working tree,
+over every commit reachable from any ref, and over every commit message. It
+refuses to run at all unless two corpora of invented values first prove that
+both its engine and this repository's own rules still fire, and it prints the
+size of each corpus as it runs — for the same reason this file no longer states
+a count, that number is reported by the thing that knows it.
 
   * ISO/IEC 7816-4 and ISO/IEC 7816-8
   * ICAO Doc 9303

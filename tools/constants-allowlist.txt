@@ -20,7 +20,9 @@
 # WHEN TO USE AN ENTRY HERE AND WHEN TO USE AN INLINE MARKER.
 #   * `spec-cite` on the line, or within the ten lines above it, is preferred
 #     for library SOURCE. It sits next to the bytes it explains and needs no
-#     entry here. There are 58 of them across 17 files in Sources/.
+#     entry here. HOW MANY THERE ARE IS NOT WRITTEN DOWN ANYWHERE ANY MORE:
+#     this line used to say fifty-eight across seventeen files and was wrong by
+#     a factor of more than two. Run tools/measure-citations.sh.
 #   * An entry here is required when the finding is reported against HISTORY as
 #     well as the tree. A marker added to the working tree today is not present
 #     in the added lines of a commit from last week, and the history scan reads
@@ -37,13 +39,17 @@
 #        keyReferenceBinding, fileIdentifierBinding, profileDataBinding,
 #        statusWordOverride, namedCard
 #
-# SIXTY-FOUR ENTRIES. Each names one path and one value. None of them is a card
-# value; the reasons say why, one by one.
+# EACH ENTRY NAMES ONE PATH AND ONE VALUE. None of them is a card value; the
+# reasons say why, one by one.
 #
-# THIS COUNT WAS STALE AND IS NOW COUNTED RATHER THAN REMEMBERED. It said
-# THIRTY while the file held thirty-nine, because two later blocks were appended
-# without the header being touched. Corrected 2026-09-08; if you add an entry,
-# count the lines rather than trusting this number.
+# HOW MANY THERE ARE IS DELIBERATELY NOT STATED HERE. This header carried the
+# figure twice and it was wrong both times — THIRTY while the file held
+# thirty-nine, because two later blocks were appended without the header being
+# touched, and then SIXTY-FOUR, which was right on the day it was written and is
+# a hostage to the next entry anybody adds. A count in prose beside a list that
+# grows is a defect with a delay on it. Run tools/measure-citations.sh, which
+# counts the entries in this file and the markers in Sources/ and prints the
+# date it measured them. Do not copy its output back into this header.
 #
 # TWENTY-FIVE OF THEM ARRIVED WITH THE WORKED TEMPLATE, 2026-09-08, AND THE
 # REASON THEY COULD NOT BE AVOIDED IS WORTH WRITING DOWN. The shipped

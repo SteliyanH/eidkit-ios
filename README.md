@@ -5,10 +5,13 @@ secure messaging, and a small set of card operations, driven by a card
 description the consuming application supplies.
 
 **EIDKit ships no card profile and never fetches one.** It ships the JSON
-Schema, a strict loader, a step interpreter, the protocol engines, and an empty
-template. Everything specific to a particular card — file identifiers, key
-references, the meaning that card assigns to a status word — lives in a profile
-in the consuming application's own repository.
+Schema, a strict loader, a step interpreter, the protocol engines, and a
+template profile in which **every value is invented** — a complete worked
+example, not an empty file, explained field by field in
+[`docs/CARD-PROFILE.md`](docs/CARD-PROFILE.md). Everything specific to a
+particular card — file identifiers, key references, the meaning that card
+assigns to a status word — lives in a profile in the consuming application's
+own repository.
 
 > **Status: pre-release. Not proven against a card.**
 > See [Proof](#proof) before using this for anything.
