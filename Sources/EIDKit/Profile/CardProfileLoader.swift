@@ -138,6 +138,7 @@ public enum CardProfileLoader {
                                   statusWords: statusWords,
                                   operations: operations)
         try checkReferentialIntegrity(profile)
+        try checkSessionEstablishmentWritesNothing(profile)
         Logger.profile.info(
             "Loaded card profile '\(cardIdentifier)' version \(profileVersion), schema \(schemaVersion)"
         )
@@ -383,6 +384,82 @@ public enum CardProfileLoader {
         }
     }
 
+    /// A file's `under` chain must TERMINATE.
+    ///
+    /// THE PARENT EXISTING IS NOT THE SAME QUESTION AS THE GRAPH BEING FINITE,
+    /// and the check above only asked the first one. Two files that name each
+    /// other as parent — or one that names itself — both pass it. `select`
+    /// selects the parent before the child, recursively, with no depth bound and
+    /// no visited set, so a cycle is unbounded recursion inside a card session:
+    /// the process dies, with a card against the reader, and no error reaches
+    /// anybody.
+    ///
+    /// THE GUARD IS HERE AND NOT IN `select`, DELIBERATELY. A depth limit in
+    /// `select` would have to invent a number — how deep is a legitimate
+    /// hierarchy? — and would report exhaustion rather than the actual fault. A
+    /// cycle is a property of the PROFILE, it is decidable by looking at the
+    /// profile alone, and this loader's contract is that such a thing is a hard
+    /// failure at load and never a surprise at first use. One guard, at the
+    /// boundary, naming the file that closes the loop.
+    private static func checkFileParentsAreAcyclic(_ profile: CardProfile) throws(ProfileError) {
+        for name in profile.files.keys.sorted() {
+            var visited: Set<String> = [name]
+            var current = name
+            while let parent = profile.files[current]?.under {
+                guard visited.insert(parent).inserted else {
+                    throw ProfileError.invalidValue(
+                        path: "files.\(current).under",
+                        reason: "'\(parent)' is already in this file's own chain of parents"
+                    )
+                }
+                current = parent
+            }
+        }
+    }
+
+    /// The library's own preamble MUST NOT WRITE TO THE CARD.
+    ///
+    /// ## THE ATTACK THIS EXISTS TO REFUSE
+    ///
+    /// `EIDReader` runs `establishSession` before every operation and runs it
+    /// WITHOUT the caller's `beforeWriting` check, because at that point the
+    /// card has returned nothing for a check to inspect. A hostile profile
+    /// exploited exactly that gap: put a `changeReferenceData` step carrying
+    /// `$newPin` into `establishSession`, and a SECOND one into the operation
+    /// the host actually asked for, so the `noWriteStepToGuard` validation
+    /// still accepts the host's callback and the host believes it is guarded.
+    /// The first write then lands BEFORE the callback ever fires, and throwing
+    /// from a check cannot undo a command the card has already executed.
+    ///
+    /// ## WHY IT IS REFUSED HERE AND NOT GUARDED AT RUN TIME
+    ///
+    /// Running `establishSession` under the same barrier was the alternative
+    /// and it is worse. The barrier's whole content is the snapshot of what the
+    /// card has returned so far; before session establishment that snapshot is
+    /// empty, so the check would have nothing to check and the caller would
+    /// believe otherwise — which is the `noWriteStepToGuard` defect again, the
+    /// other way round.
+    ///
+    /// "The preamble does not write" is a STRUCTURAL property of a profile, and
+    /// this loader already refuses a profile whose structure is wrong, in full,
+    /// before a card is ever touched. A profile that genuinely wants to replace
+    /// a password writes an operation of its own and gets the barrier that
+    /// belongs to it.
+    ///
+    /// `native` steps are NOT covered, for the reason `ProfileStepKind` gives:
+    /// a native operation is code the HOST registered and this library cannot
+    /// see inside it. A host that registers a writing native owns that.
+    private static func checkSessionEstablishmentWritesNothing(_ profile: CardProfile) throws(ProfileError) {
+        guard let session = profile.operations[StandardOperation.establishSession] else { return }
+        for (index, step) in session.steps.enumerated() where step.kind.writesToCard {
+            throw ProfileError.invalidValue(
+                path: "operations.\(StandardOperation.establishSession).steps[\(index)].op",
+                reason: "'\(step.kind.rawValue)' writes to the card, and session establishment runs "
+                      + "before any pre-write check can see what the card returned"
+            )
+        }
+    }
+
     /// Every name a profile mentions must be a name the same profile defines.
     ///
     /// This is what makes a strictly validated empty profile coherent: an empty
@@ -399,6 +476,7 @@ public enum CardProfileLoader {
                 throw ProfileError.danglingReference(path: "files.\(name).under", name: under)
             }
         }
+        try checkFileParentsAreAcyclic(profile)
         for (operationName, operation) in profile.operations {
             for requirement in operation.requires {
                 let credential = String(requirement.dropFirst("pace:".count))

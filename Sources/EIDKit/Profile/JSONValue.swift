@@ -72,9 +72,31 @@ enum JSONValue: Equatable {
         return nil
     }
 
+    /// The value as an integer, or nil when it is not a whole number that an
+    /// `Int` can hold.
+    ///
+    /// THE RANGE TEST IS NOT DEFENSIVE PADDING; ITS ABSENCE TERMINATED THE
+    /// PROCESS. `1e300` is valid JSON, is an integral `Double`, and passed the
+    /// integrality test — and `Int(_: Double)` TRAPS outside `Int`'s range.
+    /// A card profile is host-supplied data this loader is contracted to
+    /// validate rather than trust, so a number in it must produce a
+    /// `ProfileError` naming the field, never a crash. `nil` here is exactly
+    /// that: every caller turns it into `wrongType(path:expected:)`.
+    ///
+    /// The non-finite test is the same rule one step further. `Double.infinity`
+    /// also satisfies `rounded() == value`. `JSONSerialization` does not
+    /// currently produce one — RFC 8259 has no literal for it — but "the parser
+    /// happens not to" is not a property this accessor may rest on.
+    ///
+    /// The Kotlin twin has always done both. This is the mirror.
     var intValue: Int? {
-        if case .number(let value) = self, value.rounded() == value { return Int(value) }
-        return nil
+        guard case .number(let value) = self else { return nil }
+        // `Int(exactly:)` answers all three questions at once and answers them
+        // without a boundary of its own: whole, finite, and inside `Int`. A
+        // hand-written range test would have to compare against
+        // `Double(Int.max)`, which rounds UP to 2^63 and so admits the one
+        // value that still traps.
+        return Int(exactly: value)
     }
 
     var boolValue: Bool? {

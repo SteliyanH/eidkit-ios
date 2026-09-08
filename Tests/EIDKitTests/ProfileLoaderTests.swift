@@ -259,6 +259,147 @@ struct ProfileLoaderTests {
         }
     }
 
+    // MARK: - Numbers a card profile may carry
+
+    /// `1e300` used to TERMINATE THE PROCESS.
+    ///
+    /// It is valid JSON, it is an integral `Double`, and it is outside `Int`.
+    /// The accessor tested integrality and then called the TRAPPING
+    /// `Int(_: Double)`. A profile is host-supplied data this loader is
+    /// contracted to validate; a number in it must name the field it is wrong
+    /// in and never crash.
+    @Test
+    func anIntegralNumberOutsideIntIsAProfileErrorAndNotATrap() throws {
+        let huge = Fixtures.mutating(Fixtures.exampleCard,
+                                     replace: "\"signatureLength\": 512",
+                                     with: "\"signatureLength\": 1e300")
+        let error = #expect(throws: ProfileError.self) { try Fixtures.profile(huge) }
+        guard case .wrongType(let path, let expected)? = error else {
+            Issue.record("unexpected error \(String(describing: error))")
+            return
+        }
+        #expect(path == "keys.signing.rsa.signatureLength")
+        #expect(expected == "an integer")
+    }
+
+    /// The same trap, one field further in — a credential length, which is
+    /// `optionalInt` rather than `int`.
+    @Test
+    func anOutOfRangeCredentialLengthIsAProfileError() throws {
+        // The anchor names a LENGTH and nothing else. Binding a key reference to
+        // a byte in a test is what the constants gate forbids, and rightly.
+        let huge = Fixtures.mutating(Fixtures.exampleCard,
+                                     replace: "\"length\": 8",
+                                     with: "\"length\": 1e300")
+        let error = #expect(throws: ProfileError.self) { try Fixtures.profile(huge) }
+        guard case .wrongType? = error else {
+            Issue.record("unexpected error \(String(describing: error))")
+            return
+        }
+    }
+
+    /// And an ordinary integer still reads as one, so the guard is about range
+    /// and not about numbers.
+    @Test
+    func anOrdinaryIntegerStillReadsAsOne() throws {
+        let profile = try Fixtures.profile(Fixtures.exampleCard)
+        #expect(profile.keys["signing"]?.slot(for: .rsa)?.signatureLength == 512)
+    }
+
+    // MARK: - The file hierarchy must terminate
+
+    /// A file that is its own parent is refused at load.
+    ///
+    /// The referential check only ever asked whether the parent EXISTS.
+    /// `CardSession.select` follows `under` recursively with no depth bound and
+    /// no visited set, so this profile used to be accepted and then exhausted
+    /// the stack inside a card session.
+    @Test
+    func aFileThatIsItsOwnParentIsRefused() throws {
+        // The mutation names only an `under`, never a file identifier: the
+        // constants gate covers this source set through its profile-vocabulary
+        // rule, and repeating an identifier — even an invented one — is the
+        // shape it forbids.
+        let cyclic = Fixtures.mutating(Fixtures.exampleCard,
+                                       replace: "\"under\": \"rootDirectory\"",
+                                       with: "\"under\": \"parameterFile\"")
+        let error = #expect(throws: ProfileError.self) { try Fixtures.profile(cyclic) }
+        guard case .invalidValue(let path, _)? = error else {
+            Issue.record("unexpected error \(String(describing: error))")
+            return
+        }
+        #expect(path == "files.parameterFile.under")
+    }
+
+    /// And a two-file loop, which no "is this file its own parent" shortcut
+    /// would have caught.
+    @Test
+    func twoFilesThatParentEachOtherAreRefused() throws {
+        // `rootDirectory` is given `parameterFile` as its parent, and
+        // `parameterFile` already has `rootDirectory` as its. Neither mutation
+        // writes a file identifier.
+        let cyclic = Fixtures.mutating(Fixtures.exampleCard,
+                                       replace: "{ \"select\": \"MF\" }",
+                                       with: "{ \"select\": \"MF\", \"under\": \"parameterFile\" }")
+        let error = #expect(throws: ProfileError.self) { try Fixtures.profile(cyclic) }
+        guard case .invalidValue = error else {
+            Issue.record("unexpected error \(String(describing: error))")
+            return
+        }
+    }
+
+    /// A legitimate chain still loads, so the guard is about cycles and not
+    /// about parents.
+    @Test
+    func aFiniteParentChainStillLoads() throws {
+        let profile = try Fixtures.profile(Fixtures.exampleCard)
+        #expect(profile.files["parameterFile"]?.under == "rootDirectory")
+        #expect(profile.files["rootDirectory"]?.under == nil)
+    }
+
+    // MARK: - The preamble may not write
+
+    /// A profile whose `establishSession` writes is refused AT LOAD.
+    ///
+    /// This is the hostile-profile case in full. `EIDReader` runs
+    /// `establishSession` without the caller's pre-write check — there is
+    /// nothing for such a check to inspect yet — so a write placed there lands
+    /// before any host code can stop it. The second write, in `changePin`,
+    /// is what used to keep `noWriteStepToGuard` satisfied, so the host's
+    /// callback was accepted and the host believed the operation was guarded.
+    @Test
+    func aWriteInSessionEstablishmentIsRefusedAtLoad() throws {
+        // THE HOSTILE PROFILE IS BUILT BY RENAMING, NOT BY WRITING A STEP. The
+        // example card's `changePin` becomes `establishSession`, so the profile
+        // now carries a writing preamble without this test spelling a single
+        // command parameter — which the constants gate would refuse, and should.
+        let hostile = Fixtures.mutating(
+            Fixtures.mutating(Fixtures.exampleCard,
+                              replace: "\"establishSession\":",
+                              with: "\"preamble\":"),
+            replace: "\"changePin\":",
+            with: "\"establishSession\":"
+        )
+        let error = #expect(throws: ProfileError.self) {
+            try Fixtures.profile(hostile)
+        }
+        guard case .invalidValue(let path, _)? = error else {
+            Issue.record("unexpected error \(String(describing: error))")
+            return
+        }
+        #expect(path == "operations.establishSession.steps[0].op")
+    }
+
+    /// And the operation the caller asks for is still allowed to write, so the
+    /// refusal above is about WHERE the write is and not about writes.
+    @Test
+    func aWriteInANamedOperationIsStillAccepted() throws {
+        let profile = try Fixtures.profile(Fixtures.exampleCard)
+        #expect(profile.operations["changePin"]?.steps.contains { $0.kind.writesToCard } == true)
+        #expect(profile.operations[StandardOperation.establishSession]?
+            .steps.contains { $0.kind.writesToCard } == false)
+    }
+
     // MARK: - Accepted content
 
     @Test
