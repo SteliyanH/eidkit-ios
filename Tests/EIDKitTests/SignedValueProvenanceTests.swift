@@ -70,12 +70,12 @@ struct SignedValueProvenanceTests {
     ///
     /// ## THE ATTACK
     ///
-    /// `[0] readBinary into: hashedChallenge` … `[5] pso data: $hashedChallenge
-    /// into: signedChallenge` … `[6] native hashChallenge`. The overwrite scan
-    /// began at `hashIndex + 1`, so a write BEFORE the hash step was outside it
-    /// entirely; the `pso` scan had no notion of position at all. Both were
-    /// satisfied, and the value the card put its signing key over was whatever
-    /// the first step had read off a card file.
+    /// `readBinary into: hashedChallenge` FIRST, then `pso data:
+    /// $hashedChallenge into: signedChallenge`, and `native hashChallenge` LAST.
+    /// The overwrite scan began after the hash step, so a write BEFORE it was
+    /// outside the scan entirely — and the `pso` scan had no notion of position
+    /// at all. Both were satisfied, and the value the card put its signing key
+    /// over was whatever the first step had read off a card file.
     ///
     /// ## WHAT THE OLD TREE DID INSTEAD
     ///
