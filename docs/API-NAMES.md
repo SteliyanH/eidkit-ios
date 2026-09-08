@@ -133,8 +133,8 @@ name, and the ones a translator is most likely to get wrong:
 | `ExtendedLengthAdapter` | class | |
 | `GetResponseWrapper` | class | `61xx`. |
 | `WrongLengthRetryWrapper` | class | `6Cxx`. |
-| `SecureMessagingWrapper` | class | `install(_:)`, `remove()`, `isEstablished`. Guards a deliberately non-shareable `SecureMessaging` — §1.1. |
-| `RecordingWrapper` | class | `transcript`, `reset()`. |
+| `SecureMessagingWrapper` | class | `install(algorithm:ksenc:ksmac:ssc:)`, `remove()`, `isEstablished`. OWNS the `SecureMessaging` it builds and never hands it out — §1.1. |
+| `RecordingWrapper` | class | `transcript`, `reset()`, `redactValue(_:)`. Redacts by PROVENANCE — §1.2. |
 | `LoggingWrapper` | class | |
 | `ReplayTransport` | class | Replays a `TranscriptEntry` list. |
 | `TranscriptEntry` | struct / data class | `command`, `response`. |
@@ -271,6 +271,29 @@ which must be kept apart:
   applies only sometimes is one a caller cannot reason about. Queueing was the
   alternative and is worse — it would ACCEPT two commands in an order nobody
   chose, which is the thing that breaks a card, with a lock around it.
+* *AND THAT FIX WAS STILL UNSOUND, INSIDE ITSELF.* **The fourth repair in this
+  project to carry the defect it repaired.** The bullet above moved the exclusion
+  to "the type that needs it" and put the flag on the WRAPPER, while the state it
+  protects — the send sequence counter — lived in a `SecureMessaging` the wrapper
+  did not own. `install` was public and took an externally supplied reference, and
+  on Android `doPACE` additionally RETURNED the object it had just installed. So
+  ONE `SecureMessaging` could reach TWO wrappers; each consulted its own flag,
+  each was satisfied, and both then mutated one counter. **THE STATE IS NOW
+  UNSHAREABLE AND THE WRAPPER OWNS IT OUTRIGHT.** `install` takes SESSION KEY
+  MATERIAL — `install(algorithm:ksenc:ksmac:ssc:)` on both platforms — and the
+  wrapper constructs the object it will use, under its lock, keeping the only
+  reference in existence. `PACEChannel.installSecureMessaging` takes the same four
+  and Android's `doPACE` now returns nothing, matching iOS. Two wrappers given the
+  same keys hold two independent counters: a protocol mistake by whoever did it,
+  not a data race. **The choice was stated: put the exclusion where the state is,
+  or make the state unshareable.** The first cannot work — the unit that must be
+  exclusive is protect → send → unprotect, a span containing an await on a card,
+  which `SecureMessaging` never sees, so a lock inside it would make each half
+  atomic and still let two exchanges interleave between the halves. That is
+  memory-safe and protocol-dead, which is the very outcome the paragraph below
+  gives as the reason `SecureMessaging` must not claim shareability. Both suites
+  assert that two wrappers built from one set of keys emit BYTE-IDENTICAL first
+  protected commands, which the old shape could not produce.
 
 **`SecureMessaging` itself must NOT claim to be shareable, on either platform,
 and this is a deliberate refusal rather than an omission.** Locking its fields
@@ -279,7 +302,8 @@ still not have: two overlapping protects would emit commands carrying SSC n+1
 and n+2 in an order nobody chose — memory-safe and protocol-dead. A type that is
 safe to SHARE but not safe to USE concurrently should not claim the guarantee.
 So it does not, and the assertion lands one level up, on the wrapper that
-actually carries it across a boundary.
+actually carries it across a boundary — and is now backed by nothing outside that
+wrapper being able to obtain the instance the wrapper is using.
 
 **`NFCCardTransport` (iOS) / the `IsoDep` transport (Android).** The one place
 where the platform makes the guarantee unprovable. **CoreNFC declares no
@@ -413,6 +437,64 @@ mean inventing an assertion with nothing behind it.
 
 **A FOURTH ASSERTION APPEARING IN EITHER REPOSITORY IS A REVIEW QUESTION, NOT A
 DETAIL.**
+
+---
+
+### 1.2 A TRANSCRIPT NEVER CARRIES A CREDENTIAL, AND IT IS PROVENANCE THAT DECIDES
+
+`RecordingWrapper` sits ABOVE `SecureMessagingWrapper`, which is what makes a
+transcript replayable and is also what exposes it: a password in a data field is
+plaintext by the time the recorder sees it. The data field of a command that
+carries a credential is BLANKED before the entry is built; the header, the
+parameters and the LENGTH survive, so the transcript stays structurally faithful.
+
+**IT WAS A DENYLIST OF THREE INSTRUCTION BYTES, AND THAT IS THE SHAPE THIS
+PROJECT'S LAW FORBIDS.** It was the last one in either repository. It was also
+wrong in three ways, which is the argument rather than the principle:
+
+  * **It missed what the profile can do.** A profile may put `$pin` into the data
+    field of a `pso`, an `mse` or a `generalAuthenticate` step. Three different
+    instructions, none on the list, PIN recorded verbatim. The library was
+    deciding what a command CONTAINS from what a command IS — the same mistake
+    as §4.3's, in a third place.
+  * **It missed what the standard does.** ISO 7816-4 gives VERIFY a second
+    instruction byte and the list named one of the two.
+  * **It over-redacted.** Any command sharing an instruction byte with the list
+    lost its body whether or not it carried a password.
+
+**REDACTION IS BY PROVENANCE.** The layers that KNOW say so, and they are the
+only ones that can:
+
+| Who | How it knows | Mirrored name |
+|---|---|---|
+| `CardSession.verify` | BY CONSTRUCTION — the argument IS the verification data | — |
+| `CardSession.changeReferenceData` | BY CONSTRUCTION — the argument IS the reference data | — |
+| `StepInterpreter` | the value came out of the context under a credential's name | `ContextKey.credentialBearing` |
+
+`ContextKey.credentialBearing` is `can`, `pin`, `puk`, `newPin` on both
+platforms — the names this library's own conveniences write a password under.
+**It is not the whole list at run time and must not be read as one**: a profile
+names its own credentials and `verify` and `pace` look their password up under
+the CREDENTIAL'S name, so `StepInterpreter` takes the UNION of it and the
+profile's own `credentials` keys.
+
+`RecordingWrapper.redactValue(_:)` is public on both platforms. It is the seam
+for the case the library cannot see — a host that reaches a `CardSession` command
+directly and puts a password somewhere unexpected.
+
+**THE MATCH IS "CARRIES", NOT "EQUALS".** A profile may wrap a credential in a
+template, and `generalAuthenticate` does exactly that before sending: the data
+field is not the password, it CONTAINS it. Both suites assert this on the real
+step rather than on a synthetic body.
+
+**WHAT IT COSTS, RECORDED RATHER THAN LEFT TO BE FOUND.** The recorder now HOLDS
+the credential octets for the life of the session in order to recognise them.
+Bounded: the same octets are already resident in the `OperationContext` and in
+the `CommandAPDU` about to be sent, the set is session-scoped, `reset()` clears
+it WITH the transcript, and nothing hands it back. The alternative — a provenance
+flag threaded through every command-building method — was rejected because a flag
+is a thing a new call site can forget, and forgetting is the failure this change
+exists to remove.
 
 ---
 
@@ -837,6 +919,7 @@ taxonomy exists to delete.
 | `ProfileStep` | struct / data class |
 | `ProfileValue` | enum / sealed class |
 | `ProfileStepKind` | enum |
+| `CardMutation` | enum |
 | `FileSelectionMode` | enum |
 | `CredentialKind` | enum |
 | `CardKeyType` | enum |
@@ -860,6 +943,115 @@ On Android `load(contentsOf:)` becomes `load(stream:)` — **divergence 2**, and
 an unavoidable one: Android reads profiles from APK assets, which are streams
 and not files. Neither platform exposes a URL-taking overload, so neither has a
 place to grow network loading behind.
+
+**EVERY CONSTRUCTOR IN THIS SECTION IS UNREACHABLE FROM OUTSIDE THE MODULE, ON
+BOTH PLATFORMS.** A profile is obtained by LOADING one. That is the only way in.
+It was true on iOS by accident of Swift's default — a memberwise initialiser is
+internal unless it is written out — and it was NOT true on Android, where these
+were public. Every load-time invariant the loader holds was therefore bypassable
+on one platform by constructing a profile directly, and the refusals added below
+made that worth more each time one landed.
+
+**MIRRORING THE KEYWORD WOULD HAVE MIRRORED THE APPEARANCE AND NOT THE PROPERTY,
+AND THIS WAS MEASURED.** Kotlin compiles an `internal` constructor to a PUBLIC
+JVM constructor; `javap` shows it. `internal` stops a Kotlin consumer and does
+nothing to a Java one. So `CardProfile`'s primary constructor is `private` on
+Android with an `internal` `CardProfile.of` beside it, which is the shape that
+actually matches Swift's guarantee. The other six get `internal constructor`,
+because none of them can be handed to `EIDReader` — only a `CardProfile` can, and
+that one cannot be assembled. `ProfileVisibilityTest` asserts this against the
+CLASS FILE, because no test that read the source could tell the two apart.
+
+**`CardProfileLoader.of` IS NOT API AND IS NOT MIRRORED.** It exists only because
+Kotlin needed it; iOS has no equivalent and must not grow one.
+
+#### 4.3 `CardMutation` — WHAT THE LIBRARY KNOWS ABOUT A STEP, AND WHO KNOWS THE REST
+
+Cases, identical on both platforms: `none`, `writes`, `profileDecided`,
+`hostDefined`. Reached as `ProfileStepKind.mutation`.
+
+**IT WAS A `Bool` CALLED `writesToCard`, AND A `Bool` HAS NO SPELLING FOR "I
+CANNOT KNOW".** So `false` was returned where the library meant "not decidable",
+and `false` is what a pre-write barrier and a load-time refusal both read as
+"this step leaves the card as it found it". The comment beside it claimed every
+kind other than `changeReferenceData` "leaves the card as it found it", which is
+not true of `mse` — MANAGE SECURITY ENVIRONMENT has modes that act on what the
+card stores, and the mode is chosen by a P1 the PROFILE supplies — nor of `pso`,
+whose whole parameter space the profile supplies.
+
+That is the same assertion `CardSessionStatus` refuses to make one layer up
+(§2.2), in its own words, because "operations are named by the PROFILE, which the
+host supplies and may define freely". The refusal is now made one layer down too.
+
+Each case names an OWNER rather than a degree of confidence: `none` and `writes`
+are what this library knows, `profileDecided` is what the profile decides and the
+library will not guess at, `hostDefined` is the long-standing `native` limit
+stated as ownership rather than ignorance.
+
+Two derived predicates, both mirrored:
+
+  * **`ProfileStepKind.writesToCard`** — `mutation == .writes`. MEANING AND
+    MEMBERSHIP BOTH UNCHANGED: `changeReferenceData`, and nothing else. Derived
+    now, so the two cannot drift. It is what the §4.2 convenience refusal reads.
+  * **`ProfileStepKind.mayMutateCard`** — `writes` OR `profileDecided`; `native`
+    excluded by OWNERSHIP. It is what the §4.2 preamble refusal reads AND what
+    decides whether a `beforeWriting` barrier is offered and where it fires.
+
+**THE DEFINITION OF A WRITE, AND WHAT IT DELIBERATELY EXCLUDES.** A step writes
+when the command it sends EXISTS IN ORDER TO alter data the card keeps after the
+session ends, and the library can determine that from the step kind alone,
+whatever parameters the profile supplies. It excludes RETRY COUNTERS — `verify`
+consumes an attempt and so does PACE — not because that is not retained state,
+but because `writes` is the barrier's trigger and the barrier's whole content is
+a snapshot of what the card RETURNED. A barrier before the credential step gets
+an empty snapshot and a caller who believes otherwise, which is
+`noWriteStepToGuard` in a costume; and PACE runs in EVERY operation, so counting
+it would make every operation a writing operation and the barrier would mean
+nothing. It excludes VOLATILE SESSION STATE — the selected file, the security
+environment as a selection, the send sequence counter — because none of it
+outlives the session.
+
+#### 4.2 THE LOAD-TIME REFUSALS ABOUT WHAT AN OPERATION DOES
+
+`ProfileRefusals` on both platforms (`ProfileRefusals.swift`, `ProfileRefusals.kt`
+— internal on both). Not about whether a profile is well formed: every profile
+they reject parses perfectly. They are about what the library would go on to
+CLAIM about a step list the profile wrote.
+
+**Two tiers, and they differ on purpose.**
+
+  * **`establishSession` may contain no `mayMutateCard` step.** It is the
+    LIBRARY'S OWN preamble, run before every operation, always, and run WITHOUT
+    the caller's check because at that point the card has returned nothing to
+    inspect. No seam is possible there, so it must be provably inert.
+  * **`signChallenge` and `readCertificateChain` may contain no `writesToCard`
+    step.** Named on both platforms as
+    `StandardOperation.libraryVouchesNothingIsWritten`. These are operations a
+    CALLER asked for by name, and the library used to assert in a comment that
+    they were harmless — "signing mutates nothing", "Reads only. Nothing to
+    guard." A profile that put the card's PIN-replacing step into `signChallenge`
+    replaced the PIN inside a call made in order to sign, with no seam any host
+    could reach. Signing genuinely needs `mse` and `pso`, so the narrower
+    predicate is deliberate: refusing those would refuse every real signing
+    profile. For those the library stops asserting and gives the seam (§6.3).
+
+**THE SIGNING FLOOR.** `SigningDigest` (§5.1) fixes what a caller may ASK for and
+cannot fix what the card is SENT, because that is the profile's step list. Four
+conditions now bind the operation the library NAMES `signChallenge`, all
+decidable from the profile: it contains a `native` step naming `hashChallenge`;
+that step hashes the CHALLENGE and not some other context key; nothing later
+overwrites the key it wrote into; and every `pso` step sends exactly that key, by
+reference. **It does not follow the profile everywhere** — an operation of the
+profile's own naming carries no such promise, gets no such check, and is reached
+through `run(operationNamed:beforeWriting:)` where the host owns the question.
+
+**`native` IS NOT COVERED BY ANY OF THIS**, on either platform, and that is a
+boundary of ownership rather than an oversight: it is code the HOST registered
+under a name the HOST wrote into its own profile.
+
+`HostileProfileTests` / `HostileProfileTest` is twelve tests on each side, nine
+asserting a refusal. Every hostile profile is built by MOVING OR RENAMING WHAT
+THE FIXTURE ALREADY DECLARES, so neither file spells a command parameter.
 
 `CardKeyType` cases: `rsa`, `ec`. **It carries no byte value.** Which reference
 byte identifies an RSA or an EC key is card knowledge and lives in the
@@ -1018,6 +1210,24 @@ verifier will check — and it is the very thing this type exists to take out of
 the hands of untrusted input. Putting it in the profile would hand it straight
 back to a file the library treats as data.
 
+**THE TYPE IS HALF THE FLOOR AND THE OTHER HALF IS AT LOAD.** This section used
+to end above, and it was describing a floor with a hole in it. The absence of a
+SHA-1 case fixes what a caller may ASK FOR. It cannot fix what the card is SENT,
+because between the parameter and the card there is a step list the PROFILE
+wrote: `EIDReader` puts the digest in the operation context and then runs
+profile-defined steps, and the interpreter forwards whatever a step names. A
+profile could omit `hashChallenge`, overwrite the key it produced, redirect it at
+a credential, or put another name straight into the signing command — and a host
+would receive a signature over something it never chose while `digest` reported a
+clean SHA-256.
+
+The remaining half is `ProfileRefusals.checkSignedValueIsTheHashedChallenge`
+(§4.2), which binds the operation the library NAMES `signChallenge`, at load,
+before a card is reached. **It does not follow the profile everywhere, and that
+limit is deliberate**: an operation of the profile's own naming makes no such
+promise, gets no such check, and is reached through `run(operationNamed:)` where
+the host owns the question and has a barrier to ask it with.
+
 ### PACE-CAM IS REFUSED, NOT PERFORMED — MIRROR THE REFUSAL
 
 `PACEMappingType` still has three cases, `gm`, `im` and `cam`, because
@@ -1116,10 +1326,10 @@ IS implemented and tested. It is only the key exchange that stops.
 
 ```
 EIDReader(profile:connection:)
-    signChallenge(challenge:pin:can:keyType:digest:) -> SignedChallenge
+    signChallenge(challenge:pin:can:keyType:digest:beforeWriting:) -> SignedChallenge
     changePin(oldPin:newPin:can:beforeWriting:)
     unblockCard(puk:newPin:can:beforeWriting:)
-    readCertificateChain(pin:can:) -> CertificateChain
+    readCertificateChain(pin:can:beforeWriting:) -> CertificateChain
     run(operationNamed:context:beforeWriting:)
 ```
 
@@ -1220,9 +1430,35 @@ an operation this library has never heard of, and leaving the seam off it would
 put the check out of reach exactly where a host has most need of it — which is
 also the workaround this whole seam exists to make unnecessary.
 
-**`signChallenge` and `readCertificateChain` do NOT carry it, and not by
-oversight.** Neither mutates the card, and both RETURN the certificate they read,
-so a caller inspects it afterwards with nothing lost.
+**`signChallenge` AND `readCertificateChain` NOW CARRY IT TOO, AND THIS ENTRY
+USED TO SAY THE OPPOSITE.** It read: "they do NOT carry it, and not by oversight
+— neither mutates the card, and both RETURN the certificate they read, so a
+caller inspects it afterwards with nothing lost." Two things were wrong with
+that. It ASSERTED WHAT A STEP LIST THE PROFILE WRITES DOES, which is the one
+thing this library must not do; and "inspects it afterwards" is not the same
+offer, because afterwards is after the card has already done whatever the profile
+told it to. A profile that put a write into `signChallenge` reached the card with
+no seam any host could touch, because neither method took one.
+
+Half of the old claim is now a CHECKED claim: a known write in either operation is
+refused at load (§4.2). The half that is not decidable — `mse` and `pso`, whose
+effect the profile chooses — is this parameter. Both default to nothing, so no
+existing call changes and no exchange moves.
+
+**A REFUSAL IS THE RIGHT ANSWER WHEN THERE IS NOTHING TO STOP.** Supplying the
+check for a `readCertificateChain` that really is only reads is
+`noWriteStepToGuard`, before the card is reached. That is the library saying
+truthfully that the check would never have fired, which is the defect the error
+has always existed to prevent, arriving through a new door.
+
+**WHERE IT FIRES, RESTATED.** Before the first step whose `mayMutateCard` is true
+(§4.3) — a known write, or a step whose effect the profile decides. The
+ACCEPTANCE predicate and the FIRING predicate are THE SAME ONE, which is what
+makes "accepted" mean "will fire"; they were allowed to differ once, and a check
+that is accepted and never fires is exactly what `noWriteStepToGuard` exists to
+refuse. **Nothing moved for the operations that already had a barrier**:
+`changePin` and `unblockCard` reach `changeReferenceData` through decidably inert
+steps, so the check fires where it always did.
 
 **A host that does not want it pays nothing.** The parameter defaults to nothing
 on both platforms.
