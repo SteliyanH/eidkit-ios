@@ -138,7 +138,8 @@ public enum CardProfileLoader {
                                   statusWords: statusWords,
                                   operations: operations)
         try checkReferentialIntegrity(profile)
-        try checkSessionEstablishmentWritesNothing(profile)
+        try checkUnguardedOperations(profile)
+        try checkSignedValueIsTheHashedChallenge(profile)
         Logger.profile.info(
             "Loaded card profile '\(cardIdentifier)' version \(profileVersion), schema \(schemaVersion)"
         )
@@ -414,49 +415,6 @@ public enum CardProfileLoader {
                 }
                 current = parent
             }
-        }
-    }
-
-    /// The library's own preamble MUST NOT WRITE TO THE CARD.
-    ///
-    /// ## THE ATTACK THIS EXISTS TO REFUSE
-    ///
-    /// `EIDReader` runs `establishSession` before every operation and runs it
-    /// WITHOUT the caller's `beforeWriting` check, because at that point the
-    /// card has returned nothing for a check to inspect. A hostile profile
-    /// exploited exactly that gap: put a `changeReferenceData` step carrying
-    /// `$newPin` into `establishSession`, and a SECOND one into the operation
-    /// the host actually asked for, so the `noWriteStepToGuard` validation
-    /// still accepts the host's callback and the host believes it is guarded.
-    /// The first write then lands BEFORE the callback ever fires, and throwing
-    /// from a check cannot undo a command the card has already executed.
-    ///
-    /// ## WHY IT IS REFUSED HERE AND NOT GUARDED AT RUN TIME
-    ///
-    /// Running `establishSession` under the same barrier was the alternative
-    /// and it is worse. The barrier's whole content is the snapshot of what the
-    /// card has returned so far; before session establishment that snapshot is
-    /// empty, so the check would have nothing to check and the caller would
-    /// believe otherwise — which is the `noWriteStepToGuard` defect again, the
-    /// other way round.
-    ///
-    /// "The preamble does not write" is a STRUCTURAL property of a profile, and
-    /// this loader already refuses a profile whose structure is wrong, in full,
-    /// before a card is ever touched. A profile that genuinely wants to replace
-    /// a password writes an operation of its own and gets the barrier that
-    /// belongs to it.
-    ///
-    /// `native` steps are NOT covered, for the reason `ProfileStepKind` gives:
-    /// a native operation is code the HOST registered and this library cannot
-    /// see inside it. A host that registers a writing native owns that.
-    private static func checkSessionEstablishmentWritesNothing(_ profile: CardProfile) throws(ProfileError) {
-        guard let session = profile.operations[StandardOperation.establishSession] else { return }
-        for (index, step) in session.steps.enumerated() where step.kind.writesToCard {
-            throw ProfileError.invalidValue(
-                path: "operations.\(StandardOperation.establishSession).steps[\(index)].op",
-                reason: "'\(step.kind.rawValue)' writes to the card, and session establishment runs "
-                      + "before any pre-write check can see what the card returned"
-            )
         }
     }
 
