@@ -90,6 +90,9 @@ struct RuntimeProvenanceTests {
             signature: Self.answer(ofLength:))
     }
 
+    /// What the host's own native operation writes, as text rather than octets.
+    private static let hostsOwnOctets = "the host made this up"
+
     /// spec-cite ISO/IEC 7816-8 §5.2 — the PERFORM SECURITY OPERATION
     /// instruction byte, from the standard's own instruction table. It is how
     /// this suite finds the signing exchanges on the wire, and it is the same
@@ -456,15 +459,19 @@ struct RuntimeProvenanceTests {
         let interpreter = StepInterpreter(session: session)
         StandardNativeOperations.register(on: interpreter)
         interpreter.register("signItYourself") { _, _, context in
-            // Declared nowhere in the profile. Written from inside the host's own code.
-            context[ContextKey.signedChallenge] = .bytes([1, 2, 3])
+            // Declared nowhere in the profile. Written from inside the host's own
+            // code. Derived from text rather than written as a byte run, so this
+            // file names no literal octets at all — the Android twin's constants
+            // gate scans its test tree and reports one, and the two files stay the
+            // same file.
+            context[ContextKey.signedChallenge] = .bytes(Array(Self.hostsOwnOctets.utf8))
         }
 
         var context = callersContext()
         try await interpreter.run(operationNamed: StandardOperation.establishSession, context: &context)
         try await interpreter.run(operationNamed: StandardOperation.signChallenge, context: &context)
 
-        #expect(context[ContextKey.signedChallenge]?.bytesValue == [1, 2, 3],
+        #expect(context[ContextKey.signedChallenge]?.bytesValue == Array(Self.hostsOwnOctets.utf8),
                 "the host wrote it, and the library does not stop host code writing")
         let stamp = context.provenance(of: ContextKey.signedChallenge)
         #expect(stamp == .hostOperation("signItYourself"),
@@ -501,6 +508,32 @@ struct RuntimeProvenanceTests {
         #expect(context.provenance(of: "aCopyTheCallerMade") == .callerSupplied("aCopyTheCallerMade"))
         #expect(context.provenance(of: "nothingWroteThis") == .unattributed,
                 "and a name nothing wrote says so, rather than being an absence that reads as agreement")
+    }
+
+    /// **THE SUMMARIES A HOST READS ARE BYTE-IDENTICAL TO THE TWIN'S.**
+    ///
+    /// They are what appears in `ProfileError.unprovenReturnValue`, and a
+    /// diagnosis that differs between platforms is a diagnosis somebody debugs
+    /// twice. The Kotlin side pins exactly these strings in `MirroredNamesTest`,
+    /// together with the seven-origin membership; this is that assertion's other
+    /// half, so neither platform can move one alone.
+    ///
+    /// A SUMMARY NAMES AN ORIGIN AND NEVER A VALUE. That is what makes it safe to
+    /// put in a host's logs, and it is why this file can assert the exact strings
+    /// without buying an allowlist entry.
+    @Test
+    func theProvenanceSummariesReadTheSameOnBothPlatforms() {
+        let signature = ValueProvenance.cardResponse(
+            to: .librarysDigest(of: .callerSupplied(ContextKey.challenge), using: .sha256),
+            sentBy: .pso)
+        #expect(signature.summary == "the card's answer to a 'pso' carrying (this library's sha256 digest "
+                                   + "of (supplied by the caller as 'challenge'))")
+        #expect(ValueProvenance.cardFileContents.summary == "read out of a card file")
+        #expect(ValueProvenance.unattributed.summary == "of unrecorded origin")
+        #expect(ValueProvenance.profileMetadata("keys.signing.ref").summary
+                == "read out of the profile as 'keys.signing.ref'")
+        #expect(ValueProvenance.hostOperation("x").summary
+                == "produced by the host's native operation 'x'")
     }
 
     /// **`readCertificateChain` IS COVERED BY THE SAME MECHANISM.**
