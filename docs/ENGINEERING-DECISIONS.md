@@ -406,9 +406,13 @@ work and worth nothing: a mirror is not an oracle.
 **What it does NOT prove, stated rather than left to be discovered:**
 
 * **No published AES secure-messaging transcript was found.** That group is
-  computed by BouncyCastle over the PACE example's published session keys. It is
-  weaker evidence, it is labelled as such in the fixture, and a test names it so
-  that a second unanchored group cannot appear quietly.
+  computed by BouncyCastle over the PACE example's published session keys, and it
+  is the one group in the corpus with no published anchor at all. Every vector in
+  it says so in its own `example` field — `"no published worked example for AES
+  secure messaging"` — and carries `"provenance": "bouncycastle"`, so the weaker
+  evidence is labelled at each vector rather than inferred. The Android twin goes
+  one further and asserts by test that this is the ONLY such group, which stops a
+  second appearing quietly; that control does not exist on this side.
 * **No published PACE worked example on a NIST curve exists.** Those vectors are
   computed. They prove curve-independence, not conformance.
 * **Three subsection numbers are uncertain, and the corpus says so per vector**
