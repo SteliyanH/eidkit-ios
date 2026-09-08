@@ -29,9 +29,23 @@ jobs:
   # everything"). Needs the FULL commit history, not the default shallow
   # clone, or the git-log-p history sweep silently checks nothing — exactly
   # the "gate that passes while checking nothing" failure the law warns about.
+  #
+  # ON BOTH RUNNERS, AND THE MATRIX IS THE LESSON OF 2026-09-08. This job ran
+  # only on macos-15, where BSD awk truncated the commit-message history
+  # records at their first newline — so no runner had ever scanned a commit
+  # body here, and the Android twin's Linux CI found in twenty-six seconds
+  # what every macOS run of the same scanner reported clean. The scanner is
+  # shell and Perl and needs no Xcode, so nothing ties this one job to macOS.
+  # ubuntu-latest is the leg that reads the records the way GNU tools do;
+  # macos-15 stays so that every run also proves the scanner no longer
+  # depends on the awk variant underneath it. Either leg failing fails the
+  # gate.
   constants:
     name: constants
-    runs-on: macos-15
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout with full history
         uses: actions/checkout@v4
@@ -155,8 +169,11 @@ jobs:
   # throwaway positive-control program with a real shared-mutable-state race
   # was confirmed to make THIS toolchain's TSan report
   # "WARNING: ThreadSanitizer: data race" — so a clean run below is a result,
-  # not a no-op sanitizer producing silence by construction. All 236 tests
-  # (184 Swift Testing + 52 XCTest) passed with zero races reported.
+  # not a no-op sanitizer producing silence by construction. Re-verified
+  # 2026-09-08: all 391 tests (337 Swift Testing + 54 XCTest) passed with
+  # zero races reported. (This comment previously claimed 236 tests — 184
+  # Swift Testing + 52 XCTest — numbers that were stale on the day they were
+  # typed; war-council.yaml's tsan gate note carries the measured history.)
   tsan:
     name: tsan
     needs: tests
