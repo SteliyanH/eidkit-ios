@@ -488,21 +488,36 @@ public final class PACEHandler {
 
     // MARK: - Challenge hashing
 
-    /// Hashes a challenge with the digest the negotiated PACE cipher implies.
+    /// Hashes a challenge with the digest THE CALLER CHOSE, ready to be signed.
     ///
-    /// Architecture §2.4 item 4: the two platform implementations derived this
-    /// digest in two different places from the same rule. This is the single
-    /// home for it on iOS.
-    public func hashChallenge(_ challenge: String) throws(CardError) -> [UInt8] {
+    /// ## THE DIGEST USED TO COME FROM THE CARD, AND IT WAS SHA-1
+    ///
+    /// This method used to call
+    /// `inferDigestAlgorithmFromCipherAlgorithmForKeyDerivation`, which is an
+    /// ICAO 9303-11 §9.7.1 derivation rule and selects SHA-1 for Triple-DES and
+    /// for the shortest AES. SHA-1 is entirely correct THERE. It was then used
+    /// to choose the digest a qualified signing certificate's private half
+    /// signs, where a collision is a second document with the same signature —
+    /// a different job with different requirements — and the commonest card
+    /// configuration in the field therefore signed a SHA-1 digest. The protocol
+    /// object identifier that drove the choice is read out of EF.CardAccess, so
+    /// the CARD was choosing the digest its own signature would be checked
+    /// against.
+    ///
+    /// The two are decoupled. Key derivation still follows §9.7.1, unchanged and
+    /// correctly; the signing digest is a `SigningDigest`, which has no SHA-1
+    /// case, so the floor is the type rather than a check.
+    ///
+    /// - Parameter digest: what the signature will be over. `SigningDigest` for
+    ///   the argument.
+    /// - Returns: the digest of the challenge's UTF-8 octets, exactly as passed.
+    ///   Nothing is prepended and no DigestInfo is constructed here.
+    public func hashChallenge(_ challenge: String, digest: SigningDigest) throws(CardError) -> [UInt8] {
         guard let data = challenge.data(using: .utf8) else {
             throw CardError.malformedResponse(reason: "challenge is not valid UTF-8")
         }
-        let generator = SecureMessagingSessionKeyGenerator()
-        let algo = try generator.inferDigestAlgorithmFromCipherAlgorithmForKeyDerivation(
-            cipherAlg: try paceInfo.getCipherAlgorithm(),
-            keyLength: try paceInfo.getKeyLength()
-        )
-        return try generator.getHash(algo: algo, dataElements: [data])
+        return try SecureMessagingSessionKeyGenerator().getHash(algo: digest.specName,
+                                                                dataElements: [data])
     }
 
     // MARK: - Building a key pair from a given private scalar

@@ -67,10 +67,14 @@ public enum StandardNativeOperations {
         session.markCredentialEstablished(credentialName)
     }
 
-    /// Hashes the challenge with the digest implied by the negotiated cipher.
+    /// Hashes the challenge with the digest THE CALLER CHOSE.
     ///
-    /// Architecture §2.4 item 4: the rule had two homes across the two
-    /// platforms. This is its only home here.
+    /// It used to be the digest implied by the negotiated PACE cipher, which is
+    /// a KEY-DERIVATION rule and selects SHA-1 on the commonest configuration —
+    /// for a value a qualified signing key then signs, chosen by an object
+    /// identifier the card supplied. It now comes from
+    /// `OperationContext.signingDigest`, which defaults to SHA-256 and cannot
+    /// name SHA-1 at all. See `SigningDigest`.
     static let hashChallenge: NativeOperation = { session, step, context in
         guard let handler = session.paceHandler else {
             throw CardError.paceNotSupported
@@ -79,6 +83,7 @@ public enum StandardNativeOperations {
         guard let challenge = context[source]?.textValue else {
             throw ProfileError.unresolvedVariable(source)
         }
-        context[step.into ?? ContextKey.hashedChallenge] = .bytes(try handler.hashChallenge(challenge))
+        let hashed = try handler.hashChallenge(challenge, digest: context.signingDigest)
+        context[step.into ?? ContextKey.hashedChallenge] = .bytes(hashed)
     }
 }

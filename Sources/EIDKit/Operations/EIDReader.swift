@@ -86,8 +86,9 @@ public final class EIDReader: Sendable {
     /// Signs `challenge` with the card's signing key.
     ///
     /// - Parameters:
-    ///   - challenge: the challenge text. It is hashed with the digest the
-    ///     negotiated PACE cipher implies, then signed.
+    ///   - challenge: the challenge text. The signature is over `digest` of its
+    ///     UTF-8 octets, exactly as passed: nothing is prepended and this
+    ///     library constructs no DigestInfo.
     ///   - pin: the PIN.
     ///   - can: the card access number, when the card requires one before the
     ///     PIN. The two PACE runs chain: the second travels inside the first.
@@ -97,14 +98,27 @@ public final class EIDReader: Sendable {
     ///     hard-coded RSA at both of its call sites, behind an enum whose raw
     ///     value was the card's key reference byte. A card that shipped
     ///     elliptic-curve keys would have failed with no diagnosis.
+    ///   - digest: what the signature is OVER, and it is a parameter for the
+    ///     same kind of reason `keyType` is.
+    ///
+    ///     THIS USED TO COME FROM THE CARD. The digest was derived from the PACE
+    ///     cipher through ICAO 9303-11 §9.7.1 — a KEY-DERIVATION rule, where
+    ///     SHA-1 is correct — and on the commonest configuration in the field
+    ///     that rule selects SHA-1. So a qualified signing key was signing a
+    ///     SHA-1 digest, chosen by an object identifier read out of
+    ///     EF.CardAccess, which is the untrusted peer. It defaults to SHA-256
+    ///     and `SigningDigest` has no SHA-1 case, so the floor is the type.
     public func signChallenge(challenge: String,
                               pin: String,
                               can: String? = nil,
-                              keyType: CardKeyType) async throws -> SignedChallenge {
-        var context = OperationContext(keyType: keyType, values: [
-            ContextKey.pin: .text(pin),
-            ContextKey.challenge: .text(challenge)
-        ])
+                              keyType: CardKeyType,
+                              digest: SigningDigest = .default) async throws -> SignedChallenge {
+        var context = OperationContext(keyType: keyType,
+                                       values: [
+                                           ContextKey.pin: .text(pin),
+                                           ContextKey.challenge: .text(challenge)
+                                       ],
+                                       signingDigest: digest)
         if let can {
             context[ContextKey.can] = .text(can)
         }

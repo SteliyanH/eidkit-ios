@@ -49,9 +49,25 @@ public struct OperationContext {
     /// Which key type signing steps should resolve `$keys.*.ref` against.
     public var keyType: CardKeyType
 
-    public init(keyType: CardKeyType, values: [String: RuntimeValue] = [:]) {
+    /// What the `hashChallenge` native operation hashes with.
+    ///
+    /// A TYPED FIELD BESIDE `keyType`, NOT A VALUE IN `values`, AND FOR THE SAME
+    /// REASON. Both are choices the CALLER makes about how the operation runs,
+    /// rather than data flowing through it, and neither is something a profile
+    /// may name. Putting the signing digest into `values` would make it a string
+    /// a profile could write, which is exactly the property `SigningDigest`
+    /// exists to remove.
+    ///
+    /// It defaults, so a caller that expresses no preference gets SHA-256 rather
+    /// than whatever the card's PACE cipher happened to imply.
+    public var signingDigest: SigningDigest
+
+    public init(keyType: CardKeyType,
+                values: [String: RuntimeValue] = [:],
+                signingDigest: SigningDigest = .default) {
         self.keyType = keyType
         self.values = values
+        self.signingDigest = signingDigest
     }
 
     public subscript(key: String) -> RuntimeValue? {

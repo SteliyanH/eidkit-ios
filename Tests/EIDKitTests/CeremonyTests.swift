@@ -180,23 +180,75 @@ struct CeremonyTests {
         #expect(everythingAfterIsProtected, "an exchange after the channel came up was unprotected")
         #expect(nothingBeforeIs, "an exchange before the channel came up was protected")
 
-        // ── THE SIGNED VALUE IS THE DIGEST THE NEGOTIATED CIPHER IMPLIES ──
+        // ── THE SIGNED VALUE IS THE DIGEST THE CALLER CHOSE ───────────────
         //
         // §2.4 row 4: the rule had two homes across the two platforms. The
-        // PERFORM SECURITY OPERATION's data field is recomputed here from the
-        // published derivation rather than read back out of the library, so a
-        // native operation that hashed with the wrong digest — or hashed the
-        // wrong thing — fails this.
+        // PERFORM SECURITY OPERATION's data field is recomputed here
+        // independently rather than read back out of the library, so a native
+        // operation that hashed with the wrong digest — or hashed the wrong
+        // thing — fails this.
+        //
+        // IT USED TO BE RECOMPUTED WITH THE KEY-DERIVATION RULE, WHICH IS THE
+        // DEFECT THIS TEST NOW GUARDS. ICAO 9303-11 §9.7.1 selects SHA-1 for
+        // this card's cipher, and the value below is what the negotiated cipher
+        // WOULD have implied — asserted to be different, so the two can never
+        // silently converge again.
         let generator = SecureMessagingSessionKeyGenerator()
-        let info = try #require(try cardAccess().paceInfo)
-        let digest = try generator.inferDigestAlgorithmFromCipherAlgorithmForKeyDerivation(
-            cipherAlg: try info.getCipherAlgorithm(),
-            keyLength: try info.getKeyLength())
-        let expectedHash = try generator.getHash(algo: digest, dataElements: [Data(challenge.utf8)])
+        let expectedHash = try generator.getHash(algo: SigningDigest.default.specName,
+                                                 dataElements: [Data(challenge.utf8)])
         let pso = try #require(exchanges.last, "the ceremony sent nothing")
         #expect(pso.plain.data == expectedHash, "the hashed challenge reached the card")
         #expect(pso.plain.le == slot.signatureLength,
                 "and it asked for a signature of the profile's length")
+
+        let info = try #require(try cardAccess().paceInfo)
+        let keyDerivationDigest = try generator.inferDigestAlgorithmFromCipherAlgorithmForKeyDerivation(
+            cipherAlg: try info.getCipherAlgorithm(),
+            keyLength: try info.getKeyLength())
+        let cardsChoice = try generator.getHash(algo: keyDerivationDigest,
+                                                dataElements: [Data(challenge.utf8)])
+        #expect(pso.plain.data != cardsChoice,
+                "the signing digest must not be the one the card's PACE cipher implies")
+    }
+
+    /// THE CALLER CHOOSES THE SIGNING DIGEST, AND THE CARD SEES THE CHOICE.
+    ///
+    /// The counterpart of the assertion above: `digest:` is not decoration on
+    /// the signature, it decides the octets PERFORM SECURITY OPERATION carries.
+    /// SHA-384 and SHA-512 produce different lengths as well as different
+    /// values, so a parameter that were quietly ignored could not pass this.
+    @Test
+    func theCallerChoosesWhatTheCardSigns() async throws {
+        let profile = try profile()
+        let generator = SecureMessagingSessionKeyGenerator()
+        for digest in SigningDigest.allCases {
+            let card = try card(profile)
+            let reader = EIDReader(profile: profile, connection: DirectCardConnection(transport: card))
+            _ = try await reader.signChallenge(challenge: challenge,
+                                               pin: personalIdentificationNumber,
+                                               can: nil,
+                                               keyType: .rsa,
+                                               digest: digest)
+            let expected = try generator.getHash(algo: digest.specName,
+                                                 dataElements: [Data(challenge.utf8)])
+            let pso = try #require(card.exchanges.last)
+            #expect(pso.plain.data == expected, "\(digest) did not reach the card")
+        }
+    }
+
+    /// AND SHA-1 CANNOT BE ASKED FOR AT ALL.
+    ///
+    /// The floor is the TYPE and not a runtime rejection, so this is what there
+    /// is to assert: no case of `SigningDigest` names it, and every case that
+    /// exists resolves to a real digest.
+    @Test
+    func theSigningDigestHasNoSHA1Case() throws {
+        #expect(SigningDigest.allCases.map(\.rawValue) == ["sha256", "sha384", "sha512"])
+        #expect(SigningDigest.default == .sha256)
+        for digest in SigningDigest.allCases {
+            #expect(HashAlgorithm(specName: digest.specName) == digest.hashAlgorithm)
+            #expect(digest.hashAlgorithm != .sha1)
+        }
     }
 
     /// WITHOUT A CARD ACCESS NUMBER THE OPTIONAL STEP IS SKIPPED, AND THE REST
