@@ -43,7 +43,7 @@ in the consuming application's own repository.
 ## Installation
 
 ```swift
-.package(url: "https://github.com/<owner>/eidkit-ios.git", from: "0.1.0")
+.package(url: "https://github.com/SteliyanH/eidkit-ios.git", from: "0.1.0")
 ```
 
 iOS 16.4 or later. Pulls **OpenSSL** (binary, for Brainpool curves) and

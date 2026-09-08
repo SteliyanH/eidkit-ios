@@ -62,6 +62,20 @@ rename across two repositories and every application that consumes them.
    they are identical by definition, not by convention.
 5. **Where a platform difference is unavoidable it is recorded below**, with the
    reason. There are exactly five.
+6. **THE PUBLISHING COORDINATES ARE SETTLED, AND THEY ARE PART OF THE PUBLIC
+   API.** Kotlin package `io.github.steliyanh.eidkit`; Maven group
+   `io.github.steliyanh`; Swift package `github.com/SteliyanH/eidkit-ios`;
+   shared-artefact `$id` host `raw.githubusercontent.com/SteliyanH/`. **What
+   settled them, 2026-09-08:** the `io.github.<org>` convention resolves to the
+   account whose ownership can be PROVEN when publishing, and that account is
+   the personal `github.com/SteliyanH`. The previous coordinates named an
+   `eidkit` GitHub organisation that had been inferred from a schema `$id` and
+   **is not owned**, so every coordinate derived from it was unprovable. `eidkit`
+   survives as the trailing package segment and as the module names
+   `eidkit-core` / `eidkit-android`: there it is the library's NAME, not a claim
+   of ownership. A package name is an `import` in every consumer, so this was
+   done before either repository had ever been published, when it cost nothing;
+   after publication it would have cost every consumer a rewrite.
 
 ### What the Kotlin twin must mirror, in one list
 

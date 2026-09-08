@@ -3,7 +3,7 @@
 //  EIDKitTests
 //
 //  PORTED FROM THE ANDROID TWIN, 2026-09-07, file
-//  eidkit-core/src/test/kotlin/io/github/eidkit/CeremonyTest.kt. The twin found
+//  eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/CeremonyTest.kt. The twin found
 //  the gap in its own reference and wrote the test first; this is the mirror
 //  running back the other way.
 //

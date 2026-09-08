@@ -15,7 +15,7 @@
 //  decorator chain with secure messaging inside it.
 //
 //  PORTED FROM THE ANDROID TWIN, 2026-09-07, file
-//  eidkit-core/src/test/kotlin/io/github/eidkit/SimulatedCard.kt. The twin wrote
+//  eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/SimulatedCard.kt. The twin wrote
 //  it first; this is the mirror running in the direction nobody planned for.
 //
 //  ## IT IS A PEER, NOT A SCRIPT

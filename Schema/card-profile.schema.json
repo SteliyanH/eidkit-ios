@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/eidkit/eidkit-ios/main/Schema/card-profile.schema.json",
+  "$id": "https://raw.githubusercontent.com/SteliyanH/eidkit-ios/main/Schema/card-profile.schema.json",
   "title": "EIDKit card profile",
   "description": "Describes one smart card to the EIDKit engine. THE LIBRARY SHIPS NO REAL PROFILE AND NEVER FETCHES ONE: a profile lives in the consuming application's own repository and is handed to the library at initialisation. Every example value in this file is INVENTED and corresponds to no real card. Treat a profile as code for review purposes — one that redirects which file a certificate is read from is security-relevant.",
   "type": "object",
