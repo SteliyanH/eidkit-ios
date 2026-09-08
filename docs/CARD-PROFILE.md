@@ -287,11 +287,11 @@ language eventually failed to hold.
 |---|---|---|
 | `select` | `file` | Sends SELECT for that file, in the mode the file declares, selecting its `under` parent first if it has one. |
 | `readBinary` | `file`, `into` | Selects the file — or every member of the group, in order — reads it, and stores the octets in the context under `into`. |
-| `mse` | `p1`, `p2`, `keyRef` | Sends MANAGE SECURITY ENVIRONMENT with the resolved reference wrapped in the control-reference data object the standard defines. |
+| `mse` | `p1`, `p2`, `keyRef` | Sends MANAGE SECURITY ENVIRONMENT with the resolved reference wrapped in the control-reference data object the standard defines. **The library cannot say whether this writes**: the mode is chosen by `p1`, which you supply. |
 | `generalAuthenticate` | `data` | Sends GENERAL AUTHENTICATE with the resolved data, and stores the answer under `into` if one is named. Rarely written by hand: the PACE ceremony sends its own. |
 | `verify` | `credential` | Sends VERIFY with that credential's reference, and the value the context holds under the credential's own name. |
-| `changeReferenceData` | `p1`, `p2`, `data` | Sends CHANGE REFERENCE DATA. **This is the only kind that WRITES**, and it is what a caller's pre-write check is placed in front of. |
-| `pso` | `p1`, `p2`, `data` | Sends PERFORM SECURITY OPERATION and stores the answer under `into` if one is named. This is how a signature is obtained. |
+| `changeReferenceData` | `p1`, `p2`, `data` | Sends CHANGE REFERENCE DATA. **This is the only kind the library KNOWS writes**, whatever parameters it is given. It is not the only kind a pre-write check stands in front of — see below. |
+| `pso` | `p1`, `p2`, `data` | Sends PERFORM SECURITY OPERATION and stores the answer under `into` if one is named. This is how a signature is obtained. **The library cannot say whether this writes, and cannot say what it computes**: `p1` and `p2` name the operation and they are yours. |
 | `native` | `native` | Runs code registered under that name. The library registers three: `parseCardAccess`, `pace` and `hashChallenge`. |
 
 Optional on any step: `into`, `wholeFile`, `le`, `expectSw`, `onSw`.
@@ -341,8 +341,8 @@ Five names are special. Everything else a profile defines is reachable through
 | Operation | The library's contract with it |
 |---|---|
 | `establishSession` | **Run first, before every other operation, always.** This is where the card's security parameters are read, the engine is prepared, and the secure channel comes up. A profile without it cannot do anything, and the failure arrives at the call rather than with a card held against the phone. |
-| `signChallenge` | **Must hash the challenge and then sign what it hashed, and the load refuses it otherwise.** One `native` `hashChallenge` step, hashing `challenge`; no other step anywhere in the list may write the key that step produces, before it or after it; every `pso` must send that key by reference; and the step that writes `signedChallenge` must itself be a `pso`, sending that key, standing after the hash step. There must be one — an operation that hashes and returns nothing is refused too. Whatever it leaves under `certificate` and `certificateChain` is returned alongside the signature and is NOT bound this way. |
-| `readCertificateChain` | Must leave the certificate under `certificate`; a chain, if it reads one, under `certificateChain`. |
+| `signChallenge` | **Must hash the challenge and then sign what it hashed, and the load refuses it otherwise.** One `native` `hashChallenge` step, hashing `challenge`; no other step anywhere in the list may write the key that step produces, before it or after it; every `pso` must send that key by reference; and the step that writes `signedChallenge` must itself be a `pso`, sending that key, standing after the hash step. There must be one — an operation that hashes and returns nothing is refused too. **And the value is checked again when it is handed back**, from what actually ran; see "What the library checks when it hands a value back" below. Whatever it leaves under `certificate` and `certificateChain` is returned alongside the signature. |
+| `readCertificateChain` | Must leave the certificate under `certificate`; a chain, if it reads one, under `certificateChain`. Both must have been READ OFF THE CARD, which is checked when they are handed back. |
 | `changePin` | Must contain at least one `changeReferenceData` step. |
 | `unblockCard` | Same, and the replacement value is the caller's — the library writes no fixed value of its own. One predecessor did, so every unblocked card in the field ended up sharing a PIN. |
 
@@ -356,23 +356,74 @@ operation's `requires`.
 
 ### The pre-write check, and what a profile owes it
 
-Both convenience methods that write — and `run` — accept an optional check that
-the library calls **once, inside the card session, immediately before the first
-`changeReferenceData` step**, handing it a snapshot of the operation context.
-Throwing from it abandons the operation with that error unchanged and **the write
-is never sent**.
+**Every** convenience method — and `run` — accepts an optional check that the
+library calls **once, inside the card session, immediately before the first step
+this library cannot promise leaves the card as it found it**, handing it a
+snapshot of the operation context. Throwing from it abandons the operation with
+that error unchanged and **that step is never dispatched**: it is not that the
+command fails, it is that the command is never encoded and never reaches the
+card.
+
+**THIS PARAGRAPH USED TO SAY "IMMEDIATELY BEFORE THE FIRST `changeReferenceData`
+STEP", AND THAT IS NO LONGER THE PREDICATE.** It fires before the first step
+whose effect on retained card state the library cannot vouch for, which is a
+known write **or** a step whose mode you choose:
+
+| Step kind | What the library knows |
+|---|---|
+| `select`, `readBinary`, `generalAuthenticate`, `verify` | It cannot mutate. The library builds the whole command header and no parameter you supply changes what the instruction is for. |
+| `changeReferenceData` | It mutates. It exists in order to replace data the card keeps. |
+| `mse`, `pso` | **You decide, and the library cannot.** Both instructions admit modes whose effect on retained state differs, and the mode is chosen by parameters you write. |
+| `native` | **The host decides.** It is code the host registered under a name you wrote. The library cannot see inside it and does not own it; a host that registers a native operation that writes owns the check itself. |
+
+So a `signChallenge` that reaches `mse` and `pso` — which every real signing
+ceremony does — now gets a barrier, where before it was told there was nothing to
+guard. Nothing moved for `changePin` and `unblockCard`: their other steps are all
+decidably inert, so the check fires exactly where it always did.
 
 That is what makes "read the certificate, compare an identifier in it against the
 signed-in user, and abort if they do not match" expressible. **For it to have
-anything to look at, the profile must read that certificate BEFORE it writes** —
-which is why the template's `changePin` and `unblockCard` both read the
-holder's certificate as their first card-touching step. A profile that writes
+anything to look at, the profile must read that certificate BEFORE the step it
+guards** — which is why the template's `changePin` and `unblockCard` both read
+the holder's certificate as their first card-touching step. A profile that writes
 without reading first is not wrong, but a check placed in front of it will find an
 empty context, and the caller will have to decide what that means.
 
-Supplying a check for an operation that contains no `changeReferenceData` step is
-refused **before the connection is taken**, by name. A check that silently never
-fires is worse than no check at all.
+Supplying a check for an operation in which **every** step is one the library can
+vouch for is refused **before the connection is taken**, by name. A check that
+silently never fires is worse than no check at all. For a
+`readCertificateChain` that genuinely is nothing but reads, that refusal is the
+right answer rather than an awkward one: you are being told, truthfully and
+before the card is reached, that there was nothing here to stop.
+
+### What the library checks when it hands a value back
+
+The load-time rules above are decided from your profile alone, before a card is
+reached. They are not the whole of it, because some of what the interpreter does
+is not visible in a step list: the key a step writes when it declares no `into`,
+which entry a dotted name resolves against, and what a `pso` you parameterised
+actually computed. **So `signChallenge` and `readCertificateChain` also check,
+at the moment they return, where the value they are about to hand back came
+from.** The library records the origin of every value as it produces it, and the
+two methods read it back:
+
+* `signChallenge` returns only octets that are **the card's answer to a `pso`
+  whose data field was the library's own digest, taken with the algorithm the
+  caller chose, of the challenge the caller supplied** — and only when **exactly
+  one** such answer was kept during the operation. Two kept answers to the same
+  digest make it a guess which one is the signature, and the library will not
+  guess. A `pso` whose answer you discard — no `into` — is not counted, so a
+  ceremony that sends the digest to the card twice and keeps one answer is fine.
+* `readCertificateChain` returns only octets **read out of a card file**, and
+  `signChallenge` applies the same rule to whatever it finds under `certificate`
+  and `certificateChain` — with absence permitted there, because a signing
+  profile need not read either.
+
+What this does **not** claim: that a signature verifies, or that your `p1` and
+`p2` named a signing operation. Neither is knowledge this library holds. If your
+card's signing ceremony cannot be expressed in this shape, write an operation
+under a name of your own and run it through `EIDReader.run`, where the library
+makes no promise about what comes back and the question is yours.
 
 ---
 

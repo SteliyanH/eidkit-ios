@@ -355,15 +355,72 @@ method returns must be the signing command, must send this library's own digest
 of the challenge, and must run after that digest is computed. The sentence in
 README is refused at load rather than hoped for.
 
-**What it still does not bind is which operation the profile asks the card to
+### And then a load-time rule was the wrong shape, five times running
+
+**THAT REFUSAL WAS REWRITTEN FIVE TIMES, AND EVERY VERSION WAS CORRECT AND
+INCOMPLETE.** It saw only `establishSession`; then only `changeReferenceData`
+counted as a write; then four conditions bound the INSTRUMENTS and left the
+output free; then ordering was free; then it compared the DECLARED `into`. Each
+fix answered exactly what the previous review found, and each was evaded by
+something one layer deeper.
+
+The pattern is worth naming, because it is not a story about carelessness. **A
+rule read out of a profile is a PREDICTION about what the interpreter will do,
+and the interpreter has semantics a profile cannot show:**
+
+* the key a step writes is `step.into ?? ContextKey.hashedChallenge`, so a second
+  `hashChallenge` with no `into` writes the digest key while a scan comparing
+  declared keys compares `nil`. With `credential: "pin"` the card signs the
+  HOLDER'S PIN and the host is handed it as a signature — an offline
+  PIN-guessing oracle;
+* a dotted reference resolves against PROFILE METADATA before the operation
+  context, so a digest key spelled `keys.signing.ref` makes every name in the
+  profile agree while the signing command is sent a key reference byte;
+* `pso` P1/P2 are the profile's, so two PERFORM SECURITY OPERATIONs over the same
+  digest satisfy every rule and the wrong one's answer comes back.
+
+### So the sixth answer is not a sixth rule
+
+**The property is checked where it is a fact: at the moment the value is handed
+back.** Every value in an operation context is stamped, by the code that produced
+it, with where it came from — the branch that read the file, sent the command, or
+resolved the reference. `signChallenge` returns only the card's answer to a
+signing command carrying this library's own digest, taken with the algorithm the
+caller chose, of the challenge the caller supplied, and only when exactly one such
+answer was kept during the operation. `readCertificateChain` returns only octets
+read out of a card file.
+
+This is not a new mechanism. Transcript redaction already works this way: the
+layer that KNOWS a value is a credential says so, and the recorder blanks anything
+carrying it. This is the same idea travelling the other way.
+
+**The stamp is not in the value, and that is the whole of why a profile cannot
+forge one.** A profile can decide what a context entry CONTAINS; the stamp lives
+beside the value, in a map only the library writes, in a closed vocabulary no
+profile field can name. Host code reaches one write — the public subscript — and
+it records the host operation by name, which `signChallenge` refuses.
+
+**THE LOAD-TIME REFUSALS STAY.** They fail earlier, they fail more cheaply, they
+fail without a card, and they stop the ceremony being RUN at all. The return-time
+check cannot un-ask a card that has already answered; what it stops is the result
+being BELIEVED. Neither is the other's replacement.
+
+**What is still not bound is which operation the profile asks the card to
 perform.** The parameter bytes come from the profile, and this library will not
 read meaning into a card's parameter bytes — that is the same boundary it holds
-everywhere else. The value sent is bound; the instruction it is sent with is the
-profile's.
+everywhere else. What the return-time check adds is a refusal to GUESS: two kept
+card answers to one digest make it undecidable which is the signature, so it
+throws rather than picking. A single signing command with whatever parameters the
+profile likes is still accepted, and that is the honest floor — the chain of
+custody of the octets, not a pretence of card semantics. Nor is it a claim that a
+signature VERIFIES: this library holds no public key and performs no
+verification.
 
 [`CARD-PROFILE.md`](CARD-PROFILE.md) documents the vocabulary and the shape each
 standard operation must have; `Sources/EIDKit/Profile/ProfileRefusals.swift`
-states each refusal and what it is for.
+states each refusal and what it is for, and
+`Sources/EIDKit/Profile/ValueProvenance.swift` states the return-time check and
+the argument that its stamp cannot be forged from a profile.
 
 ---
 

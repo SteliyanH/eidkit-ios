@@ -37,14 +37,24 @@ prepended, this library constructs no DigestInfo, and no encoding is applied to
 the challenge first — your verifier must compute the same digest over the same
 octets.
 
-**That is a checked claim, not a goal.** The step list is written by the
-PROFILE, so the loader binds the output: the step producing the value you get
-back must be the signing command, must send this library's own digest of the
-challenge, and must run after that digest is computed. A profile that hashes
-afterwards, or returns bytes read off a card file, is refused at load.
+**That is a checked claim, not a goal, and it is now checked TWICE.** The step
+list is written by the PROFILE, so the loader binds the output: the step
+producing the value you get back must be the signing command, must send this
+library's own digest of the challenge, and must run after that digest is
+computed. A profile that hashes afterwards, or returns bytes read off a card
+file, is refused at load.
+
+**And the value is checked again at the moment it is handed back**, because some
+of what the interpreter does is not visible in a step list — the key a step
+writes when it declares none, which entry a dotted name resolves against, and
+what a `pso` you parameterised actually computed. Every value carries a record of
+where it came from, and `signChallenge` returns only the card's answer to a
+signing command that was sent this library's digest of YOUR challenge, taken with
+the digest YOU chose, and only when exactly one such answer was kept. It does not
+claim your signature verifies, and it does not claim to read a card's command
+parameters; it establishes where the octets came from.
 [`docs/ENGINEERING-DECISIONS.md`](docs/ENGINEERING-DECISIONS.md) §11 has the
-three profiles that argument exists to reject, and the one thing it still does
-not bind.
+profiles that argument exists to reject, and what it still does not bind.
 
 **SHA-256 is the floor, and the floor is the TYPE rather than a check.**
 `SigningDigest` has three cases — `sha256` (the default), `sha384`, `sha512` —

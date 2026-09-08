@@ -966,6 +966,95 @@ CLASS FILE, because no test that read the source could tell the two apart.
 **`CardProfileLoader.of` IS NOT API AND IS NOT MIRRORED.** It exists only because
 Kotlin needed it; iOS has no equivalent and must not grow one.
 
+#### 4.5 THE RETURN-TIME PROVENANCE CHECK — WHAT THE LOAD CANNOT SEE
+
+`ValueProvenance` (`ValueProvenance.swift`, `ValueProvenance.kt`). **Seven
+origins, identical on both platforms**, spelled as enum cases on iOS and sealed
+subclasses on Kotlin, which is the same difference `ProfileError` already
+carries: `callerSupplied(String)`, `cardFileContents`, `profileMetadata(String)`,
+`librarysDigest(of:using:)`, `cardResponse(to:sentBy:)`, `hostOperation(String)`,
+`unattributed`. Pinned by `MirroredNamesTest` on Android — MEMBERSHIP as well as
+spelling, because the vocabulary being CLOSED is half of why a profile cannot
+forge one — and the `summary` strings a host reads are pinned on both sides,
+byte for byte, so a diagnosis is not debugged twice.
+
+**WHY IT EXISTS, AND IT IS NOT A SIXTH RULE ABOUT STEP LISTS.** §4.2's refusals
+are correct and are kept. They are also PREDICTIONS made by reading a profile,
+and the interpreter has semantics a profile cannot show:
+
+  * `step.into ?? ContextKey.hashedChallenge` — the key a step WRITES is not the
+    key a step DECLARES. A second `hashChallenge` with `credential: "pin"` and no
+    `into` writes the digest key implicitly, and a scan comparing declared keys
+    compares `nil` and passes. The card then signs the HOLDER'S PIN and the host
+    receives it as its signature: an offline PIN-guessing oracle;
+  * dotted-name resolution consults PROFILE METADATA before the operation
+    context, so a digest key spelled `keys.signing.ref` makes every name in the
+    profile match while the signing command is sent a key reference byte;
+  * `pso` P1/P2 are the profile's, so a step list may hold two PERFORM SECURITY
+    OPERATIONs over the same digest and return the wrong one's answer.
+
+**THE MECHANISM IS THE ONE §1.2 ALREADY USES, IN THE OTHER DIRECTION.** Transcript
+redaction works because the layer that KNOWS a value is a credential says so.
+Here the layer that KNOWS where a value came from — the interpreter branch that
+read the file, sent the command or resolved the reference — says so, and the
+boundary that makes a promise reads it back.
+
+**WHY THE STAMP CANNOT BE FORGED FROM A PROFILE, IN FOUR PARTS.**
+
+  1. **It is not in the value.** `RuntimeValue` carries no provenance, so no
+     octets a profile can arrange for carry a tag. The stamp lives in a parallel
+     map on `OperationContext`, keyed by the same name.
+  2. **No profile field names one.** No step field, no schema property and no
+     JSON value spells any case. A profile chooses which BRANCH runs; it never
+     chooses what that branch records.
+  3. **Every branch records what it actually did**, including which of the two
+     resolution sources answered — which is what makes a dotted alias visible.
+  4. **Host code cannot reach the stamp.** The public subscript is the only write
+     available outside the module and it records `hostOperation` inside a
+     `native` step, `callerSupplied` outside one. A host may produce any value;
+     it cannot produce one that claims to have come off a card.
+
+**WHAT `signChallenge` RETURNS.** The card's answer to a `pso` whose data field
+was the library's own digest, taken with the algorithm the CALLER chose, of the
+challenge the CALLER supplied — and **exactly one** such answer kept during the
+operation. The uniqueness clause is the answer to the `pso` finding and is stated
+as a refusal to guess rather than as a claim about P1/P2: with two kept answers
+to one digest, WHICH one is the signature is not decidable by anything this
+library holds. A `pso` whose answer is discarded is not counted, so a ceremony
+that sends the digest twice and keeps one answer still loads and still runs.
+
+**`readCertificateChain` IS COVERED BY THE SAME MECHANISM AND IT COST ONE CALL.**
+It had the same unbound-output shape at lower stakes — its documentation says it
+reads the certificate off the card, and it returned whatever the profile left
+under that key, which a `pso`, a `generalAuthenticate` or host code could equally
+have written. It now returns only `cardFileContents`, and `signChallenge` applies
+the same rule to the certificate and chain it carries alongside, with ABSENCE
+permitted there because a signing profile need not read either.
+
+**WHAT IT DOES NOT CLAIM**, on either platform: that a signature verifies — the
+library holds no public key and does no verification — or that P1 and P2 named a
+signing operation. Both are outside what this library knows, and the honest floor
+is the chain of custody rather than a pretence of card semantics.
+
+**WHAT A HOST SEES.** `ProfileError.unprovenReturnValue(key:required:found:)` /
+`ProfileError.UnprovenReturnValue(key, required, found)` — a fourteenth case on
+iOS and its mirror on Android. Both operands are SHAPES and never octets, so the
+message is safe in a host's log. **It cannot un-ask the card**: by the time it
+throws, the card has already done whatever the profile told it to. That is the
+correct division of labour and it is why §4.2 stays — the load refusal stops the
+ceremony being run at all, and this stops its result being believed.
+
+**COST.** One dictionary write per context write, one enum comparison and one
+filter over the kept answers at return. Nothing is added to the wire, no exchange
+is added or removed, and no assertion in any pre-existing test changed.
+
+`RuntimeProvenanceTests` / `RuntimeProvenanceTest` is eight tests on each side,
+every one executed END TO END against the simulated card. **Each carries its own
+control**: the same attack, the same profile and the same card, run once through
+`run(operationNamed:)` — which makes no promise, and is exactly what
+`signChallenge` did before — where it must yield the attacker's octets, and once
+through `signChallenge`, where it must throw.
+
 #### 4.3 `CardMutation` — WHAT THE LIBRARY KNOWS ABOUT A STEP, AND WHO KNOWS THE REST
 
 Cases, identical on both platforms: `none`, `writes`, `profileDecided`,
