@@ -126,11 +126,11 @@ is a NEW finding with evidence attached, and it is handled then -- in both
 repositories, in one review, like every other cross-repository change.
 
 THIS SECTION IS IDENTICAL IN BOTH NOTICE FILES, AND THAT IS THE SECOND HALF OF
-THE CORRECTION. The two used to disagree with each other: the Android NOTICE
-declared the question open and blocking and stated that it was "recorded in both
-repositories", while the iOS NOTICE did not mention it at all and an iOS
-architecture note recorded the framing as withdrawn. A record that exists in one
+THE CORRECTION. The two used to disagree with each other, with one repository
+declaring the question open and blocking and asserting that the record was held
+in both, while the other did not mention it at all. A record that exists in one
 repository while a second repository asserts it exists in both is not a record.
+Any change to this section is a change to both files in one review.
 
 
 Dependencies
