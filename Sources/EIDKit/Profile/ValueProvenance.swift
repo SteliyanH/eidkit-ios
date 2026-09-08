@@ -59,11 +59,41 @@
 //     reference that resolves against profile metadata is recorded as profile
 //     metadata even when a context entry of the same spelling exists, because
 //     the recording is made by the resolver from the branch it took.
-//  4. **HOST CODE CANNOT REACH THE STAMP.** `OperationContext`'s public
-//     subscript is the only write available outside this module, and it stamps
+//  4. **HOST CODE CANNOT NAME A STAMP.** `OperationContext`'s public subscript
+//     is the only write available outside this module, and it stamps
 //     `hostOperation` while a `native` step is running and `callerSupplied`
-//     otherwise. A host may produce any value it likes; it cannot produce a
-//     value that claims to have come off a card.
+//     otherwise. A host may produce any value it likes; there is no spelling
+//     available to it that says the value came off a card.
+//
+//  ## PART 4 IS NOT WORTH THE SAME ON BOTH PLATFORMS, AND SAYING SO IS THE POINT
+//
+//  HERE IT IS AN ISOLATION FACT. `internal` on `record(_:_:from:)`,
+//  `snapshot()` and `currentStepAttribution` is enforced by the compiler at the
+//  module boundary, so the forging sequence — set an attribution, then record —
+//  is INEXPRESSIBLE outside `EIDKit`. There is no mangled-name back door,
+//  because Swift has no mangled-name back door.
+//
+//  ON THE TWIN IT IS NOT. Kotlin compiles an `internal` member to a PUBLIC JVM
+//  method with a mangled name, so `record$eidkit_android_eidkit_core` was
+//  callable from Java source in the same process with no reflection at all. The
+//  twin now carries `@JvmSynthetic` on those members, which restores the
+//  Java-SOURCE half of the property and nothing else — reflection and
+//  hand-written bytecode still reach them, as they do for anything on that
+//  platform. `ValueProvenance.kt`'s header states the residual in full and this
+//  file does not restate it.
+//
+//  WHY THIS PARAGRAPH IS IN THE iOS FILE AT ALL: because the two headers are
+//  read as one argument, and a reader who checks part 4 here and assumes it
+//  transfers would be assuming exactly the thing that was not true. The
+//  MECHANISM is mirrored; this one property of it is not, and the difference is
+//  the platform's rather than the design's.
+//
+//  What the mechanism defends against on BOTH platforms is a hostile or careless
+//  PROFILE — untrusted data the host ships — and parts 1 to 3 hold there with no
+//  help from visibility. Part 4 keeps honest host code from accidentally
+//  claiming a card origin. Neither platform defends against host code that has
+//  decided to lie, and in-process forgery deceives only the host's own
+//  downstream callers, who rely on the card's signature rather than on this tag.
 //
 //  ## WHAT IT DOES NOT ESTABLISH, SAID BEFORE ANYBODY ASKS
 //
