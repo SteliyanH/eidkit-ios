@@ -115,6 +115,58 @@ struct TransportWrapperTests {
         #expect(wrapper.isEstablished)
     }
 
+    /// TWO OVERLAPPING EXCHANGES ARE REFUSED, AND THE REFUSAL IS THIS CLASS'S.
+    ///
+    /// This is the finding two audits disagreed about, settled. The lock only
+    /// ever guarded the RETRIEVAL of the `SecureMessaging` reference; `protect`
+    /// and `unprotect` then mutated its send sequence counter — a `var` of a
+    /// Swift `Array` — outside it. On a type declared `@unchecked Sendable`,
+    /// whose initialiser and `transceive` are both public, that is a data race
+    /// a host can reach without going anywhere near `DirectCardConnection`.
+    ///
+    /// Against the previous commit the second call returns a response and this
+    /// test fails with "an error was expected but none was thrown".
+    @Test
+    func aSecondOverlappingExchangeIsRefusedRatherThanRaced() async throws {
+        let base = FirstExchangeBlocksTransport()
+        let wrapper = SecureMessagingWrapper(base: base)
+        wrapper.install(SecureMessaging(algorithm: .aes,
+                                        ksenc: [UInt8](repeating: 0x11, count: 16),
+                                        ksmac: [UInt8](repeating: 0x22, count: 16),
+                                        ssc: SecureMessaging.zeroedCounter(for: .aes)))
+
+        let command = CommandAPDU(cla: 0x00, ins: 0xA4, p1: 0x00, p2: 0x0C)
+        async let held: ResponseAPDU = wrapper.transceive(command)
+        await base.waitUntilFirstExchangeIsInFlight()
+
+        let error = await #expect(throws: TransportError.self) {
+            _ = try await wrapper.transceive(command)
+        }
+        #expect(error == .sessionAlreadyInProgress)
+        // The refused command never reached the link.
+        #expect(base.exchanges == 1)
+
+        base.releaseFirstExchange()
+        // The held exchange fails on its own terms — the blocking transport
+        // answers with an unprotected response, which `unprotect` rightly
+        // refuses — and that is not what this test is about.
+        _ = try? await held
+    }
+
+    /// And the exclusion is an EXCLUSION, not a latch: once the exchange it held
+    /// is over, the next one is accepted.
+    @Test
+    func theExclusionIsReleasedWhenTheExchangeEnds() async throws {
+        let raw = ScriptedCardTransport(script: [
+            .init(response: success([0x01])),
+            .init(response: success([0x02]))
+        ])
+        let wrapper = SecureMessagingWrapper(base: raw)
+        _ = try await wrapper.transceive(CommandAPDU(cla: 0x00, ins: 0xA4, p1: 0x00, p2: 0x0C))
+        _ = try await wrapper.transceive(CommandAPDU(cla: 0x00, ins: 0xA4, p1: 0x00, p2: 0x0C))
+        #expect(raw.sent.count == 2)
+    }
+
     @Test
     func chainOrdersSecureMessagingOutsideGetResponse() async throws {
         // The source ran its 61xx loop against the raw link and unwrapped only

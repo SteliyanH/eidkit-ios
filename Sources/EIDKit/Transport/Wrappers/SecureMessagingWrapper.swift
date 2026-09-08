@@ -39,30 +39,49 @@ import Foundation
 /// What makes THIS safe, split into the two claims that are usually conflated:
 ///
 ///   1. **Memory safety of this class's own storage is guaranteed outright, by
-///      the lock.** The optional reference is read and written only inside
-///      `lock`, at all four sites (`isEstablished`, `install`, `remove`,
-///      `transceive`). No caller can observe a torn read of it, whatever they
-///      do. This claim rests on nothing but the code below.
-///   2. **Protocol safety of the SSC rests on the library's one-operation-at-a-
-///      time rule**, enforced by `DirectCardConnection`, which refuses a second
-///      concurrent `withTransport` with
-///      `TransportError.sessionAlreadyInProgress`. At most one `transceive` is
-///      ever in flight on a chain, so `protect` and `unprotect` are never
-///      re-entered. That rule exists because a card is a single-session
-///      device — it predates this annotation and would be required without it.
+///      the lock.** The optional reference and the exchange flag are read and
+///      written only inside `lock`, at every site (`isEstablished`, `install`,
+///      `remove`, `transceive`). No caller can observe a torn read of either,
+///      whatever they do. This claim rests on nothing but the code below.
+///   2. **THE SECOND CLAIM RESTS ON THIS FILE NOW, AND IT USED TO REST ON
+///      ANOTHER TYPE.** It said the send sequence counter was well defined
+///      because `DirectCardConnection` refuses a second concurrent
+///      `withTransport`, and it named the residual hole in its own last
+///      paragraph: a caller who obtains the transport and fires two overlapping
+///      `transceive` calls breaks the counter. That was not a residual hole. It
+///      was the annotation being FALSE.
 ///
-/// The boundary is worth naming exactly: claim 2 covers the library's own use.
-/// A caller who obtains the transport inside a `withTransport` body and fires
-/// two overlapping `transceive` calls from it breaks the SSC. Nothing in this
-/// package does that, and no `Sendable` annotation, checked or not, would have
-/// stopped it.
+///      `protect` and `unprotect` mutate `SecureMessaging.ssc` — a `var` of a
+///      Swift `Array`, with a copy-on-write buffer and a reference count — and
+///      the lock above was released before either of them ran. Two overlapping
+///      calls are therefore an unsynchronised read-modify-write of that buffer:
+///      a DATA RACE, not merely a counter in an order nobody chose. And
+///      `@unchecked Sendable` on a PUBLIC type is a promise made to every
+///      caller, not to this package's own call graph. `init(base:)` and
+///      `transceive` are both public, so a host can build one of these and hand
+///      it to two tasks with no `DirectCardConnection` anywhere near it.
+///
+///      So the refusal lives HERE. The session is CLAIMED for the duration of
+///      the exchange and a second concurrent `transceive` is refused with
+///      `TransportError.sessionAlreadyInProgress` — the same refusal
+///      `DirectCardConnection` already makes, with the same meaning, moved to
+///      the type that needs it. Serialising into a queue was the alternative and
+///      is worse: it would ACCEPT two commands in an order nobody chose, which
+///      is the thing that breaks a card, with a lock around it.
+///
+/// `SecureMessaging` itself still does not claim shareability, and must not.
+/// That decision is unchanged and is what makes the assertion land here.
 public final class SecureMessagingWrapper: CardTransportWrapper, @unchecked Sendable {
     public let base: CardTransport
 
-    /// Guards the one mutable stored property. See the two claims above: this
-    /// lock is the whole of claim 1.
+    /// Guards both mutable stored properties. See the two claims above: this
+    /// lock is the whole of claim 1, and the first half of claim 2.
     private let lock = NSLock()
     private var secureMessaging: SecureMessaging?
+
+    /// Whether an exchange is in flight. NOT a convenience: it is the whole of
+    /// what makes the `@unchecked Sendable` above true rather than hopeful.
+    private var isExchanging = false
 
     public init(base: CardTransport) {
         self.base = base
@@ -85,14 +104,29 @@ public final class SecureMessagingWrapper: CardTransportWrapper, @unchecked Send
         lock.withLock { secureMessaging = nil }
     }
 
+    /// - Throws: `TransportError.sessionAlreadyInProgress` when another
+    ///   exchange is in flight on this wrapper. A card is a single-session
+    ///   device and the counter is a single sequence; there is no correct second
+    ///   answer to give a concurrent caller, so it is refused rather than
+    ///   queued.
     public func transceive(_ command: CommandAPDU) async throws -> ResponseAPDU {
-        // Read once, then use. Identical to the `guard let` this replaced: the
-        // wrapper has always decided protected-or-not from a single read, and a
-        // command must be unprotected by the same channel that protected it.
-        // Holding the lock across the `await` is not an option and would not be
-        // an improvement — see claim 2 above for what actually keeps the SSC in
-        // step.
-        guard let secureMessaging = lock.withLock({ self.secureMessaging }) else {
+        // CLAIM THE EXCHANGE AND READ THE SESSION AS ONE STEP. Holding the lock
+        // across the `await` is not an option — it would block a thread on a
+        // card — so exclusion is a FLAG taken under the lock and released under
+        // it, which achieves what holding it would and costs nothing.
+        //
+        // The pass-through path is claimed too, deliberately. Before PACE there
+        // is no counter to break, but there is still one card and one link, and
+        // a rule that applies only sometimes is one a caller cannot reason
+        // about.
+        let claimed = try lock.withLock { () throws -> SecureMessaging? in
+            guard !isExchanging else { throw TransportError.sessionAlreadyInProgress }
+            isExchanging = true
+            return secureMessaging
+        }
+        defer { lock.withLock { isExchanging = false } }
+
+        guard let secureMessaging = claimed else {
             return try await base.transceive(command)
         }
         let protected = try secureMessaging.protect(apdu: command)

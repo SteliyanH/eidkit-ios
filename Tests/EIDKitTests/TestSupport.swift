@@ -84,6 +84,71 @@ final class ScriptedCardTransport: CardTransport {
     }
 }
 
+/// A transport whose FIRST exchange blocks until the test lets it go, and whose
+/// every later exchange returns at once.
+///
+/// It exists to hold one `transceive` open while a second is attempted, which is
+/// the only way to observe a concurrency rule rather than assert one in prose.
+///
+/// ONLY THE FIRST BLOCKS, AND THAT IS THE POINT. If every exchange blocked, a
+/// transport that WRONGLY accepted the second call would leave the test waiting
+/// forever, and a hanging test proves nothing about the thing it was written to
+/// catch. This way the wrong behaviour is a clean failure — a response where an
+/// error was expected — and the right behaviour is an immediate refusal.
+final class FirstExchangeBlocksTransport: CardTransport, @unchecked Sendable {
+    let capabilities = CardTransportCapabilities(maxCommandLength: 65535,
+                                                 maxResponseLength: 65536,
+                                                 supportsExtendedLength: true,
+                                                 isRemovable: false)
+
+    private let lock = NSLock()
+    private var exchangeCount = 0
+    private var release: CheckedContinuation<Void, Never>?
+    private var entered: CheckedContinuation<Void, Never>?
+    private var hasEntered = false
+
+    /// Returns once the first exchange is genuinely in flight inside the base.
+    func waitUntilFirstExchangeIsInFlight() async {
+        await withCheckedContinuation { continuation in
+            let alreadyIn: Bool = lock.withLock {
+                if hasEntered { return true }
+                entered = continuation
+                return false
+            }
+            if alreadyIn { continuation.resume() }
+        }
+    }
+
+    /// Lets the held exchange finish.
+    func releaseFirstExchange() {
+        let held = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+            defer { release = nil }
+            return release
+        }
+        held?.resume()
+    }
+
+    var exchanges: Int { lock.withLock { exchangeCount } }
+
+    func transceive(_ command: CommandAPDU) async throws -> ResponseAPDU {
+        let isFirst: Bool = lock.withLock {
+            exchangeCount += 1
+            return exchangeCount == 1
+        }
+        guard isFirst else { return success([]) }
+        await withCheckedContinuation { continuation in
+            let waiter = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+                release = continuation
+                hasEntered = true
+                defer { entered = nil }
+                return entered
+            }
+            waiter?.resume()
+        }
+        return success([])
+    }
+}
+
 /// Profile fixtures.
 ///
 /// EVERY VALUE HERE IS INVENTED. No fixture in this repository may be derived
