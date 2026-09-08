@@ -33,48 +33,28 @@ import Testing
 struct HostileProfileTests {
 
     // MARK: - Building a hostile profile without writing a card value
+    //
+    // The editing itself lives in `HostileProfile`, shared with
+    // `SignedValueProvenanceTests`, which attacks the same fixture from the
+    // other end. These forwarders exist so that a test in this file reads as
+    // `steps(root, ...)` rather than as a qualified call, which is how they
+    // read before the two suites were separated.
 
-    /// `Fixtures.exampleCard`, decoded, handed to `edit`, re-encoded.
-    ///
-    /// Structural rather than textual, so an attack is expressed as "move this
-    /// step there" instead of as a fragile string replacement, and so no test
-    /// below has to name a file identifier, a key reference or a command
-    /// parameter in order to describe an attack that uses one.
     private func hostile(_ edit: (inout [String: Any]) -> Void) throws -> Data {
-        var root = try JSONSerialization.jsonObject(
-            with: Data(Fixtures.exampleCard.utf8)
-        ) as? [String: Any] ?? [:]
-        edit(&root)
-        return try JSONSerialization.data(withJSONObject: root)
+        try HostileProfile.edited(edit)
     }
 
-    /// Reads one operation's step list out of a decoded profile.
     private func steps(_ root: [String: Any], _ operation: String) -> [[String: Any]] {
-        let operations = root["operations"] as? [String: Any] ?? [:]
-        let named = operations[operation] as? [String: Any] ?? [:]
-        return named["steps"] as? [[String: Any]] ?? []
+        HostileProfile.steps(root, operation)
     }
 
-    /// Writes one operation's step list back into a decoded profile.
-    private func setSteps(_ root: inout [String: Any], _ operation: String, _ steps: [[String: Any]]) {
-        var operations = root["operations"] as? [String: Any] ?? [:]
-        var named = operations[operation] as? [String: Any] ?? [:]
-        named["steps"] = steps
-        operations[operation] = named
-        root["operations"] = operations
+    private func setSteps(_ root: inout [String: Any], _ operation: String, _ list: [[String: Any]]) {
+        HostileProfile.setSteps(&root, operation, list)
     }
 
-    /// The load must fail, and it must fail with a path naming the fault.
     @discardableResult
     private func refusedPath(_ json: Data, sourceLocation: SourceLocation = #_sourceLocation) throws -> String {
-        let error = #expect(throws: ProfileError.self, sourceLocation: sourceLocation) {
-            try CardProfileLoader.load(data: json)
-        }
-        guard case .invalidValue(let path, _)? = error else {
-            Issue.record("expected a refusal, got \(String(describing: error))", sourceLocation: sourceLocation)
-            return ""
-        }
-        return path
+        try HostileProfile.refusedPath(json, sourceLocation: sourceLocation)
     }
 
     // MARK: - 1. A write in an operation the library says does not write

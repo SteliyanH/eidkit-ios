@@ -115,7 +115,8 @@ extension CardProfileLoader {
         }
     }
 
-    /// WHAT `signChallenge` SENDS TO BE SIGNED MUST BE WHAT THIS LIBRARY HASHED.
+    /// WHAT `signChallenge` HANDS BACK AS A SIGNATURE MUST BE WHAT THE CARD
+    /// SIGNED, OF WHAT THIS LIBRARY HASHED, OF WHAT THE CALLER SUPPLIED.
     ///
     /// ## THE FLOOR `SigningDigest` PUTS IN THE TYPE, ENFORCED AT THE BOUNDARY
     ///
@@ -130,17 +131,59 @@ extension CardProfileLoader {
     /// The type floor cannot see any of that, because it is a fact about the
     /// PROFILE and not about the parameter.
     ///
-    /// So the claim is checked where the claim is made: in the operation this
-    /// library NAMES `signChallenge` and documents as signing the caller's
-    /// challenge under the caller's digest. Four conditions, all decidable from
-    /// the profile alone:
+    /// ## THE DEFECT THIS CHECK WAS REWRITTEN TO CLOSE: IT BOUND THE INSTRUMENT
+    ///
+    /// The first version of this check asked four questions, and every one of
+    /// them was about the TOOLS the profile reached for rather than about the
+    /// VALUE the host receives. It established "there is a hash step, and every
+    /// `pso` sends its key" — which is not the claim above, and three profiles
+    /// satisfied it in full while breaking the claim completely. All three
+    /// LOADED against the version this replaces, and all three are now tests.
+    ///
+    ///   1. **ORDER-BLIND.** The overwrite scan started AFTER the hash step and
+    ///      the `pso` scan had no notion of position at all, so
+    ///      `readBinary into: hashedChallenge` … `pso data: $hashedChallenge` …
+    ///      `native hashChallenge` passed: the card signed CARD-FILE BYTES and
+    ///      the hash ran last, into a key nothing read again.
+    ///   2. **NO `pso` AT ALL.** Delete the signing command and condition four
+    ///      is vacuously true. `generalAuthenticate data: $pin into:
+    ///      signedChallenge` had the card compute over the HOLDER'S PIN and the
+    ///      host received the answer as its signature.
+    ///   3. **NO CARD OPERATION AT ALL.** `readBinary into: signedChallenge` —
+    ///      arbitrary bytes off a card file, returned as a signature.
+    ///
+    /// `StepInterpreter` lets `generalAuthenticate`, `pso` and `readBinary` all
+    /// write `into`, so the key the convenience METHOD reads back can be filled
+    /// by any of them. A rule that never mentions that key cannot bind it.
+    ///
+    /// ## SO THE RULE BINDS THE OUTPUT, AND IT IS ONE SENTENCE
+    ///
+    /// THE STEP THAT WRITES `ContextKey.signedChallenge` — the exact key
+    /// `EIDReader.signChallenge` reads its return value out of — IS A `pso`,
+    /// SENDING THIS LIBRARY'S OWN DIGEST OF THE CALLER'S CHALLENGE, AND IT RUNS
+    /// AFTER THAT DIGEST IS COMPUTED.
+    ///
+    /// Five conditions, all decidable from the profile alone:
     ///
     ///   1. the operation contains a `native` step naming `hashChallenge`;
     ///   2. that step hashes THE CHALLENGE — its source is the challenge key, so
     ///      a profile cannot redirect it at the PIN and have the card sign that;
-    ///   3. nothing later in the operation overwrites the key it wrote into;
-    ///   4. every `pso` step in the operation sends exactly that key, by
-    ///      reference — not a literal, not another name.
+    ///   3. NO OTHER STEP ANYWHERE IN THE LIST writes the key it produced —
+    ///      before it as well as after it, because a write BEFORE the hash is
+    ///      what the signing command actually reads when the hash runs late;
+    ///   4. no `pso` sends anything but that key, by reference — not a literal,
+    ///      not another name;
+    ///   5. exactly the steps that write `signedChallenge` are `pso` steps that
+    ///      send that key and stand after the hash step, and there is at least
+    ///      one of them.
+    ///
+    /// FOUR AND FIVE OVERLAP ON PURPOSE. Four is about every signing command in
+    /// the list; five is about the one value the caller is handed. Neither
+    /// implies the other — four is vacuous with no `pso` present, five says
+    /// nothing about a `pso` whose result is discarded — and the property only
+    /// holds while both are true. Redundancy between a rule about instruments
+    /// and a rule about outcomes is not duplication; it is the second one being
+    /// the one that matters.
     ///
     /// ## WHAT THIS DELIBERATELY REFUSES TO COVER
     ///
@@ -150,12 +193,20 @@ extension CardProfileLoader {
     /// this library makes NO claim about what is signed and the host owns the
     /// question. The floor exists because the convenience METHOD makes a promise;
     /// it does not follow the profile everywhere.
+    ///
+    /// A `native` step may not write `signedChallenge` either, and that is not a
+    /// retreat from `CardMutation.hostDefined`. This library does not claim to
+    /// know what host code DOES; it does claim, in `EIDReader.signChallenge`'s
+    /// own documentation, that what it returns came off the card as a signature.
+    /// Host code that produces one is welcome to — under an operation of the
+    /// host's own naming, where no such sentence is written.
     static func checkSignedValueIsTheHashedChallenge(_ profile: CardProfile) throws(ProfileError) {
         let name = StandardOperation.signChallenge
         guard let operation = profile.operations[name] else { return }
         let path = "operations.\(name)"
+        let steps = operation.steps
 
-        guard let hashIndex = operation.steps.firstIndex(where: {
+        guard let hashIndex = steps.firstIndex(where: {
             $0.kind == .native && $0.native == NativeOperationName.hashChallenge
         }) else {
             throw ProfileError.invalidValue(
@@ -164,7 +215,7 @@ extension CardProfileLoader {
                       + "not be one this library computed and the caller's chosen digest would mean nothing"
             )
         }
-        let hashStep = operation.steps[hashIndex]
+        let hashStep = steps[hashIndex]
 
         // The source key is the step's `credential` field when present, which is
         // how a profile names what to hash. It may only ever be the challenge.
@@ -178,20 +229,88 @@ extension CardProfileLoader {
         }
 
         let digestKey = hashStep.into ?? ContextKey.hashedChallenge
-        for (offset, step) in operation.steps[(hashIndex + 1)...].enumerated() where step.into == digestKey {
+
+        // 3. THE DIGEST HAS EXACTLY ONE PRODUCER, AND THE WHOLE LIST IS SCANNED.
+        // This used to start at `hashIndex + 1`, which reads the step list as if
+        // it ran in the order the check happens to walk it. A profile that wrote
+        // the key FIRST and hashed LAST satisfied that scan completely and had
+        // the card sign whatever the earlier step left there.
+        for (index, step) in steps.enumerated() where index != hashIndex && step.into == digestKey {
             throw ProfileError.invalidValue(
-                path: "\(path).steps[\(hashIndex + 1 + offset)].into",
+                path: "\(path).steps[\(index)].into",
                 reason: "'\(digestKey)' is what this library hashed and what the signing command must "
-                      + "send; a later step may not overwrite it"
+                      + "send, so the '\(NativeOperationName.hashChallenge)' step is the only step that "
+                      + "may write it — before that step as well as after it"
             )
         }
 
-        for (index, step) in operation.steps.enumerated() where step.kind == .pso {
+        // 4. NO SIGNING COMMAND SENDS ANYTHING ELSE.
+        for (index, step) in steps.enumerated() where step.kind == .pso {
             guard step.data == .reference(digestKey) else {
                 throw ProfileError.invalidValue(
                     path: "\(path).steps[\(index)].data",
                     reason: "the signing command must send '$\(digestKey)', which is what this library "
                           + "hashed with the digest the caller chose, and nothing else"
+                )
+            }
+        }
+
+        // 5. AND THE VALUE THE CALLER IS HANDED IS BOUND TO ITS PRODUCER.
+        // Conditions one to four describe the INSTRUMENTS. This one describes the
+        // OUTPUT: the key `EIDReader.signChallenge` reads its return value from.
+        try checkTheSignatureComesFromTheSigningCommand(steps,
+                                                        digestKey: digestKey,
+                                                        hashIndex: hashIndex,
+                                                        path: path)
+    }
+
+    /// The output half of `checkSignedValueIsTheHashedChallenge`, kept separate
+    /// because it is the half that is about the CALLER'S VALUE rather than about
+    /// the step list's furniture.
+    ///
+    /// `EIDReader.signChallenge` returns `context[ContextKey.signedChallenge]`
+    /// and nothing else. Whatever wrote that key IS the signature as far as every
+    /// host is concerned, so it is the thing a rule has to name.
+    private static func checkTheSignatureComesFromTheSigningCommand(
+        _ steps: [ProfileStep],
+        digestKey: String,
+        hashIndex: Int,
+        path: String
+    ) throws(ProfileError) {
+        let producers = steps.indices.filter { steps[$0].into == ContextKey.signedChallenge }
+        guard !producers.isEmpty else {
+            throw ProfileError.invalidValue(
+                path: "\(path).steps",
+                reason: "no step writes '\(ContextKey.signedChallenge)', which is the only key this "
+                      + "library reads a signature out of, so this operation hashes the challenge and "
+                      + "then hands the caller nothing that came from it"
+            )
+        }
+        for index in producers {
+            let step = steps[index]
+            guard step.kind == .pso else {
+                throw ProfileError.invalidValue(
+                    path: "\(path).steps[\(index)].op",
+                    reason: "'\(ContextKey.signedChallenge)' is what this library hands back AS THE "
+                          + "SIGNATURE, so the step that writes it must be the signing command; "
+                          + "'\(step.kind.rawValue)' returns something the card had to hand for another "
+                          + "reason, and a caller would receive it as a signature"
+                )
+            }
+            guard step.data == .reference(digestKey) else {
+                throw ProfileError.invalidValue(
+                    path: "\(path).steps[\(index)].data",
+                    reason: "the step that writes '\(ContextKey.signedChallenge)' must SEND "
+                          + "'$\(digestKey)', so that what comes back is a signature over the value this "
+                          + "library hashed from the caller's challenge"
+                )
+            }
+            guard index > hashIndex else {
+                throw ProfileError.invalidValue(
+                    path: "\(path).steps[\(index)].op",
+                    reason: "the step that writes '\(ContextKey.signedChallenge)' stands BEFORE the "
+                          + "'\(NativeOperationName.hashChallenge)' step, so whatever it sends is not "
+                          + "the digest this library had not computed yet"
                 )
             }
         }
