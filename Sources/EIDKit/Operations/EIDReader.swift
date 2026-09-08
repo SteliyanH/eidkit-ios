@@ -152,12 +152,29 @@ public final class EIDReader: Sendable {
                       context: &context,
                       beforeWriting: beforeWriting)
 
-        guard let signature = context[ContextKey.signedChallenge]?.bytesValue else {
-            throw ProfileError.unresolvedVariable(ContextKey.signedChallenge)
-        }
-        return SignedChallenge(signature: signature,
-                               certificate: context[ContextKey.certificate]?.bytesValue ?? [],
-                               certificateChain: context[ContextKey.certificateChain]?.groupsValue ?? [])
+        // THE GUARANTEE IS MADE HERE, SO IT IS CHECKED HERE, OUT OF WHAT RAN.
+        //
+        // Five reviews improved a load-time SCAN of the step list and each one
+        // was evaded by something the scan could not see: an implicit `into`, a
+        // dotted name that resolves against profile metadata, a second PERFORM
+        // SECURITY OPERATION the profile parameterises. Those are runtime facts,
+        // so this is where they are facts. The load-time refusals STAY — they
+        // fail earlier, more cheaply, and without a card — and this is what they
+        // could never be: evidence rather than prediction.
+        //
+        // IT CANNOT UN-ASK THE CARD. By the time this runs the card has already
+        // done whatever the profile told it to; what this prevents is the CALLER
+        // RECEIVING those octets under a promise this library cannot keep. That
+        // is the correct division: the load refusal stops the ceremony from ever
+        // being run, and this stops its result from ever being believed.
+        let signature = try context.signatureThisLibraryCanVouchFor(digest: digest)
+        return SignedChallenge(
+            signature: signature,
+            certificate: try context.cardFileValueThisLibraryCanVouchFor(
+                forKey: ContextKey.certificate)?.bytesValue ?? [],
+            certificateChain: try context.cardFileValueThisLibraryCanVouchFor(
+                forKey: ContextKey.certificateChain)?.groupsValue ?? []
+        )
     }
 
     /// Changes the card's PIN.
@@ -247,11 +264,21 @@ public final class EIDReader: Sendable {
         try await run(operation: StandardOperation.readCertificateChain,
                       context: &context,
                       beforeWriting: beforeWriting)
-        guard let certificate = context[ContextKey.certificate]?.bytesValue else {
+        // THE SAME MECHANISM, AT LOWER STAKES, AND IT COST NOTHING TO EXTEND.
+        // This operation has the shape `signChallenge` had: its documentation
+        // says it reads the certificate off the card, and what it returns is
+        // whatever the profile left under that key — which a `pso`, a
+        // `generalAuthenticate` or a host's native operation may equally have
+        // written. `ValueProvenance` already knows which, so it is asked.
+        guard let certificate = try context.cardFileValueThisLibraryCanVouchFor(
+            forKey: ContextKey.certificate)?.bytesValue else {
             throw ProfileError.unresolvedVariable(ContextKey.certificate)
         }
-        return CertificateChain(certificate: certificate,
-                                chain: context[ContextKey.certificateChain]?.groupsValue ?? [])
+        return CertificateChain(
+            certificate: certificate,
+            chain: try context.cardFileValueThisLibraryCanVouchFor(
+                forKey: ContextKey.certificateChain)?.groupsValue ?? []
+        )
     }
 
     /// Runs an operation the profile defines but this library has no named

@@ -75,6 +75,32 @@ public enum StandardNativeOperations {
     /// identifier the card supplied. It now comes from
     /// `OperationContext.signingDigest`, which defaults to SHA-256 and cannot
     /// name SHA-1 at all. See `SigningDigest`.
+    /// AND IT RECORDS WHAT IT HASHED, UNDER THE KEY IT ACTUALLY WROTE.
+    ///
+    /// ## THE TWO IMPLICIT DEFAULTS ON THIS LINE ARE WHY THE RECORD IS MADE HERE
+    ///
+    /// Both `step.credential ?? ContextKey.challenge` and
+    /// `step.into ?? ContextKey.hashedChallenge` are resolved HERE and nowhere
+    /// else, and a load-time scan reading the profile sees `nil` for either.
+    /// That is the fifth finding in its most direct form: a SECOND
+    /// `hashChallenge` step with no `into` writes `hashedChallenge` implicitly,
+    /// so a scan comparing declared `into` fields — `nil` against
+    /// `"hashedChallenge"` — finds no second producer of the digest and passes.
+    /// With `credential: "pin"` that second step replaces the digest of the
+    /// challenge with a digest of the HOLDER'S PIN, the signing command sends it,
+    /// and the card signs the PIN: an offline PIN-guessing oracle handed back
+    /// through `SignedChallenge.signature`.
+    ///
+    /// The record made here is of the EFFECTIVE source and lands under the
+    /// EFFECTIVE key, because this is the line where both are decided. A second
+    /// step of this kind therefore does not merely overwrite the digest — it
+    /// overwrites the digest's PROVENANCE with `librarysDigest(of:
+    /// callerSupplied("pin"))`, which is not what `signChallenge` may hand back,
+    /// and the boundary says so with the name in the message.
+    ///
+    /// The digest ALGORITHM is recorded too, so a value hashed with something
+    /// other than what the caller asked for is refused even though it is a digest
+    /// of the right thing.
     static let hashChallenge: NativeOperation = { session, step, context in
         guard let handler = session.paceHandler else {
             throw CardError.paceNotSupported
@@ -84,6 +110,9 @@ public enum StandardNativeOperations {
             throw ProfileError.unresolvedVariable(source)
         }
         let hashed = try handler.hashChallenge(challenge, digest: context.signingDigest)
-        context[step.into ?? ContextKey.hashedChallenge] = .bytes(hashed)
+        context.record(.bytes(hashed),
+                       forKey: step.into ?? ContextKey.hashedChallenge,
+                       from: .librarysDigest(of: context.provenance(of: source),
+                                             using: context.signingDigest))
     }
 }

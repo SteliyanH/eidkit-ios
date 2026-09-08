@@ -51,6 +51,21 @@ public enum ProfileError: Error, Hashable, Sendable {
     /// that never happened, and would believe it just as firmly about a write
     /// that did. Naming the operation is the whole of the diagnosis.
     case noWriteStepToGuard(operation: String)
+    /// A VALUE AN OPERATION WAS ABOUT TO HAND BACK DID NOT COME FROM WHERE THIS
+    /// LIBRARY SAYS IT COMES FROM.
+    ///
+    /// Raised at the RETURN BOUNDARY, out of what actually ran, rather than
+    /// predicted from the step list at load. `CardProfileLoader` refuses the half
+    /// of this property that is decidable from a profile — earlier, more cheaply,
+    /// and without reaching a card — and this is the half that is only a fact
+    /// once the interpreter has run. Neither replaces the other; see
+    /// `ValueProvenance`.
+    ///
+    /// `required` and `found` are SHAPES, not octets: "the card's answer to a
+    /// 'pso' carrying this library's digest of the caller's challenge" against
+    /// "read out of a card file". Nothing here can carry a card value, because a
+    /// provenance summary names origins and never contents.
+    case unprovenReturnValue(key: String, required: String, found: String)
     /// A step produced a status word the operation did not expect.
     case unexpectedStatusWord(operation: String, step: Int, statusWord: StatusWord)
 }
@@ -83,6 +98,9 @@ extension ProfileError: LocalizedError {
         case .noWriteStepToGuard(let operation):
             return "Operation '\(operation)' has no step this library cannot vouch for, "
                  + "so the supplied pre-write check could never run."
+        case .unprovenReturnValue(let key, let required, let found):
+            return "The value under '\(key)' is not one this library can hand back: it must be "
+                 + "\(required), and it is \(found)."
         case .unexpectedStatusWord(let operation, let step, let statusWord):
             return "Operation '\(operation)' step \(step) returned unexpected status word \(statusWord)."
         }

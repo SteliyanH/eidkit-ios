@@ -46,6 +46,43 @@ public enum RuntimeValue: Hashable, Sendable {
 /// a step to define a new kind of value.
 public struct OperationContext {
     public private(set) var values: [String: RuntimeValue] = [:]
+
+    /// WHERE EACH VALUE CAME FROM, KEYED BY THE SAME NAME AND HELD BESIDE IT
+    /// RATHER THAN INSIDE IT.
+    ///
+    /// Beside, and not inside `RuntimeValue`, BECAUSE A PROFILE CAN CHOOSE A
+    /// VALUE. A step decides which octets land under a name; nothing a profile
+    /// writes decides what is recorded here, because every entry is written by
+    /// the interpreter branch that actually produced the value. `ValueProvenance`
+    /// sets that argument out in full.
+    ///
+    /// PRIVATE, and read through `provenance(of:)`, so a key nothing wrote
+    /// answers `unattributed` rather than nil — "nothing said" must be a value a
+    /// check can refuse, not an absence that reads as agreement. There is no
+    /// setter on it at any access level outside this file.
+    private var origins: [String: ValueProvenance] = [:]
+
+    /// THE CARD ANSWERS THIS OPERATION KEPT, IN THE ORDER IT KEPT THEM.
+    ///
+    /// A ledger rather than a count, because the question at the boundary is not
+    /// "how many card answers were there" but "how many answers to THIS digest
+    /// were kept, so that which one the caller receives is not a guess". A `pso`
+    /// whose answer is discarded — no `into` — never appears here and cannot be
+    /// the value returned.
+    ///
+    /// It is not cleared between the preamble and the operation: one
+    /// `StepInterpreter` runs both against one context, and an answer kept by
+    /// `establishSession` is as much a kept answer as any other.
+    public private(set) var keptCardAnswers: [ValueProvenance] = []
+
+    /// What the interpreter is running RIGHT NOW, for stamping a write made
+    /// through the public subscript.
+    ///
+    /// `internal`, so it cannot be set from outside this module: a host's native
+    /// operation writes through the subscript and is stamped `hostOperation`, and
+    /// there is no spelling available to it that says anything else.
+    internal var currentStepAttribution: ValueProvenance?
+
     /// Which key type signing steps should resolve `$keys.*.ref` against.
     public var keyType: CardKeyType
 
@@ -62,17 +99,52 @@ public struct OperationContext {
     /// than whatever the card's PACE cipher happened to imply.
     public var signingDigest: SigningDigest
 
+    /// Seeded values are the CALLER'S, by name, and are stamped so.
+    ///
+    /// That is what makes `callerSupplied(ContextKey.challenge)` mean the string
+    /// a host passed to `signChallenge` rather than merely a name a profile could
+    /// also have written to: a step that writes `into: "challenge"` replaces the
+    /// stamp with whatever that step actually did.
     public init(keyType: CardKeyType,
                 values: [String: RuntimeValue] = [:],
                 signingDigest: SigningDigest = .default) {
         self.keyType = keyType
         self.values = values
         self.signingDigest = signingDigest
+        self.origins = Dictionary(uniqueKeysWithValues: values.keys.map { ($0, .callerSupplied($0)) })
     }
 
+    /// Reading is unchanged; WRITING THROUGH THIS SUBSCRIPT IS STAMPED.
+    ///
+    /// It is the only write available outside this module, so it is where a host
+    /// native operation's output is attributed. Inside a `native` step it records
+    /// that host operation by name; outside any step it records the caller.
+    /// Neither can be chosen by the writer.
     public subscript(key: String) -> RuntimeValue? {
         get { values[key] }
-        set { values[key] = newValue }
+        set {
+            values[key] = newValue
+            origins[key] = newValue == nil ? nil : (currentStepAttribution ?? .callerSupplied(key))
+        }
+    }
+
+    /// Where the value under `key` came from. `unattributed` when nothing wrote
+    /// it, which is a fact a check can refuse rather than an absence.
+    public func provenance(of key: String) -> ValueProvenance {
+        origins[key] ?? .unattributed
+    }
+
+    /// Writes a value the INTERPRETER produced, with the origin the branch that
+    /// produced it knows. Internal: a profile and a host both reach the subscript
+    /// instead, and neither can name an origin.
+    internal mutating func record(_ value: RuntimeValue,
+                                  forKey key: String,
+                                  from origin: ValueProvenance) {
+        values[key] = value
+        origins[key] = origin
+        if case .cardResponse = origin {
+            keptCardAnswers.append(origin)
+        }
     }
 }
 
@@ -267,24 +339,7 @@ public final class StepInterpreter {
                                      overrides: step.onSw)
 
         case .readBinary:
-            guard let name = step.file, let into = step.into else {
-                throw ProfileError.missingRequiredField(path: "step.file/into")
-            }
-            if let group = session.profile.fileGroups[name] {
-                var collected: [[UInt8]] = []
-                for member in group {
-                    try await session.select(file: try session.profile.file(named: member),
-                                             accepting: step.expectSw,
-                                             overrides: step.onSw)
-                    collected.append(try await readBytes(step: step))
-                }
-                context[into] = .byteGroups(collected)
-            } else {
-                try await session.select(file: try session.profile.file(named: name),
-                                         accepting: step.expectSw,
-                                         overrides: step.onSw)
-                context[into] = .bytes(try await readBytes(step: step))
-            }
+            try await runReadBinary(step: step, context: &context)
 
         case .mse:
             guard let p1 = step.p1, let p2 = step.p2 else {
@@ -293,16 +348,20 @@ public final class StepInterpreter {
             guard let reference = step.keyReference else {
                 throw ProfileError.missingRequiredField(path: "step.keyRef")
             }
-            let bytes = try resolveBytes(reference, context: context)
-            try await session.manageSecurityEnvironment(p1: p1, p2: p2, keyReference: bytes)
+            let resolved = try resolve(reference, context: context)
+            try await session.manageSecurityEnvironment(p1: p1, p2: p2, keyReference: resolved.bytes)
 
         case .generalAuthenticate:
             guard let data = step.data else { throw ProfileError.missingRequiredField(path: "step.data") }
-            let bytes = try resolveBytes(data, context: context)
+            let resolved = try resolve(data, context: context)
             let le = try step.le.map { try resolveInt($0, context: context) } ?? 256
-            let response = try await session.generalAuthenticate(data: bytes, expectedLength: le, isLast: true)
+            let response = try await session.generalAuthenticate(data: resolved.bytes,
+                                                                 expectedLength: le,
+                                                                 isLast: true)
             if let into = step.into {
-                context[into] = .bytes(response.data)
+                context.record(.bytes(response.data),
+                               forKey: into,
+                               from: .cardResponse(to: resolved.origin, sentBy: .generalAuthenticate))
             }
 
         case .verify:
@@ -319,18 +378,23 @@ public final class StepInterpreter {
             guard let p1 = step.p1, let p2 = step.p2, let data = step.data else {
                 throw ProfileError.missingRequiredField(path: "step.p1/p2/data")
             }
-            let bytes = try resolveBytes(data, context: context)
+            let bytes = try resolve(data, context: context).bytes
             try await session.changeReferenceData(p1: p1, p2: p2, data: bytes)
 
         case .pso:
             guard let p1 = step.p1, let p2 = step.p2, let data = step.data else {
                 throw ProfileError.missingRequiredField(path: "step.p1/p2/data")
             }
-            let bytes = try resolveBytes(data, context: context)
+            let resolved = try resolve(data, context: context)
             let le = try step.le.map { try resolveInt($0, context: context) }
-            let response = try await session.performSecurityOperation(p1: p1, p2: p2, data: bytes, le: le)
+            let response = try await session.performSecurityOperation(p1: p1,
+                                                                      p2: p2,
+                                                                      data: resolved.bytes,
+                                                                      le: le)
             if let into = step.into {
-                context[into] = .bytes(response.data)
+                context.record(.bytes(response.data),
+                               forKey: into,
+                               from: .cardResponse(to: resolved.origin, sentBy: .pso))
             }
 
         case .native:
@@ -340,7 +404,45 @@ public final class StepInterpreter {
             guard let operation = natives[name] else {
                 throw ProfileError.unregisteredNativeOperation(name)
             }
+            // A HOST'S NATIVE OPERATION WRITES THROUGH THE PUBLIC SUBSCRIPT, AND
+            // THIS IS WHAT STAMPS IT. `CardMutation.hostDefined` says this library
+            // does not claim to know what host code DOES; the same boundary here
+            // says its output is not mistaken for something the card produced.
+            // This library's OWN natives record more than this, from inside, which
+            // they are entitled to do because they are this library's.
+            context.currentStepAttribution = .hostOperation(name)
+            defer { context.currentStepAttribution = nil }
             try await operation(session, step, &context)
+        }
+    }
+
+    /// READ BINARY, over a single file or over a named group of them.
+    ///
+    /// Extracted from the dispatch switch so that each branch stays readable, and
+    /// named the same as the twin's `runReadBinary`.
+    ///
+    /// A GROUP IS READ IN THE ORDER THE PROFILE WROTE IT and lands as
+    /// `byteGroups` rather than one concatenated blob: a certificate chain is a
+    /// sequence of certificates, and flattening it would leave the caller to
+    /// re-split what the profile had already separated.
+    private func runReadBinary(step: ProfileStep, context: inout OperationContext) async throws {
+        guard let name = step.file, let into = step.into else {
+            throw ProfileError.missingRequiredField(path: "step.file/into")
+        }
+        if let group = session.profile.fileGroups[name] {
+            var collected: [[UInt8]] = []
+            for member in group {
+                try await session.select(file: try session.profile.file(named: member),
+                                         accepting: step.expectSw,
+                                         overrides: step.onSw)
+                collected.append(try await readBytes(step: step))
+            }
+            context.record(.byteGroups(collected), forKey: into, from: .cardFileContents)
+        } else {
+            try await session.select(file: try session.profile.file(named: name),
+                                     accepting: step.expectSw,
+                                     overrides: step.onSw)
+            context.record(.bytes(try await readBytes(step: step)), forKey: into, from: .cardFileContents)
         }
     }
 
@@ -356,19 +458,44 @@ public final class StepInterpreter {
     /// `credentials.` read the profile; anything else reads the operation
     /// context. There is no arithmetic, no concatenation and no conditional.
     func resolveBytes(_ value: ProfileValue, context: OperationContext) throws -> [UInt8] {
+        try resolve(value, context: context).bytes
+    }
+
+    /// The same resolution, AND WHERE THE ANSWER CAME FROM.
+    ///
+    /// ## THIS IS WHERE A DOTTED ALIAS STOPS BEING ONE
+    ///
+    /// A reference is tried against PROFILE METADATA FIRST and against the
+    /// operation context second, and that order is load-bearing: a step naming
+    /// `keys.signing.ref` is sent a key reference byte even when a context entry
+    /// spelled exactly `keys.signing.ref` exists and holds something else. A rule
+    /// that compares the two SPELLINGS — as a load-time scan must, having only
+    /// the profile to read — sees one name and concludes the step sends what the
+    /// context holds.
+    ///
+    /// This function has no such problem, because it does not compare spellings:
+    /// it reports the branch it took. A value that came out of profile metadata
+    /// is `profileMetadata`, a value that came out of the context carries that
+    /// entry's own recorded origin, and a literal is the profile's own octets.
+    ///
+    /// The bytes returned are IDENTICAL to what `resolveBytes` returned before
+    /// this existed — same order of attempts, same errors, same values. Only the
+    /// second element of the pair is new.
+    func resolve(_ value: ProfileValue,
+                 context: OperationContext) throws -> (bytes: [UInt8], origin: ValueProvenance) {
         switch value {
         case .literal(let bytes):
-            return bytes
+            return (bytes, .profileMetadata("a literal in the step"))
         case .integer(let number):
-            return [UInt8(truncatingIfNeeded: number)]
+            return ([UInt8(truncatingIfNeeded: number)], .profileMetadata("an integer in the step"))
         case .reference(let name):
             if let bytes = try resolveProfileReference(name, context: context)?.bytesValue {
-                return bytes
+                return (bytes, .profileMetadata(name))
             }
             guard let resolved = context[name]?.bytesValue else {
                 throw ProfileError.unresolvedVariable(name)
             }
-            return resolved
+            return (resolved, context.provenance(of: name))
         }
     }
 
