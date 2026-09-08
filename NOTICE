@@ -18,11 +18,11 @@ That project is licensed under the MIT License. Its copyright notice and
 permission text are reproduced in full below and apply to the derived files
 listed after it.
 
-This is a correction of the record. The immediate predecessor of this code —
-a private application, which is not named here — carried these
-files WITHOUT the upstream notice: it had been stripped and replaced with an
-in-house authorship header. Restoring the attribution was a precondition of
-publishing this repository at all.
+This is a correction of the record. The immediate predecessor of this code — a
+private application, which is not named here and is not published with this
+repository — carried these files WITHOUT the upstream notice: it had been
+stripped and replaced with an in-house authorship header. Restoring the
+attribution was a precondition of publishing this repository at all.
 
     MIT License
 
