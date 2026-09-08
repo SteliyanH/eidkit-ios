@@ -117,6 +117,14 @@ if (defined $allowlist_path && -r $allowlist_path) {
         s/^\s+|\s+$//g for @f;
         my ($rule, $path, $value, $reason) = @f;
         die "scan.pl: $allowlist_path:$lineno path must be exact, '*' is not accepted\n" if $path eq "*";
+        # A COMMIT MESSAGE MUST BE NAMED BY COMMIT AND LINE. Every
+        # commit-message record shares the path COMMIT_MSG, so a bare
+        # COMMIT_MSG entry would exempt that value in EVERY commit message,
+        # past and future — a blanket, not an allowlist. The engine keys a
+        # commit-message record as COMMIT_MSG\@<commit8>:<line> (see
+        # $allow_path below), so that is the only path an entry can match.
+        die "scan.pl: $allowlist_path:$lineno a commit message must be named as COMMIT_MSG\@<commit8>:<line>, never as bare COMMIT_MSG\n"
+            if $path eq "COMMIT_MSG";
         die "scan.pl: $allowlist_path:$lineno value must be named, '*' is not accepted\n" if $value eq "*";
         die "scan.pl: $allowlist_path:$lineno needs a reason\n" if $reason eq "";
         $allow{ join("\0", $rule, $path, uc $value) } = 1;
@@ -127,6 +135,7 @@ sub allowed {
     my ($rule, $path, $value) = @_;
     return exists $allow{ join("\0", $rule, $path, uc $value) };
 }
+
 
 # ── Normalisation ──────────────────────────────────────────────────────────
 # Strips the syntax that wraps a byte so the passes below see plain numerals.
@@ -344,6 +353,23 @@ my $cite_until = -1;
 my $index = 0;
 my %recent;
 
+# AN EXEMPTION COVERS THE SAME WINDOW A REPORT WOULD HAVE COVERED. The engine
+# suppresses an in-window duplicate of a REPORTED finding — one constant
+# spanning a rolling window is one finding, reported once. An allowlist entry
+# answers that one report, so the duplicate that the report used to suppress
+# must not surface one line later merely because the report itself was
+# silenced. For a file path this changes nothing: the allow key is the path,
+# so the duplicate would be exempt anyway. For a commit message — whose allow
+# key names one commit and line — this is what keeps entries one-per-finding
+# rather than one-per-line-of-the-window, and it makes an exempted finding
+# behave exactly as a reported one always has.
+sub allowed_here {
+    my ($rule, $allow_path, $path, $value) = @_;
+    return 0 unless allowed($rule, $allow_path, $value);
+    $recent{ join("\0", $path, $rule, $value) } = $index;
+    return 1;
+}
+
 sub report {
     my ($rule, $origin, $path, $lineno, $text, $needle) = @_;
     my $sig = join("\0", $path, $rule, $needle);
@@ -385,6 +411,22 @@ while (my $record = <STDIN>) {
     $cite_until = $index + $CITE_SCOPE if $text =~ /spec-cite/i;
     my $cited = ($index <= $cite_until) ? 1 : 0;
 
+    # THE KEY AN ALLOWLIST ENTRY MUST NAME FOR THIS RECORD. For a file it is
+    # the path itself. For a commit message it is COMMIT_MSG@<commit8>:<line>,
+    # derived from the record's origin, because every commit message shares
+    # the literal path COMMIT_MSG and an entry keyed on that path alone would
+    # exempt the named value in every commit message forever. A message is
+    # immutable — a prose false positive in one can only ever be answered by
+    # an exemption — so the exemption must name the one commit and line it
+    # answers, which are as immutable as the text they locate. The emitted
+    # PATH stays COMMIT_MSG so rule scopes anchored on it keep matching and
+    # the rolling window keeps reassembling a constant split across a
+    # message's lines; only the allowlist key is qualified.
+    my $allow_path = $path;
+    if ($origin =~ /^commit-message\(([0-9a-f]+)\)$/) {
+        $allow_path = "COMMIT_MSG\@$1:$lineno";
+    }
+
     my $norm  = normalise($text);
     my $quiet = denoise($norm);
 
@@ -414,7 +456,7 @@ while (my $record = <STDIN>) {
 
     for my $rule (@sequences) {
         next if $rule->{citable} && $cited;
-        next if allowed($rule->{rule}, $path, $rule->{hex});
+        next if allowed_here($rule->{rule}, $allow_path, $path, $rule->{hex});
         report($rule->{rule}, $origin, $path, $lineno, $text, $rule->{hex})
             if index($soup, $rule->{hex}) >= 0;
     }
@@ -443,7 +485,7 @@ while (my $record = <STDIN>) {
         next unless $text =~ /$re/i;
         # @- / @+ rather than $&, which slows every match in the program.
         my $matched = substr($text, $-[0], $+[0] - $-[0]);
-        next if allowed($rule->{rule}, $path, $matched);
+        next if allowed_here($rule->{rule}, $allow_path, $path, $matched);
         report($rule->{rule}, $origin, $path, $lineno, $text, $matched);
     }
 
@@ -456,7 +498,7 @@ while (my $record = <STDIN>) {
         next unless $values->{ $rule->{value} };
         my $ctx = $rule->{context};
         next unless lc($text) =~ /$ctx/;
-        next if allowed($rule->{rule}, $path, $rule->{hex});
+        next if allowed_here($rule->{rule}, $allow_path, $path, $rule->{hex});
         report($rule->{rule}, $origin, $path, $lineno, $text, $rule->{hex});
     }
 
@@ -470,7 +512,7 @@ while (my $record = <STDIN>) {
         my $re = $rule->{re};
         next unless lc($text) =~ /$re/;
         my $named = join("", map { sprintf("%02X", $_) } sort { $a <=> $b } keys %$values);
-        next if allowed($rule->{rule}, $path, $named);
+        next if allowed_here($rule->{rule}, $allow_path, $path, $named);
         report($rule->{rule}, $origin, $path, $lineno, $text, $named);
     }
 
@@ -513,7 +555,7 @@ while (my $record = <STDIN>) {
             # still see it, and the noise this removes is what would otherwise
             # make the whole gate unusable.
             next if $run =~ /^(..)\1*$/;
-            next if allowed($rule->{rule}, $path, $run);
+            next if allowed_here($rule->{rule}, $allow_path, $path, $run);
             report($rule->{rule}, $origin, $path, $lineno, $text, $run);
             last;
         }
