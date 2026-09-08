@@ -102,9 +102,28 @@ public final class PACEInfo: SecurityInfo {
         return version
     }
 
+    /// The standardised domain parameter identifier, as the octet MSE:Set AT
+    /// carries.
+    ///
+    /// `UInt8(exactly:)`, AND IT USED TO BE THE TRAPPING `UInt8(_:)`.
+    /// `parameterId` is an ASN.1 INTEGER read out of EF.CardAccess — from the
+    /// card, over a link nobody controls — and nothing bounds it. A card that
+    /// advertised a parameter identifier outside 0...255 terminated the process
+    /// from a PUBLIC method. Every other accessor on this type answers a card
+    /// that says something impossible with a typed `CardError`, and so does this
+    /// one now.
+    ///
+    /// The Kotlin twin returns `Int?` here and hands the value to a
+    /// `setAuthenticationTemplate(…, domainId: Int?)`. That signature divergence
+    /// is older than this fix and is NOT closed by it: closing it moves
+    /// `PACEChannel` on both platforms, which is an API review of its own. What
+    /// is fixed is that neither platform can now be crashed by the value.
     public func getDomainId() throws(CardError) -> UInt8 {
         guard let domainId = parameterId else { throw CardError.unsupportedDomainParameters(-1) }
-        return UInt8(domainId)
+        guard let octet = UInt8(exactly: domainId) else {
+            throw CardError.unsupportedDomainParameters(domainId)
+        }
+        return octet
     }
 
     public func getParameterSpec() throws(CardError) -> Int32 {

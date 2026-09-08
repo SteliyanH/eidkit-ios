@@ -324,6 +324,22 @@ extension PACEHandler {
         guard let ecp = EC_POINT_new(group) else { return nil }
         defer { EC_POINT_free(ecp) }
         guard EC_POINT_oct2point(group, ecp, inputKey, inputKey.count, nil) != 0 else { return nil }
+        // THE POINT AT INFINITY IS NOT A PUBLIC KEY, AND `oct2point` ACCEPTS IT.
+        //
+        // A single 0x00 octet is its valid encoding, so the decode above
+        // succeeds and the multiplication below then yields infinity as well:
+        // the mapped generator becomes the identity, every key over the mapped
+        // parameters is the identity, and the ceremony proceeds with a shared
+        // secret both sides can compute without knowing anything. Every octet of
+        // `inputKey` came off a card.
+        //
+        // The Android twin has always refused it — `decodePoint` rejects
+        // `isInfinity` before returning — and this is the mirror. `EC_POINT_*`
+        // is not deprecated in OpenSSL 3 and has no EVP-level equivalent.
+        guard EC_POINT_is_at_infinity(group, ecp) == 0 else {
+            Logger.pace.error("the card sent a mapping public key at infinity")
+            return nil
+        }
         guard let output = EC_POINT_new(group) else { return nil }
         guard EC_POINT_mul(group, output, nil, ecp, scalar, nil) == 1 else {
             EC_POINT_free(output)
