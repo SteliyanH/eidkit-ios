@@ -123,7 +123,19 @@ ENGINE_PASS_FLOOR="20"
 LIVE_FIRE_FLOOR="16"
 LIVE_PASS_FLOOR="14"
 # The tree cannot plausibly be smaller than this and still be this repository.
-TREE_FILE_FLOOR="120"
+#
+# SET CLOSE TO THE MEASURED TREE, AND RAISE IT WITH THE TREE. It was "120"
+# against a tree of two hundred and twenty-one text files, which is a floor
+# nearly half the suite could vanish underneath — and "a scan that read almost
+# nothing is not a clean scan" is the whole reason this floor exists. A loose
+# floor is not a lenient floor, it is an ABSENT one: the failure it is written
+# against is a listing that silently stops producing paths, and that failure
+# does not stop at exactly the number of files somebody once felt safe about.
+# It is now within about fifteen per cent of measured, which is headroom for
+# ordinary deletion and nothing like headroom for a broken listing.
+# Re-measure with `tools/no-card-constants.sh --tree`, which prints the count on
+# every run, and raise this when the tree grows.
+TREE_FILE_FLOOR="190"
 
 # ── THE EXCLUSIONS: TWO PATHS, EACH JUSTIFIED ON ITS OWN ───────────────────
 #
