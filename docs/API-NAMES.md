@@ -1210,21 +1210,20 @@ it is the comparison `SecureMessaging` uses to verify DO'8E' and the one that
 checks the PACE authentication token, and naming it identically is how a
 reviewer confirms both platforms verify the same way.
 
-### OPEN ITEM FOR THE ANDROID MISSION
+### BOTH PLATFORMS COMPARE IT IN CONSTANT TIME, AND THE NAME IS THE CONTRACT
 
-`CardSecureMessaging.checkMac` compares with `ByteArray.contentEquals`, which
-returns on the first differing byte. The checksum it compares is chosen by
-whoever controls the contactless link, so that comparison is a timing oracle:
+The checksum being compared is chosen by whoever controls the contactless link,
+so a comparison that returns on the first differing byte is a timing oracle:
 rejection latency leaks the expected checksum a byte at a time, reducing a
-forgery from 2^64 to roughly 8 x 256 trials. Android must grow the same
-`constantTimeEquals` (`MessageDigest.isEqual` is the JDK primitive) and use it
-there.
+forgery from an exhaustive search to a few thousand trials. Both platforms
+therefore route it — and the PACE authentication token beside it — through
+`constantTimeEquals`, backed by `timingsafe_bcmp(3)` on iOS and
+`MessageDigest.isEqual` on Kotlin. A default equality operator on a byte array
+is not acceptable in either place, and the shared name is how a reviewer
+confirms that in one grep. See `docs/ENGINEERING-DECISIONS.md` §6.
 
-Android's `checkMac` is otherwise CORRECT and was the reference for the iOS
-fix: it slices the COMPUTED checksum, where iOS sliced the card's. **This is a
-twelfth divergence, iOS-only, and is not in the eleven listed in
-`EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4.** Full write-up in
-`.war-council/architecture/wave2-crypto-relight.md`.
+Both also slice the COMPUTED checksum before comparing, never the card's, and
+require the card's to be exactly the length the standard gives it.
 
 `PACEHandler`: `init(cardAccess:channel:)`, `doPACE(password:keyReference:)`,
 `hashChallenge(_:digest:)`.
@@ -1801,10 +1800,11 @@ and a divergence in any row is a divergence a real card would eventually find.
 Two rows carry deliberate divergences and are marked in the file:
 
 1. `dh_1024_160-SHORT-SECRET` has both a `baselineSecretHex` and a
-   `trueSecretHex`. The baseline is the wave-1 iOS bug; the true value is the
-   fixed-length left-zero-padded integer TR-03110 calls Z, which is what
-   BouncyCastle already produces. **Android is the correct one here** and needs
-   no change.
+   `trueSecretHex`. The baseline records what a derivation that strips leading
+   zeros produces; the true value is the fixed-length left-zero-padded integer
+   TR-03110 calls Z, which is what BouncyCastle already produces and what both
+   platforms produce now. The pair is kept so the difference stays asserted
+   rather than papered over — see `docs/ENGINEERING-DECISIONS.md` §2.
 2. The DO'8E' verification, described in §5.
 
 There are **no committed certificate fixtures**, and there should be none on
