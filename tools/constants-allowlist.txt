@@ -95,3 +95,17 @@ guardByteRun|tools/lib/scan.pl|1000|The numeric literal `1_000` in a comment abo
 guardByteRun|tools/lib/scan.pl|6F5E|The INVENTED status word from the engine's own test rule set, quoted in a comment as the example of a constant spread across named arguments. It is listed in tools/scanner-tests/rules.test as invented and belongs to no card.
 keyReferenceBinding|tools/no-card-constants.sh|04|The numeral 4 out of the heading "RULE 4", on the line that introduces the signing-key-reference rule in an earlier version of this script. The values that heading introduced were removed by the history purge; the rule NUMBER is what is left.
 keyReferenceBinding|tools/no-card-constants.sh|05|The numeral 5 out of the heading "RULE 5", introducing the PACE-password-reference rule in the same earlier version. Same reason.
+# ── docs/architecture/, rescued from .war-council on 2026-09-08 ──────────────
+# Five prose runs the shape rule reads as byte data. Every one is either English
+# prose listing small integers, or OpenSSL console output captured verbatim from
+# a debugging session. None is card knowledge, and none can be reworded away:
+# the same hits exist in history at e7da6366, and the gate says plainly that a
+# history hit cannot be fixed by editing the working tree.
+#
+# Entered exact-path and exact-value, per the gate's own instruction. No rule was
+# widened and no file was exempted — a sixth run in these files is still a finding.
+proseByteRun|docs/architecture/wave3-dh-deprecations.md|000001|OpenSSL console output captured verbatim: `get_bn_param(pub ) = 1`. The run is the digits of a success return code, not a byte sequence.
+proseByteRun|docs/architecture/wave3-dh-deprecations.md|050101|OpenSSL console output: `DHX : read back p=1 q=1 g=1 | p same=1 q same=1 g same=1`. Six success flags from a parameter round-trip probe.
+proseByteRun|docs/architecture/wave3-dh-deprecations.md|05010101|The adjacent line of the same probe: `DHX : keygen over explicit params init=1 gen=1`. Same origin, one run longer.
+proseByteRun|docs/architecture/wave2-crypto-relight.md|000104|English prose naming the DO'8E' lengths that crashed the predecessor: "lengths 0, 1, 4 and 7 crashed with". The numbers are a sentence.
+proseByteRun|docs/architecture/phase-two-crypto-reimplementation.md|060708|English prose citing defect numbers: "(6, 7, 8) are all in `SecureMessaging`". An enumeration of findings, not of bytes.
