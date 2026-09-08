@@ -1023,7 +1023,13 @@ CLAIM about a step list the profile wrote.
   * **`establishSession` may contain no `mayMutateCard` step.** It is the
     LIBRARY'S OWN preamble, run before every operation, always, and run WITHOUT
     the caller's check because at that point the card has returned nothing to
-    inspect. No seam is possible there, so it must be provably inert.
+    inspect. No seam is possible there, so the strictest rule available is taken.
+    **THAT IS NOT "PROVABLY INERT" AND THIS DOCUMENT USED TO SAY IT WAS.** A
+    `native` step is permitted there and has to be — the preamble IS
+    `parseCardAccess` and `pace` — and host code is precisely what the library
+    cannot vouch for. The preamble is inert as far as the command vocabulary
+    THIS LIBRARY OWNS can be read, with the host's own code the stated
+    exception.
   * **`signChallenge` and `readCertificateChain` may contain no `writesToCard`
     step.** Named on both platforms as
     `StandardOperation.libraryVouchesNothingIsWritten`. These are operations a
@@ -1035,23 +1041,86 @@ CLAIM about a step list the profile wrote.
     predicate is deliberate: refusing those would refuse every real signing
     profile. For those the library stops asserting and gives the seam (§6.3).
 
-**THE SIGNING FLOOR.** `SigningDigest` (§5.1) fixes what a caller may ASK for and
-cannot fix what the card is SENT, because that is the profile's step list. Four
-conditions now bind the operation the library NAMES `signChallenge`, all
-decidable from the profile: it contains a `native` step naming `hashChallenge`;
-that step hashes the CHALLENGE and not some other context key; nothing later
-overwrites the key it wrote into; and every `pso` step sends exactly that key, by
-reference. **It does not follow the profile everywhere** — an operation of the
-profile's own naming carries no such promise, gets no such check, and is reached
-through `run(operationNamed:beforeWriting:)` where the host owns the question.
+**THE SIGNING FLOOR, AND IT BINDS THE OUTPUT.** `SigningDigest` (§5.1) fixes what
+a caller may ASK for and cannot fix what the card is SENT, because that is the
+profile's step list.
 
-**`native` IS NOT COVERED BY ANY OF THIS**, on either platform, and that is a
-boundary of ownership rather than an oversight: it is code the HOST registered
-under a name the HOST wrote into its own profile.
+**THE FIRST VERSION OF THIS FLOOR CHECKED THE INSTRUMENT AND NEVER THE OUTPUT,
+AND THAT IS WORTH RECORDING BECAUSE IT IS THE SHAPE THIS PROJECT KEEPS
+REPEATING.** Its four conditions established "there is a hash step, and every
+`pso` sends its key". None of them named `ContextKey.signedChallenge` — the key
+`EIDReader.signChallenge` reads its return value out of — so none of them could
+say anything about the value a host is handed. Three profiles satisfied all four
+in full and LOADED on both platforms:
 
-`HostileProfileTests` / `HostileProfileTest` is twelve tests on each side, nine
-asserting a refusal. Every hostile profile is built by MOVING OR RENAMING WHAT
-THE FIXTURE ALREADY DECLARES, so neither file spells a command parameter.
+  1. **Order-blind.** The overwrite scan started after the hash step and the
+     `pso` scan had no notion of position, so `readBinary into: hashedChallenge`
+     first, `pso data: $hashedChallenge into: signedChallenge` next and `native
+     hashChallenge` last passed. The card signed CARD-FILE BYTES.
+  2. **No `pso` at all**, which makes a rule quantified over `pso` steps
+     vacuous. `generalAuthenticate data: $pin into: signedChallenge` had the card
+     compute over the HOLDER'S PIN and the host received it as its signature.
+  3. **No card operation at all.** `readBinary into: signedChallenge`.
+
+`StepInterpreter` lets `generalAuthenticate`, `pso` and `readBinary` all write
+`into` on both platforms, so the key the convenience METHOD reads back can be
+filled by any of them. A rule that never mentions that key cannot bind it.
+
+**Five conditions now**, all decidable from the profile, and condition five is
+the one that is about the caller's value:
+
+  1. the operation contains a `native` step naming `hashChallenge`;
+  2. that step hashes the CHALLENGE and not some other context key;
+  3. **no other step ANYWHERE IN THE LIST** writes the key it produced — before
+     the hash step as well as after it, because a write before the hash is what
+     the signing command actually reads when the hash runs late;
+  4. every `pso` step sends exactly that key, by reference;
+  5. **the steps that write `signedChallenge` are `pso` steps that send that key
+     and stand after the hash step, and there is at least one of them.** A
+     `signChallenge` that hashes and returns nothing is refused at load rather
+     than at the card.
+
+Four and five overlap on purpose. Four is about every signing command in the
+list; five is about the one value the caller is handed. Neither implies the
+other, and the property holds only while both are true.
+
+**It does not follow the profile everywhere** — an operation of the profile's own
+naming carries no such promise, gets no such check, and is reached through
+`run(operationNamed:beforeWriting:)` where the host owns the question. **And it
+does not say which PSO operation is asked for**: P1 and P2 come from the profile
+and neither platform reads meaning into a card's parameter bytes.
+
+**`native` IS NOT COVERED BY THE MUTATION REFUSALS**, on either platform, and
+that is a boundary of ownership rather than an oversight: it is code the HOST
+registered under a name the HOST wrote into its own profile. **It may not write
+`signedChallenge`**, which is not a retreat from that boundary: the library makes
+no claim about what host code DOES, and does claim that what `signChallenge`
+returns came off the card as a signature.
+
+**THE TIER LIST IS NOW A TOTAL PARTITION.** `libraryVouchesNothingIsWritten` is
+two names written out, standing for "every operation this library runs for a
+caller while stating it does not write". Nothing connected the two, so a sixth
+standard operation would silently be outside the refusal — the same shape as the
+defect the whole file answers. Both suites now partition `StandardOperation.all`
+across the three tiers and assert the partition TOTAL and pairwise disjoint.
+
+`HostileProfileTests` / `HostileProfileTest` is thirteen tests on each side; the
+new `SignedValueProvenanceTests` / `SignedValueProvenanceTest` is eight more,
+carrying the three evasions in the shape they were executed in. Every hostile
+profile is built by MOVING OR RENAMING WHAT THE FIXTURE ALREADY DECLARES, so no
+file spells a command parameter.
+
+**AND THE PROPERTY, WHICH NEITHER SUITE HAD.** Neither contained a single
+ordering assertion: they tested the four conditions as written rather than the
+property those conditions stand for, which is why a rule with no notion of
+position passed them. Both platforms now load ALL 720 ORDERINGS of the fixture's
+own signing steps and assert the biconditional — accepted exactly when the hash
+precedes the signing command — and both then model the interpreter's DATAFLOW, so
+"the card signed our digest of the caller's challenge" is written once, as
+itself, and asserted against every profile the loader accepts. The model is a
+walk over the step list rather than a copy of the checks, so it cannot agree with
+them by construction. Only the implication is asserted, not the converse: the
+loader is stricter than the property in one place on purpose.
 
 `CardKeyType` cases: `rsa`, `ec`. **It carries no byte value.** Which reference
 byte identifies an RSA or an EC key is card knowledge and lives in the
@@ -1223,10 +1292,17 @@ clean SHA-256.
 
 The remaining half is `ProfileRefusals.checkSignedValueIsTheHashedChallenge`
 (§4.2), which binds the operation the library NAMES `signChallenge`, at load,
-before a card is reached. **It does not follow the profile everywhere, and that
-limit is deliberate**: an operation of the profile's own naming makes no such
-promise, gets no such check, and is reached through `run(operationNamed:)` where
-the host owns the question and has a barrier to ask it with.
+before a card is reached. **It binds the OUTPUT, and its first version did not** —
+its four conditions were about the instruments a profile reached for and never
+named the key this method returns, and three profiles satisfied all four while
+handing a host something that was not a signature over its challenge. §4.2
+records all three and the five conditions that replace them.
+
+**It does not follow the profile everywhere, and that limit is deliberate**: an
+operation of the profile's own naming makes no such promise, gets no such check,
+and is reached through `run(operationNamed:)` where the host owns the question and
+has a barrier to ask it with. Nor does it say WHICH PSO operation is asked for:
+P1 and P2 come from the profile.
 
 ### PACE-CAM IS REFUSED, NOT PERFORMED — MIRROR THE REFUSAL
 

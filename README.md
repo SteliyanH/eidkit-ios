@@ -37,6 +37,24 @@ prepended, this library constructs no DigestInfo, and no encoding is applied to
 the challenge first — your verifier must compute the same digest over the same
 octets.
 
+**THAT SENTENCE IS A CHECKED CLAIM AND NOT A GOAL, AND IT WAS THE OTHER WAY ROUND
+UNTIL RECENTLY.** It is a statement about a step list the PROFILE writes, made by
+the library that runs it. Three profiles could satisfy every rule the loader had
+and break it completely: one that hashed AFTER the signing command, so the card
+signed bytes an earlier step had read off a card file; one with no `pso` at all,
+returning a `generalAuthenticate` over the holder's PIN as the signature; and one
+that returned bytes off a card file directly. `CardProfileLoader` now binds the
+OUTPUT — the step that writes the key this method returns must be the signing
+command, must send this library's own digest of the challenge, and must run after
+that digest is computed — so the sentence above is refused at load rather than
+hoped for. `Sources/EIDKit/Profile/ProfileRefusals.swift` states the five
+conditions and what each one is for.
+
+WHAT IT STILL DOES NOT SAY IS WHICH PSO OPERATION THE PROFILE ASKS FOR. P1 and P2
+come from the profile, and this library will not read meaning into a card's
+parameter bytes — that is the same boundary it holds everywhere else. The value
+sent is bound; the instruction it is sent with is the profile's.
+
 **SHA-256 is the floor and it is enforced by the type, not by a check.**
 `SigningDigest` has three cases — `sha256` (the default), `sha384`, `sha512` —
 and **no SHA-1 case**, so a SHA-1 signature cannot be requested. It used to be

@@ -54,9 +54,16 @@
 set -uo pipefail
 
 # Each at about 85% of the count its summary line printed when it was last
-# raised (2026-09-08). Re-measure by reading those lines; see the note above.
+# raised. Re-measure by reading those lines; see the note above.
+#
+# THE SWIFT TESTING FLOOR WAS LEFT BEHIND BY THE SUITE, AGAIN. It stood at 254
+# against a run that printed 321 — 79%, under the bar this file states for
+# itself, and a fifth of that runner's tests could stop being discovered while
+# this script printed a clean bill of health. That is the failure a floor exists
+# to catch, and "raise them WITH the suite" is the instruction three paragraphs
+# above. Raised in the same pass that added the tests.
 XCTEST_FLOOR=46
-SWIFT_TESTING_FLOOR=254
+SWIFT_TESTING_FLOOR=272
 
 LOG="${1:-}"
 if [[ -z "$LOG" ]]; then
