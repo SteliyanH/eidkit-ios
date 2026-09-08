@@ -21,21 +21,29 @@
 # (.github/workflows/gates.yml) against the captured xcodebuild output, and
 # fails unless BOTH lines are present AND both counts meet a floor.
 #
-# RAISE THESE FLOORS WHEN YOU ADD TESTS, so they keep meaning something.
-# They are set well below the counts actually measured on 2026-09-07 (54
-# XCTest / 244 Swift Testing). The Swift Testing half has been raised three
-# times: from 184 by the specification known-answer corpus, from 175 to 220 by
-# the phase-two reimplementation of the crypto core, which added 22
-# clause-level tests including the end-to-end PACE ceremony replay, and from
-# 220 to 232 by the port of the Android twin's transport-level ceremony test
-# (`CeremonyTests`, ten tests) and its `readBinary` offset guard (one), and from
-# 232 to 254 on 2026-09-08 by the pre-write check seam (`PreWriteCheckTests`, ten
-# tests) and the worked template (`TemplateProfileTests`, twelve). Measured that
-# day: 54 XCTest / 266 Swift Testing. The gap below the real
-# count is deliberate headroom so ordinary growth never trips this script, but a
-# silent collapse of most of a runner's tests still does. If you deliberately remove tests and the floor
-# fires, lower it here and say in the commit why the new, lower count is
-# correct — do not delete this check to make a red gate green.
+# RAISE THESE FLOORS WITH THE SUITE, and there is now a stated BAR to raise
+# them to instead of a habit of leaving headroom.
+#
+# THE BAR IS ABOUT FIFTEEN PER CENT BELOW MEASURED — each floor at roughly 85%
+# of what the run actually printed. It is the same bar the constants gate's
+# tree-file floor was tightened to on 2026-09-08, and these two were left
+# behind in that pass. XCTEST_FLOOR in particular stood at 40 against a
+# measured 54: a quarter of that runner's tests could stop being discovered and
+# this script would still print a clean bill of health, which is the exact
+# failure a floor exists to catch. It is now 46.
+#
+# HOW TO RE-MEASURE, so nothing has to be trusted from memory: run the `tests`
+# gate and READ THE TWO SUMMARY LINES this script greps for. They are the
+# measurement. Take about 85% of each printed count, round down, and put the
+# results below — never lower than what is already there unless tests were
+# deliberately removed, in which case say in the commit why the new, lower
+# count is correct. Do not delete this check to make a red gate green.
+#
+# NO MEASURED COUNT IS RESTATED IN THIS COMMENT, DELIBERATELY. Earlier
+# revisions carried a running history of them, and every entry was correct on
+# the day it was typed. That is the failure: a number written down is a number
+# that will go stale. The two summary lines ARE the measurement — re-derive
+# from them rather than reading a figure recorded here.
 #
 # Usage: verify-test-counts.sh <xcodebuild-output-log>
 # Exit status: 0 both halves present and at/above floor; 1 a line is
@@ -45,7 +53,9 @@
 
 set -uo pipefail
 
-XCTEST_FLOOR=40
+# Each at about 85% of the count its summary line printed when it was last
+# raised (2026-09-08). Re-measure by reading those lines; see the note above.
+XCTEST_FLOOR=46
 SWIFT_TESTING_FLOOR=254
 
 LOG="${1:-}"

@@ -2,7 +2,10 @@
 
 **Status:** binding for `eidkit-ios`; binding on `eidkit-android` when it is written.
 **Schema version covered:** 1.x
-**Last verified against the source tree:** 2026-09-07 (§5 token signature and §6.1/§6.2 added by the ceremony port).
+**Last verified against the source tree:** 2026-09-08 (the security remediation:
+§1.1's overlap contract, §5.1 `SigningDigest` and the PACE-CAM refusal, §6's
+initialiser and `signChallenge` signature, and §6.3's load-time refusal of a
+writing `establishSession`).
 
 > **MAJOR API CHANGE, 2026-09-06 — §2.1.** The library no longer owns a reader
 > session on either platform. The host owns `NFCTagReaderSession` on iOS and
@@ -61,7 +64,8 @@ rename across two repositories and every application that consumes them.
    names are wire format.** They appear in JSON that both platforms parse, so
    they are identical by definition, not by convention.
 5. **Where a platform difference is unavoidable it is recorded below**, with the
-   reason. There are exactly five.
+   reason. They are enumerated in §8, and that list is the count — a number
+   written here as well would be a second place for it to go stale.
 6. **THE PUBLISHING COORDINATES ARE SETTLED, AND THEY ARE PART OF THE PUBLIC
    API.** Kotlin package `io.github.steliyanh.eidkit`; Maven group
    `io.github.steliyanh`; Swift package `github.com/SteliyanH/eidkit-ios`;
@@ -96,9 +100,13 @@ name, and the ones a translator is most likely to get wrong:
   shared cases are identical; Android additionally has `protocolViolation(reason:)`,
   which is Android-only and which iOS must NOT mirror** — §3 says why, and the
   reason is that CCID is a framing protocol only that platform speaks.
-- **THAT A CONNECTION CARRIES ONE OPERATION AT A TIME** (§2.1). Not host
-  advice: `DirectCardConnection` refuses a second concurrent `withTransport`
-  with `sessionAlreadyInProgress`. `IsoDep` is equally single-session.
+- **THAT A CONNECTION CARRIES ONE OPERATION AT A TIME, AND THAT THE STATEFUL
+  TRANSPORTS REFUSE OVERLAP THEMSELVES** (§2.1, §1.1). Not host advice:
+  `DirectCardConnection` refuses a second concurrent `withTransport` with
+  `sessionAlreadyInProgress`, AND `SecureMessagingWrapper` and
+  `NFCCardTransport` each refuse a second concurrent `transceive` with the same
+  case, because both are publicly constructible and a host need never reach
+  them through a connection. `IsoDep` is equally single-session.
 - **THE THREAD-SAFETY CONTRACT** (§1.1). Which types may be published to
   another thread, what each owes in return, which ones carry an assertion no
   compiler checks, and which four must NOT claim it. iOS spells it `Sendable`;
@@ -203,11 +211,24 @@ implementation owes exactly two things:
 
 1. **No unguarded mutable state.** All-`val` implementations owe nothing
    further.
-2. **`transceive` may be CALLED from any thread. It is NOT required to be
-   correct when two calls OVERLAP.** Overlap is refused one layer up by
-   `CardConnection`. These two are constantly confused and must not be: this
-   contract is about memory safety, not about protocol reentrancy. A card is a
-   single-session device and nothing here changes that.
+2. **`transceive` may be CALLED from any thread. Two OVERLAPPING calls are
+   REFUSED, not undefined.** This used to read "NOT required to be correct when
+   two calls OVERLAP … overlap is refused one layer up by `CardConnection`",
+   and that sentence has been wrong since the two shipped conformers that carry
+   an assertion started claiming the exchange themselves. **A conformer that
+   holds state a second concurrent call would corrupt must refuse that call
+   with `TransportError.sessionAlreadyInProgress` — the same value, and the
+   same meaning, `DirectCardConnection` uses — rather than leave the outcome
+   undefined.** `SecureMessagingWrapper` and `NFCCardTransport` both do; the
+   four pure decorators hold nothing to corrupt and simply forward, so the
+   refusal reaches the caller from whichever stage in the chain owns state.
+   Why it moved: `init` and `transceive` are public on both, so a host may
+   build either one and never put a `CardConnection` anywhere near it, and an
+   assertion may not rest on a collaborator the caller can decline to use.
+   Memory safety and protocol reentrancy are still two different claims and
+   must not be conflated — but "undefined under overlap" is no longer the
+   answer to the second one. A card is a single-session device and nothing here
+   changes that.
 
 **`CardTransportWrapper` (interface).** Inherits both. A chain of wrappers is
 one value the host hands across a boundary; one non-publishable wrapper sinks
@@ -235,10 +256,21 @@ which must be kept apart:
   installed `SecureMessaging`, or none — is read and written only under its
   lock, at all four sites (`install`, `remove`, `isEstablished`, `transceive`).
   Nothing a caller does can produce a torn read.
-* *Protocol safety rests on the one-operation-at-a-time rule.* The
-  `SecureMessaging` it holds is a stateful cipher whose send-sequence counter
-  advances on every protect and every unprotect. It is never re-entered because
-  `DirectCardConnection` refuses a second concurrent `withTransport`.
+* *Protocol safety RESTS ON THIS TYPE NOW, AND IT USED TO REST ON ANOTHER.*
+  This bullet said the `SecureMessaging` it holds "is never re-entered because
+  `DirectCardConnection` refuses a second concurrent `withTransport`". That was
+  true of the library's own call graph and false as a public promise, and it
+  was worse than loose: `protect` and `unprotect` mutate a `var` array outside
+  the wrapper's lock, so two overlapping calls were a data race and not merely
+  a counter advancing in an order nobody chose. `init(base:)` and `transceive`
+  are both public. **The wrapper now CLAIMS the exchange under its own lock and
+  refuses a second concurrent `transceive` with
+  `TransportError.sessionAlreadyInProgress`** — the same value
+  `DirectCardConnection` raises, so a host meets one rule and not two. The
+  pass-through path before PACE is claimed as well, deliberately: a rule that
+  applies only sometimes is one a caller cannot reason about. Queueing was the
+  alternative and is worse — it would ACCEPT two commands in an order nobody
+  chose, which is the thing that breaks a card, with a lock around it.
 
 **`SecureMessaging` itself must NOT claim to be shareable, on either platform,
 and this is a deliberate refusal rather than an omission.** Locking its fields
@@ -266,15 +298,31 @@ checkable claims:
    and the capabilities are an immutable value);
 2. the tag has **exactly one user from the moment it is wrapped** — the host
    receives it, connects, hands it over, and does not read it again;
-3. **at most one exchange is in flight**, because the connection refuses
-   overlap.
+3. **at most one exchange is in flight, AND THE TRANSPORT ITSELF IS WHAT
+   GUARANTEES IT.** This claim used to read "because the connection refuses
+   overlap". `init(tag:)` and `transceive` are both public and a host is under
+   no obligation to reach the class through `DirectCardConnection`, so the
+   claim rested on a collaborator the caller could decline to use. A second
+   concurrent `transceive` is now refused BY THIS CLASS, under its own lock,
+   with `TransportError.sessionAlreadyInProgress` — the same refusal
+   `DirectCardConnection` makes, with the same meaning. It remains a card
+   requirement before it is a threading one.
 
 The residual risk is exactly one thing, and it is worth stating to a host: a
 host that keeps its own reference to the tag and uses it alongside an operation.
 That host has a bug against the platform's own single-tag model too. `IsoDep` is
 in the same position — an ordinary Java object with no thread-safety
 documentation — so **Android carries the identical comment with the identical
-three claims**, and gets no compiler help in keeping it true.
+three claims, including the refusal**, and gets no compiler help in keeping it
+true.
+
+**THE REFUSAL IS PROVED ON ANDROID AND NOT HERE, AND THAT ASYMMETRY IS
+DELIBERATE.** `NFCISO7816Tag` is a CoreNFC `@objc` protocol with no
+constructible conformer, so nothing in this package can drive `NFCCardTransport`
+at all — the same reason the reader-session code was deleted rather than fixed.
+The twin drives its transport through a `FakeNFCLink` and asserts the refusal
+directly; here the identical claim is exercised by `SecureMessagingWrapper`,
+over a base a test CAN supply.
 
 **`CardConnection` (interface) and `DirectCardConnection`.** Publishable. An
 implementation owes no unguarded mutable state, a `withTransport` callable from
@@ -329,16 +377,34 @@ not a new licence:**
    and `NFCISO7816Tag` have none. That is a platform fact, not a choice.
 2. The seam confines it: `UsbCCIDBulkLink` holds three `val`s and nothing else;
    `CCIDCardTransport` above it holds no platform handle and makes no claim.
-3. One owner at a time is guaranteed ABOVE it, by `DirectCardConnection`
-   refusing a concurrent `withTransport`. **That refusal is load-bearing for
-   this assertion, and this repository has already demonstrated that it is**:
-   the ceremony suite planted mutations that only a single-owner channel
-   survives — a second PACE run whose keys never replace the first, a
-   send-sequence counter that does not advance, and one instruction slipping
-   past the established channel — and every one was caught.
+3. One owner at a time. **THIS IS THE ONE CLAIM OF THE THREE THAT IS NOT YET
+   OWNED BY THE TYPE THAT MAKES IT, AND IT IS RECORDED AS AN OPEN ITEM RATHER
+   THAN AS SETTLED.** The other two assertions stopped resting on
+   `DirectCardConnection` when each transport began claiming its own exchange.
+   This one still rests on it, plus `CCIDCardTransport`'s atomic `bSeq` source
+   and its sequence check, which turn an interleaving into a named
+   `protocolViolation` rather than into a wrong answer. That is "fails
+   differently", and failing differently is not being safe.
+   **Why it was not simply given the same treatment**, on reading the code: the
+   other two are `CardTransport`s whose `transceive` IS one exchange, so the
+   unit they can claim is exactly the unit that must not overlap.
+   `UsbCCIDBulkLink` is a bulk-transfer seam — two methods, `write` and `read`
+   — and one APDU exchange is many of them: chained command blocks, chained
+   response blocks and time extensions. A flag on those two methods would
+   refuse two SIMULTANEOUS transfers while still permitting two interleaved
+   EXCHANGES, which is the failure that already exists; it would read like the
+   other two and guarantee strictly less, which is precisely the shape of
+   record this manifest exists to keep out. The exchange-level claim belongs on
+   `CCIDCardTransport.transceive`, which is the type whose method is one
+   exchange, and moving it there is a code change with its own review — not a
+   documentation edit. `ThreadSafetyAssertionCountTest` additionally pins
+   `UsbCCIDBulkLink` at three `val`s and no mutable field, because the
+   twenty-line confined seam IS claim 2; adding a lock and a flag there would
+   fail that test and would retire claim 2 to buy a weaker version of claim 3.
 
 The argument is written beside the code, in `UsbCCIDBulkLink`'s KDoc, in the
-same three-claim shape `NFCCardTransport` uses on both platforms.
+same three-claim shape `NFCCardTransport` uses on both platforms, and the KDoc
+carries this open item in the same words.
 
 **iOS DOES NOT GET A THIRD AND MUST NOT GROW ONE TO MATCH.** There is no CCID
 transport here to carry it: CoreNFC is contactless-only and USB CCID is an
@@ -462,7 +528,7 @@ its own defeats the point of a typed error domain:
 | Case | Host raises it when |
 |---|---|
 | `readingUnavailable` | the device cannot read, or the platform refused to create a session |
-| `sessionAlreadyInProgress` | THE EXCEPTION — `DirectCardConnection` raises this itself, from `withTransport`, when a second operation is started while one is live. A host raises it too if it multiplexes its own reader. `IsoDep` is equally single-session. |
+| `sessionAlreadyInProgress` | THE EXCEPTION — the library raises this itself, from THREE places, and a host raises it too if it multiplexes its own reader. `DirectCardConnection.withTransport` refuses a second operation while one is live; `SecureMessagingWrapper.transceive` and `NFCCardTransport.transceive` each refuse a second concurrent exchange, because both are publicly constructible and their §1.1 assertions may not rest on a connection the caller can decline to use. One case, one meaning, three enforcement points. `IsoDep` is equally single-session. |
 | `moreThanOneCardFound` | not exactly one card. **Zero and two are the same case; Android must not invent a third.** |
 | `unsupportedCard` | the card does not speak ISO 7816-4 |
 | `cancelled` | the user dismissed the sheet |
@@ -588,7 +654,7 @@ taxonomy.
 |---|---|
 | `ProfileError` | `CardProfileLoader.load(data:)`; every `CardProfile` accessor — `validate(requiringOperations:)`, `operation(named:)`, `file(named:)`, `credential(named:)`, `key(named:)`; and the whole profile parser beneath them |
 | `TransportError` | `CommandAPDU.init(rawEncoding:)`, `CommandAPDU.serialize()`, `ResponseAPDU.init(rawEncoding:)` |
-| `CardError` | `CardCertificate.init(derEncoded:)` and `init(pemEncoded:)`; `CardAccess.init(_:)`; `SecureMessaging.unprotect(rapdu:)`; every `PACEInfo` accessor and static converter; `PACEHandler.init(cardAccess:channel:)` and `hashChallenge(_:)`; `SecureMessagingSessionKeyGenerator.deriveKey(...)` and `getHash(algo:dataElements:)`; the byte helpers `unpad`, `asn1Length`, `toAsn1Length`, `unwrapDO`, `calcHash` |
+| `CardError` | `CardCertificate.init(derEncoded:)` and `init(pemEncoded:)`; `CardAccess.init(_:)`; `SecureMessaging.unprotect(rapdu:)`; every `PACEInfo` accessor and static converter; `PACEHandler.init(cardAccess:channel:)` and `hashChallenge(_:digest:)`; `SecureMessagingSessionKeyGenerator.deriveKey(...)` and `getHash(algo:dataElements:)`; the byte helpers `unpad`, `asn1Length`, `toAsn1Length`, `unwrapDO`, `calcHash` |
 
 **Deliberately UNTYPED, with the reason. Android must not "fix" these either.**
 
@@ -667,6 +733,14 @@ interleave a second ceremony onto the same card. `DirectCardConnection` raises
 it, so this is library behaviour and not host advice — see the mechanism in
 §2.1, which is a lock and a Bool. **Android's counterpart must raise the same
 case for the same reason: `IsoDep` is equally single-session.**
+
+**IT IS ALSO RAISED BY TWO TRANSPORTS, ON BOTH PLATFORMS, AND THAT IS THE SAME
+CASE RATHER THAN A SECOND MEANING.** `SecureMessagingWrapper.transceive` and
+`NFCCardTransport.transceive` each claim the exchange and refuse a second
+concurrent one; §1.1 has the reasoning, which is that both are publicly
+constructible and an assertion may not rest on a collaborator the caller can
+decline to use. A host therefore meets ONE rule — one card, one exchange at a
+time — expressed with one error case, wherever in the chain it is enforced.
 
 `readingUnavailable` covers two paths that are worth distinguishing in a log but
 not in the taxonomy: the device cannot read at all, and the reader refused to
@@ -868,6 +942,7 @@ resolves against the operation context. **There is no expression language.**
 | `SecureMessagingSessionKeyGenerator` | struct / class |
 | `SecureMessagingSessionKeyGenerator.Mode` | enum — `encryption`, `mac`, `pace` |
 | `HashAlgorithm` | enum — `sha1`, `sha256`, `sha384`, `sha512` |
+| `SigningDigest` | enum — `sha256`, `sha384`, `sha512`. **No `sha1`, deliberately** — §5.1 |
 
 `constantTimeEquals(_:_:)`: a free function on both platforms. Not decoration —
 it is the comparison `SecureMessaging` uses to verify DO'8E' and the one that
@@ -891,7 +966,81 @@ twelfth divergence, iOS-only, and is not in the eleven listed in
 `.war-council/architecture/wave2-crypto-relight.md`.
 
 `PACEHandler`: `init(cardAccess:channel:)`, `doPACE(password:keyReference:)`,
-`hashChallenge(_:)`.
+`hashChallenge(_:digest:)`.
+
+**`hashChallenge` TAKES A REQUIRED `digest:` ARGUMENT ON BOTH PLATFORMS, AND IT
+HAS NO DEFAULT HERE.** The one-argument form is gone. A caller of the handler
+directly must say what the signature will be over; the default lives on
+`EIDReader.signChallenge`, one layer up, where the host's policy belongs. §5.1
+is why.
+
+**The two spellings of the first parameter differ and this is the sixth recorded
+platform difference.** iOS takes `hashChallenge(_ challenge: String, digest:)`
+and converts to UTF-8 inside, raising
+`CardError.malformedResponse` for a string that is not valid UTF-8; Kotlin takes
+`hashChallenge(challenge: ByteArray, digest: SigningDigest)` and copies the
+array in. Kotlin `String` is already UTF-16 with a lossy `toByteArray`, and the
+twin's `ByteArray` boundary rule (§1.1) requires the copy, so the conversion is
+made by the caller there. **The octets hashed are identical: the UTF-8 octets of
+the challenge as the host supplied it.** If either side ever changes WHICH
+octets it hashes, that is a cross-repository review.
+
+### 5.1 `SigningDigest` — WHAT A HOST'S SIGNATURE IS OVER
+
+A mirrored public type, three entries and no more: `sha256`, `sha384`,
+`sha512`. `default` is `sha256`. `specName` is public on both platforms and
+carries the specification spelling `getHash(algo:dataElements:)` takes; iOS
+keeps `hashAlgorithm` internal where the Kotlin constructor property is public,
+which is a visibility difference and not a name one.
+
+**THERE IS NO `sha1` CASE AND THERE MUST NOT BE ONE ON EITHER PLATFORM.** The
+digest used to be DERIVED from the negotiated PACE cipher through ICAO 9303-11
+§9.7.1. That rule is correct where it lives — it is a KEY-DERIVATION rule, and
+collision resistance is not what a derived key needs — and it selects SHA-1 for
+Triple-DES and for AES-128, which is the commonest configuration in the field.
+So a qualified signing key was signing a SHA-1 digest, and the object identifier
+that chose it came out of EF.CardAccess, **which is the untrusted peer**. The
+card chose the digest its own signature would be checked against. The floor is
+now the TYPE rather than a runtime check: a check can be argued around, worked
+around by a spelling, or simply not reached; a case that does not exist cannot
+be expressed at all. Key derivation still follows §9.7.1 unchanged — the two are
+decoupled, not merged.
+
+**What the signature is over, stated once so no host has to guess.** The card
+signs the chosen digest of the **UTF-8 octets of the challenge string exactly as
+the host passed it**. Nothing is prepended, this library constructs no
+DigestInfo, and no encoding is applied to the challenge first. A verifier must
+compute the same digest over the same octets.
+
+**It is a parameter and NOT a profile field, on both platforms.** A profile
+describes the CARD. The digest is the HOST's policy — it is what the host's own
+verifier will check — and it is the very thing this type exists to take out of
+the hands of untrusted input. Putting it in the profile would hand it straight
+back to a file the library treats as data.
+
+### PACE-CAM IS REFUSED, NOT PERFORMED — MIRROR THE REFUSAL
+
+`PACEMappingType` still has three cases, `gm`, `im` and `cam`, because
+EF.CardAccess can announce all three and the type has to be able to name what
+was read. **Only `gm` is run.** `im` and `cam` are refused with
+`CardError.unsupportedMappingType`, and on both platforms the refusal is made
+in `doPACE` BEFORE MSE:Set AT — so no command is sent under a protocol whose
+semantics do not exist in this code. iOS repeats the same rule at the step-2
+switch, for an interpreter driven straight into that step by the test seam; two
+owners, neither redundant.
+
+**Why CAM in particular had to become a refusal.** Chip Authentication Mapping
+performs Generic Mapping in step 2 and differs in step 4, where the chip returns
+encrypted chip-authentication data alongside its authentication token. That
+object is what CAM exists for: it is the evidence that the chip holds a genuine
+static key pair, and verifying it is the whole of the difference between CAM and
+GM. **This library does not verify it** — step 4 reads the chip's public-key
+object and ignores the chip-authentication one entirely. A CAM card was
+therefore run silently through the Generic Mapping ceremony, secure messaging
+was installed, and PACE reported SUCCESS while the one property the card
+advertised CAM in order to prove had never been checked. **A protocol that is
+not implemented must FAIL, not quietly become the weaker one standing next to
+it.** The twin has always refused it at this point; this is now the mirror.
 
 **`generateAuthenticationToken` NOW HAS THE TWIN'S SIGNATURE, and this is the
 manifest record of it.** It is internal on both platforms, so it is not public
@@ -966,13 +1115,29 @@ IS implemented and tested. It is only the key exchange that stops.
 | `PreWriteCheck` | typealias / fun interface |
 
 ```
-EIDReader(profile:connection:recordTranscripts:)
-    signChallenge(challenge:pin:can:keyType:) -> SignedChallenge
+EIDReader(profile:connection:)
+    signChallenge(challenge:pin:can:keyType:digest:) -> SignedChallenge
     changePin(oldPin:newPin:can:beforeWriting:)
     unblockCard(puk:newPin:can:beforeWriting:)
     readCertificateChain(pin:can:) -> CertificateChain
     run(operationNamed:context:beforeWriting:)
 ```
+
+**`recordTranscripts` IS GONE FROM THE INITIALISER ON BOTH PLATFORMS, AND ITS
+REMOVAL IS A FIX RATHER THAN A TIDY-UP.** It switched a `RecordingWrapper` into
+the chain, and `EIDReader` exposed no accessor for the transcript — so the flag
+produced nothing a caller could read, and because the recorder sits ABOVE secure
+messaging it captured the PIN and the new PIN in the clear on the way past. It
+could only cost; it could not pay. A host that genuinely wants a transcript
+builds the card session itself and holds the chain, which is where the recorder
+is reachable. **Android must not keep it**, and neither manifest may describe
+the initialiser as taking it.
+
+**`digest:` ON `signChallenge` IS NEW, IS MIRRORED, AND DEFAULTS TO SHA-256** on
+both platforms. It is a parameter for the same kind of reason `keyType` is: it
+is a decision the caller makes about how the operation runs, and it used to be
+made for them by the card. §5.1 has the whole of it, including what the
+signature is over.
 
 ### 6.3 — `beforeWriting:` AND THE `PreWriteCheck` SEAM
 
@@ -1000,6 +1165,30 @@ both platforms and is true for exactly one kind, `changeReferenceData`.
 * `native` is NOT a write either, and that is a STATED LIMIT: a native operation
   is code the host registered and the library cannot see inside it.
 * `establishSession` never carries the check. It is the library's own preamble.
+  **AND A PROFILE WHOSE `establishSession` CONTAINS A WRITING STEP IS NOW
+  REFUSED AT LOAD, ON BOTH PLATFORMS.** `CardProfileLoader` walks that
+  operation's steps and throws `ProfileError.invalidValue`, naming
+  `operations.establishSession.steps[n].op` and saying that the step writes to
+  the card while session establishment runs before any pre-write check can see
+  what the card returned. No new error case was invented for it.
+
+  **The attack it refuses**, because the rule is not obvious from the rule:
+  `EIDReader` runs `establishSession` before every operation and runs it WITHOUT
+  the caller's `beforeWriting` check, since at that point the card has returned
+  nothing for a check to inspect. A hostile profile exploited exactly that gap —
+  put a `changeReferenceData` step into `establishSession`, and a SECOND one
+  into the operation the host actually asked for, so the `noWriteStepToGuard`
+  validation still accepts the host's callback and the host believes it is
+  guarded while an unguarded write has already happened.
+
+  **Why it is refused at load rather than guarded at run time.** Running
+  `establishSession` under the same barrier was the alternative and it is worse:
+  the barrier's whole content is a snapshot of what the card has returned so
+  far, and before session establishment that snapshot is empty, so the check
+  would be handed nothing to decide on and would have to say yes. The limit is
+  stated rather than hidden — a `native` step is not a write, so a host that
+  registers a writing native operation into `establishSession` owns that; the
+  library cannot see inside code the host supplied.
 
 **What it is handed, and why it is the context rather than the certificate.** A
 SNAPSHOT of the operation context — every value the steps before the write have
@@ -1347,7 +1536,7 @@ curve PACE negotiated. EF.CardAccess is now decoded as DER with `swift-asn1`,
 and the two names never need to exist on Android. Android's counterpart should
 decode with BouncyCastle's ASN.1 layer and must NOT grow an equivalent.
 
-### The five recorded platform differences
+### The recorded platform differences, and this list is the count
 
 1. `transceive(CommandAPDU) -> ResponseAPDU` rather than the byte-array
    signature the architecture document sketched (§1).
@@ -1359,10 +1548,13 @@ decode with BouncyCastle's ASN.1 layer and must NOT grow an equivalent.
 5. `generateAuthenticationToken` takes `publicKey: EVP_PKEY` here and
    `publicPoint: ECPoint` there (§5), for the same reason as difference 3, and
    `EllipticCurveKeyPair` exists only on Android (§6.2).
+6. `PACEHandler.hashChallenge` takes the challenge as a `String` here and as a
+   `ByteArray` there (§5). The `digest:` argument, the octets hashed and the
+   result are identical; only who performs the UTF-8 conversion differs.
 
-There were five. The fourth was `StatusMessageProvider` being `@Sendable` with
-Kotlin carrying the requirement in documentation instead; it belonged to
-`NFCCardConnection` and went with it (§2.1).
+One earlier entry has been retired rather than renumbered: `StatusMessageProvider`
+being `@Sendable` with Kotlin carrying the requirement in documentation instead.
+It belonged to `NFCCardConnection` and went with it (§2.1).
 
 ---
 

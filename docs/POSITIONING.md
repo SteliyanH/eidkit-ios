@@ -157,8 +157,13 @@ platform. Divergence is meant to become a build failure rather than a field bug.
 - A byte-parity harness captured from the pre-migration implementation *before* any migration, so
   every substituted cryptographic primitive must reproduce the earlier bytes exactly.
 
-Where behaviour intentionally changed, the divergence is documented rather than absorbed. There are
-two, and both are bug fixes.
+Where behaviour intentionally changed, the divergence is documented rather than absorbed. **No count
+is written here**, because a number in prose beside a list that grows is a defect with a delay on
+it: the divergences are enumerated in `docs/API-NAMES.md`, each beside the reasoning that produced
+it, and that list is the count. The changes that a caller can SEE — PACE-CAM refused instead of
+downgraded, the signing digest taken out of the card's hands, `recordTranscripts` removed from
+`EIDReader`, and a profile whose `establishSession` writes refused at load — are each written up
+there and summarised in "What this is not" below.
 
 ---
 
@@ -185,6 +190,30 @@ verification machinery was deleted deliberately. If your threat model requires v
 data on the card was signed by a legitimate issuer, this library does not do that today, and you
 should not assume otherwise because it says "PACE" somewhere.
 
+**PACE-CAM is REFUSED, not performed — and it used to be silently downgraded.** Chip Authentication
+Mapping performs Generic Mapping in step 2 and differs in step 4, where the chip returns encrypted
+chip-authentication data alongside its authentication token. That object is what CAM exists for: it
+is the evidence that the chip holds a genuine static key pair, and verifying it is the whole of the
+difference between CAM and Generic Mapping. This library does not verify it — step 4 reads the
+chip's public-key object and ignores the other one. So a card announcing CAM was run through the
+Generic Mapping ceremony, secure messaging was installed, and PACE reported success while the one
+property the card advertised CAM in order to prove had never been checked. It is now refused with
+`CardError.unsupportedMappingType` before any command is sent, and Integrated Mapping is refused at
+the same point. **A protocol that is not implemented must fail, not quietly become the weaker one
+standing next to it.** If your card offers only CAM, this library will not talk to it, and that is
+the correct outcome rather than a gap to work around.
+
+**A host's signature is over the chosen digest of the challenge's UTF-8 octets, and nothing else.**
+Nothing is prepended, no DigestInfo is constructed, and no encoding is applied to the challenge
+first — your verifier recomputes the same digest over the same octets. `SigningDigest` offers
+`sha256` (the default), `sha384` and `sha512`, and **has no SHA-1 case**, so the floor is the type
+rather than a check that could be argued around. This is a change: the digest used to be derived
+from the negotiated PACE cipher through ICAO 9303-11 §9.7.1, which is a key-derivation rule and
+selects SHA-1 for Triple-DES and AES-128 — the commonest configuration in the field. A qualified
+signing key was signing a SHA-1 digest, chosen by an object identifier read out of `EF.CardAccess`,
+which is the untrusted peer. Key derivation still follows §9.7.1 unchanged; the two are decoupled,
+not merged.
+
 **iOS is contactless-only.** USB reader support is a property of the Android twin.
 
 **There is no card-recognition tree.** The loader validates against exactly the profile it is handed.
@@ -197,7 +226,11 @@ Generic Mapping requires, for which no higher-level API exists — the older cal
 retention names the API considered and why it was rejected. Note that the OpenSSL distribution used
 here emits no deprecation warnings at all, so the compiler will not help you audit this.
 
-**The second platform does not exist yet.**
+**The second platform exists and is not yet published.** `eidkit-android` is written — both modules,
+the same public surface, the same shared schema, template profile and profile document held
+byte-identical and pinned by SHA-256 on both sides — and neither repository has been pushed. This
+line used to read "the second platform does not exist yet", which was true when it was written.
+Neither library has met a real card, and that is the limitation that still stands.
 
 ---
 

@@ -210,6 +210,11 @@ extension SignChallengeSession: NFCTagReaderSessionDelegate {
                 let reader = EIDReader(profile: self.profile,
                                        connection: DirectCardConnection(transport: transport))
                 do {
+                    // `digest:` is omitted, so this takes SigningDigest.default,
+                    // which is SHA-256. The signature is over that digest of the
+                    // challenge's UTF-8 octets — nothing prepended, no
+                    // DigestInfo. Pass it explicitly if your verifier expects
+                    // SHA-384 or SHA-512. SHA-1 cannot be named at all.
                     let signed = try await reader.signChallenge(challenge: self.challenge,
                                                                 pin: self.pin,
                                                                 keyType: .rsa)

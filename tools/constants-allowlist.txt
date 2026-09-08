@@ -173,3 +173,11 @@ keyReferenceBinding|Schema/card-profile.schema.json|EC|Two hex-looking character
 unexplainedByteRun|Sources/EIDKit/Resources/template-profile.json|FA117E57|The same rolling window at its shortest: the first two invented identifiers, read as one run because their lines are adjacent. Both halves are allowlisted individually above.
 unexplainedByteRun|Sources/EIDKit/Resources/template-profile.json|FA117E577E57BEEF|The same window one line longer. Same three invented values.
 unexplainedByteRun|Sources/EIDKit/Resources/template-profile.json|FA117E577E57BEEF7E57F00D|The same window one line longer again. Same four invented values.
+# ── prose naming SHA-1, in the paragraphs explaining why the signing digest ──
+# was decoupled from the key-derivation digest. The rule reads the "1" of a hash
+# function's name; there is no key reference on any of these lines. Naming the
+# digest is the entire point of the paragraph — a host needs to know what its
+# signature used to be over.
+keyReferenceBinding|README.md|01|The "1" of "SHA-1" in the paragraph explaining the signing-digest decoupling.
+keyReferenceBinding|docs/API-NAMES.md|01|The same sentence in the manifest's record of the change.
+keyReferenceBinding|docs/POSITIONING.md|01EF|The same sentence; the run extends into "EF.CardAccess", the file the untrusted OID is read from.

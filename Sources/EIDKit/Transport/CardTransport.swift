@@ -62,17 +62,34 @@ public struct CardTransportCapabilities: Hashable, Sendable {
 ///      but immutable, sendable values gets this checked by the compiler and
 ///      owes nothing further — which is what all four pure decorators are.
 ///      A conformer with mutable state puts it behind a lock.
-///   2. **`transceive` may be CALLED from any domain.** It is not required to
-///      be correct when two calls OVERLAP: a card is a single-session device
-///      and the send-sequence counter is card-side state. Overlap is refused
-///      one layer up, by `CardConnection`. `Sendable` here is a statement about
-///      memory safety, not about protocol reentrancy, and the two must not be
-///      confused.
+///   2. **`transceive` may be CALLED from any domain, and two OVERLAPPING
+///      calls are REFUSED rather than undefined.** This clause used to say it
+///      was "not required to be correct when two calls OVERLAP" because
+///      "overlap is refused one layer up, by `CardConnection`". That is no
+///      longer the position. A conformer holding state that a second
+///      concurrent call would corrupt refuses that call ITSELF, with
+///      `TransportError.sessionAlreadyInProgress` — the same value
+///      `DirectCardConnection` raises, so a host meets one rule and not two.
+///      `SecureMessagingWrapper` and `NFCCardTransport` both do; the four pure
+///      decorators hold nothing to corrupt and simply forward, so the refusal
+///      reaches the caller from whichever stage in the chain owns state.
+///      It moved because both of those types are publicly constructible: an
+///      assertion may not rest on a collaborator the caller can decline to
+///      use. A card is a single-session device and the send-sequence counter
+///      is card-side state — that has not changed, only who enforces it.
+///      `Sendable` is still a statement about memory safety and not about
+///      protocol reentrancy, and the two must not be confused; but "undefined
+///      under overlap" is no longer the answer to the second one.
 ///
-/// Exactly one conformer in this package cannot prove requirement 1 to the
-/// compiler — `NFCCardTransport`, because CoreNFC declares no `Sendable`
-/// conformances at all. Its assertion, and the argument for it, are written at
-/// that class. Nothing else in this package asserts.
+/// TWO conformers in this package carry an assertion the compiler cannot
+/// check, and the count is the one `docs/API-NAMES.md` §1.1 keeps:
+/// `NFCCardTransport`, because CoreNFC declares no `Sendable` conformances at
+/// all, and `SecureMessagingWrapper`, because it guards a `SecureMessaging`
+/// that must not claim shareability. Each argument is written at its own
+/// class. Nothing else in this package asserts, and a THIRD here is a review
+/// question rather than a detail. (This paragraph named only the first for a
+/// time, and said "nothing else asserts", while the second `@unchecked
+/// Sendable` was in the tree — the count exists so that cannot recur.)
 public protocol CardTransport: AnyObject, Sendable {
     var capabilities: CardTransportCapabilities { get }
 

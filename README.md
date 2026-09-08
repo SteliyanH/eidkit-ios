@@ -20,14 +20,32 @@ own repository.
 
 ## What it does
 
-- **PACE** (BSI TR-03110), Generic Mapping, **elliptic-curve key exchange**
-  over NIST and Brainpool curves, with the parameters read from `EF.CardAccess`
-  at runtime.
+- **PACE** (BSI TR-03110), **Generic Mapping only**, **elliptic-curve key
+  exchange** over NIST and Brainpool curves, with the parameters read from
+  `EF.CardAccess` at runtime.
 - **Secure messaging** (ICAO Doc 9303): DO'87', DO'97', DO'8E' and the send
   sequence counter, installed once when PACE succeeds and applied to every
   command after that.
 - **Operations**: sign a challenge, change a PIN, unblock with a PUK, read a
   certificate and its chain — each declared as a step list in the profile.
+
+### What a signature is actually over
+
+`signChallenge` takes a `digest:` parameter. **The card signs that digest of the
+UTF-8 octets of the challenge string exactly as you passed it.** Nothing is
+prepended, this library constructs no DigestInfo, and no encoding is applied to
+the challenge first — your verifier must compute the same digest over the same
+octets.
+
+**SHA-256 is the floor and it is enforced by the type, not by a check.**
+`SigningDigest` has three cases — `sha256` (the default), `sha384`, `sha512` —
+and **no SHA-1 case**, so a SHA-1 signature cannot be requested. It used to be
+derived from the negotiated PACE cipher through ICAO 9303-11 §9.7.1: a
+key-derivation rule, entirely correct where it lives, which selects SHA-1 for
+Triple-DES and AES-128. On the commonest configuration in the field a qualified
+signing key was therefore signing a SHA-1 digest, chosen by an object identifier
+read out of `EF.CardAccess` — the untrusted peer. Key derivation still follows
+§9.7.1 unchanged; the signing digest is now yours.
 
 ## What it does not do
 
@@ -39,6 +57,16 @@ own repository.
   finite-field Diffie-Hellman is rejected with an error that says exactly that,
   and there is no plan to implement it.
 - No Chip Authentication, Terminal Authentication or Integrated Mapping.
+- **No PACE-CAM, and a card offering it is REFUSED rather than downgraded.**
+  Chip Authentication Mapping performs Generic Mapping in step 2 and differs in
+  step 4, where the chip returns encrypted chip-authentication data alongside
+  its authentication token. That object is the whole point of CAM — it is the
+  evidence that the chip holds a genuine static key pair — and this library does
+  not verify it. A CAM card used to be run silently through the Generic Mapping
+  ceremony and reported as a successful PACE run with that property unchecked.
+  It is now refused with `CardError.unsupportedMappingType`, before any command
+  is sent. Integrated Mapping is refused at the same point. **A protocol that is
+  not implemented must fail, not quietly become the weaker one next to it.**
 - No USB CCID. CoreNFC is the only card transport iOS offers, and removability
   and length limits are advertised through `CardTransportCapabilities` rather
   than assumed.
@@ -89,10 +117,13 @@ let transport = NFCCardTransport(tag: iso7816Tag)
 let reader = EIDReader(profile: profile, connection: DirectCardConnection(transport: transport))
 
 do {
+    // `digest:` defaults to .sha256. It is what your verifier must recompute
+    // over the challenge's UTF-8 octets; SigningDigest cannot name SHA-1.
     let result = try await reader.signChallenge(challenge: challenge,
                                                 pin: pin,
                                                 can: can,
-                                                keyType: .rsa)
+                                                keyType: .rsa,
+                                                digest: .sha256)
     send(result.signatureBase64, result.certificateBase64)
 } catch CardError.wrongPin(let attemptsLeft) {
     // Typed, with the retry counter intact. Never match on an error's text.

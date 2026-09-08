@@ -124,8 +124,16 @@ fallback identifier and no "try the usual one". A profile says what it says.
 
 ## The sections, field by field
 
-Every one of the nine top-level keys must be PRESENT. Six of them may be empty
-objects; that is what makes the empty template structurally valid.
+Every one of the nine top-level keys must be PRESENT. Six of them — `files`,
+`fileGroups`, `credentials`, `keys`, `statusWords` and `operations` — may be
+empty objects, so a profile that describes nothing still loads.
+
+**The template this document explains is not that profile.** An empty template
+used to ship, and its inertness was the safety property: a host that forgot to
+supply its own profile got a named missing operation at the call site. The
+shipped template is a complete worked example and it CAN act, so the property
+that replaces that inertness is that it names itself — `card.id` is the literal
+string `template` — and a host is expected to refuse it at start-up.
 
 ### `schemaVersion` — required
 
