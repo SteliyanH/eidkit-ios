@@ -37,10 +37,12 @@ writing `establishSession`).
 
 The two platform libraries must read as translations of each other. That is not
 an aesthetic preference — it is the mechanism that keeps them from diverging the
-way their predecessors did. `EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 lists
-eleven concrete disagreements between the Android and iOS implementations of the
-same protocol, several of which existed only because the two codebases had
-different names for the same idea and nobody noticed they had drifted apart.
+way their predecessors did. Those predecessors accumulated a catalogue of
+concrete disagreements between the Android and iOS implementations of the same
+protocol — differing chunk sizes, differing error handling, a hardcoded key type
+on one side, a feature present on one platform and missing on the other — and
+several of them existed only because the two codebases had different names for
+the same idea and nobody noticed they had drifted apart.
 
 YubiKit is the precedent: `yubikit-ios` and `yubikit-android` share a type
 vocabulary, and a reviewer who knows one can review the other.
@@ -389,13 +391,12 @@ stateful wrappers, `DirectCardConnection`, `EIDReader` and the test doubles.
 `Tests/EIDKitTests/CardConnectionTests.swift` pins the list, so removing a
 conformance breaks the build and names the type.
 
-**THE THIRD, ON ANDROID ONLY, WAS RAISED AND THEN APPROVED — 2026-09-07.**
-`UsbCCIDBulkLink` holds a `UsbDeviceConnection`, which has no thread-safety
-documentation of any kind. The transports squad raised it on that class rather
-than adding or denying it unilaterally, because this section says a further
-assertion is a review question and not a detail. That was the correct call and
-the answer is yes. **The reason is the SAME one that justifies the other two,
-not a new licence:**
+**THE THIRD IS ON ANDROID ONLY, AND IT WAS RAISED FOR REVIEW BEFORE IT WAS
+TAKEN.** `UsbCCIDBulkLink` holds a `UsbDeviceConnection`, which has no
+thread-safety documentation of any kind. A further assertion is a review question
+and not an implementation detail, which is why it was put rather than assumed.
+It is approved. **The reason is the SAME one that justifies the other two, not a
+new licence:**
 
 1. `UsbDeviceConnection` has no documented thread safety, exactly as `IsoDep`
    and `NFCISO7816Tag` have none. That is a platform fact, not a choice.
@@ -765,9 +766,9 @@ as `CardError.transport(...)`, which changes the value callers already catch.
 **Android must make the SAME decision and document it the same way.** If one
 platform quietly normalises `EIDReader` to a single error type and the other does
 not, a host written against one will silently mishandle failures on the other —
-which is precisely the class of divergence `EIDREADER_LIBRARY_ARCHITECTURE.md`
-§2.4 catalogues. If this is ever changed, it changes on both platforms, in the
-same review, with a major version.
+which is precisely the class of divergence that made this document necessary. If
+this is ever changed, it changes on both platforms, in the same review, with a
+major version.
 
 ### `CardError`
 
