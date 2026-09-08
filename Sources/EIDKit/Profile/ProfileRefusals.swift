@@ -57,14 +57,22 @@ extension CardProfileLoader {
     ///
     /// ## THE TWO TIERS, AND WHY THEY DIFFER
     ///
-    /// **`establishSession` must contain nothing this library cannot vouch for.**
-    /// It is the LIBRARY'S OWN preamble. It is run before every single operation,
-    /// always, and it is run WITHOUT the caller's check, because at that point the
-    /// card has returned nothing for a check to inspect. No seam is possible
-    /// there — a barrier handed an empty snapshot is `noWriteStepToGuard` in a
-    /// different costume — so the only honest position is that the preamble must
-    /// be provably inert. `mayMutateCard` is refused: a known write, and equally a
-    /// step whose effect the PROFILE decides.
+    /// **`establishSession` MUST CONTAIN NO STEP THIS LIBRARY CAN SEE A MUTATION
+    /// IN.** It is the LIBRARY'S OWN preamble. It is run before every single
+    /// operation, always, and it is run WITHOUT the caller's check, because at
+    /// that point the card has returned nothing for a check to inspect. No seam is
+    /// possible there — a barrier handed an empty snapshot is `noWriteStepToGuard`
+    /// in a different costume — so the strictest rule available is the one taken:
+    /// `mayMutateCard` is refused, a known write and equally a step whose effect
+    /// the PROFILE decides.
+    ///
+    /// THAT IS NOT "PROVABLY INERT", AND THIS SENTENCE USED TO SAY IT WAS. A
+    /// `native` step is permitted here and has to be — the preamble IS
+    /// `parseCardAccess` and `pace`. Host code registered under a host-chosen name
+    /// does what host code does, and this library neither sees inside it nor owns
+    /// it. The preamble is inert as far as THE COMMAND VOCABULARY THIS LIBRARY
+    /// OWNS can be read, with the host's own code the stated exception — which is
+    /// what the section below always said and what that sentence did not.
     ///
     /// **`signChallenge` and `readCertificateChain` must contain no KNOWN write.**
     /// These are operations the CALLER asked for by name, and this library runs

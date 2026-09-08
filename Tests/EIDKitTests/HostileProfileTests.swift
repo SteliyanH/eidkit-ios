@@ -140,6 +140,38 @@ struct HostileProfileTests {
         #expect(profile.operations["unblockCard"]?.steps.contains { $0.kind.writesToCard } == true)
     }
 
+    /// **THE TIER AN OPERATION BELONGS TO IS A LIST, AND A LIST IS AN INSTRUMENT
+    /// STANDING FOR AN OUTCOME. THIS IS WHAT PINS IT.**
+    ///
+    /// `libraryVouchesNothingIsWritten` is two names, written out. The outcome it
+    /// stands for is "every operation this library RUNS FOR A CALLER while saying
+    /// it does not write is checked" — and nothing connected the two. A sixth
+    /// standard operation, with a convenience method and no `beforeWriting`, would
+    /// simply not be in the list, and the refusal would not cover it. That is the
+    /// same shape as the defect this whole file exists to answer:
+    /// `checkSessionEstablishmentWritesNothing` inspected exactly one key.
+    ///
+    /// So the five standard operations are partitioned here, each into the tier
+    /// that names it, and the partition must be TOTAL. Add a sixth and this test
+    /// fails until somebody says which tier it is in — which is the decision that
+    /// was being made silently by omission.
+    @Test
+    func everyStandardOperationIsInExactlyOneTier() throws {
+        // The preamble, held to the stricter rule and named separately at the
+        // check.
+        let preamble = [StandardOperation.establishSession]
+        // Run for a caller, stated not to write, refused if they contain one.
+        let vouched = StandardOperation.libraryVouchesNothingIsWritten
+        // Exist in order to write, have carried the seam from the start, and this
+        // library never claimed otherwise about them.
+        let writeByDesign = ["changePin", "unblockCard"]
+
+        #expect(Set(preamble + vouched + writeByDesign) == Set(StandardOperation.all))
+        #expect(preamble.count + vouched.count + writeByDesign.count == StandardOperation.all.count)
+        #expect(Set(preamble).isDisjoint(with: Set(vouched)))
+        #expect(Set(vouched).isDisjoint(with: Set(writeByDesign)))
+    }
+
     // MARK: - 2. The preamble that passes the old check and still mutates
 
     /// An `mse` step in `establishSession` is REFUSED AT LOAD.
