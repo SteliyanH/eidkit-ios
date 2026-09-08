@@ -341,7 +341,7 @@ Five names are special. Everything else a profile defines is reachable through
 | Operation | The library's contract with it |
 |---|---|
 | `establishSession` | **Run first, before every other operation, always.** This is where the card's security parameters are read, the engine is prepared, and the secure channel comes up. A profile without it cannot do anything, and the failure arrives at the call rather than with a card held against the phone. |
-| `signChallenge` | Must leave the signature in the context under `signedChallenge`. Whatever it leaves under `certificate` and `certificateChain` is returned alongside it. |
+| `signChallenge` | **Must hash the challenge and then sign what it hashed, and the load refuses it otherwise.** One `native` `hashChallenge` step, hashing `challenge`; no other step anywhere in the list may write the key that step produces, before it or after it; every `pso` must send that key by reference; and the step that writes `signedChallenge` must itself be a `pso`, sending that key, standing after the hash step. There must be one — an operation that hashes and returns nothing is refused too. Whatever it leaves under `certificate` and `certificateChain` is returned alongside the signature and is NOT bound this way. |
 | `readCertificateChain` | Must leave the certificate under `certificate`; a chain, if it reads one, under `certificateChain`. |
 | `changePin` | Must contain at least one `changeReferenceData` step. |
 | `unblockCard` | Same, and the replacement value is the caller's — the library writes no fixed value of its own. One predecessor did, so every unblocked card in the field ended up sharing a PIN. |
