@@ -332,12 +332,38 @@ derivation and counter handling are parameterised by object identifiers the card
 supplies at runtime; the card says which algorithm applies and **the profile may
 not override it**.
 
-The consequence a profile author feels is that some things are refused at LOAD
-rather than attempted: the loader binds the signing output so that the value
-returned must come from the signing command, over this library's own digest,
-computed before it is sent. [`CARD-PROFILE.md`](CARD-PROFILE.md) documents the
-vocabulary and `Sources/EIDKit/Profile/ProfileRefusals.swift` states each refusal
-and what it is for.
+### The consequence a profile author feels: some things are refused at LOAD
+
+A profile is data, and data supplied by the host decides what commands the card
+sees. So the claims this library makes ABOUT that data have to be enforced at
+load rather than hoped for.
+
+The clearest case is the signing claim. README says the card signs this
+library's own digest of the challenge's UTF-8 octets and nothing else. That is a
+statement about a step list the PROFILE writes, made by the library that runs
+it — and three profiles could satisfy every structural rule and break it
+completely:
+
+* one that hashes AFTER the signing command, so the card signs bytes an earlier
+  step read off a card file;
+* one with no signing command at all, returning an authentication step's output
+  over the holder's PIN as the signature;
+* one that returns bytes read off a card file directly.
+
+`CardProfileLoader` therefore binds the OUTPUT: the step that writes the key the
+method returns must be the signing command, must send this library's own digest
+of the challenge, and must run after that digest is computed. The sentence in
+README is refused at load rather than hoped for.
+
+**What it still does not bind is which operation the profile asks the card to
+perform.** The parameter bytes come from the profile, and this library will not
+read meaning into a card's parameter bytes — that is the same boundary it holds
+everywhere else. The value sent is bound; the instruction it is sent with is the
+profile's.
+
+[`CARD-PROFILE.md`](CARD-PROFILE.md) documents the vocabulary and the shape each
+standard operation must have; `Sources/EIDKit/Profile/ProfileRefusals.swift`
+states each refusal and what it is for.
 
 ---
 

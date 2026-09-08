@@ -37,33 +37,23 @@ prepended, this library constructs no DigestInfo, and no encoding is applied to
 the challenge first — your verifier must compute the same digest over the same
 octets.
 
-**THAT SENTENCE IS A CHECKED CLAIM AND NOT A GOAL, AND IT WAS THE OTHER WAY ROUND
-UNTIL RECENTLY.** It is a statement about a step list the PROFILE writes, made by
-the library that runs it. Three profiles could satisfy every rule the loader had
-and break it completely: one that hashed AFTER the signing command, so the card
-signed bytes an earlier step had read off a card file; one with no `pso` at all,
-returning a `generalAuthenticate` over the holder's PIN as the signature; and one
-that returned bytes off a card file directly. `CardProfileLoader` now binds the
-OUTPUT — the step that writes the key this method returns must be the signing
-command, must send this library's own digest of the challenge, and must run after
-that digest is computed — so the sentence above is refused at load rather than
-hoped for. `Sources/EIDKit/Profile/ProfileRefusals.swift` states the five
-conditions and what each one is for.
+**That is a checked claim, not a goal.** The step list is written by the
+PROFILE, so the loader binds the output: the step producing the value you get
+back must be the signing command, must send this library's own digest of the
+challenge, and must run after that digest is computed. A profile that hashes
+afterwards, or returns bytes read off a card file, is refused at load.
+[`docs/ENGINEERING-DECISIONS.md`](docs/ENGINEERING-DECISIONS.md) §11 has the
+three profiles that argument exists to reject, and the one thing it still does
+not bind.
 
-WHAT IT STILL DOES NOT SAY IS WHICH PSO OPERATION THE PROFILE ASKS FOR. P1 and P2
-come from the profile, and this library will not read meaning into a card's
-parameter bytes — that is the same boundary it holds everywhere else. The value
-sent is bound; the instruction it is sent with is the profile's.
-
-**SHA-256 is the floor and it is enforced by the type, not by a check.**
+**SHA-256 is the floor, and the floor is the TYPE rather than a check.**
 `SigningDigest` has three cases — `sha256` (the default), `sha384`, `sha512` —
-and **no SHA-1 case**, so a SHA-1 signature cannot be requested. It used to be
-derived from the negotiated PACE cipher through ICAO 9303-11 §9.7.1: a
-key-derivation rule, entirely correct where it lives, which selects SHA-1 for
-Triple-DES and AES-128. On the commonest configuration in the field a qualified
-signing key was therefore signing a SHA-1 digest, chosen by an object identifier
-read out of `EF.CardAccess` — the untrusted peer. Key derivation still follows
-§9.7.1 unchanged; the signing digest is now yours.
+and **no SHA-1 case**, so a SHA-1 signature cannot be requested. Do not confuse
+this with key derivation, which still follows ICAO 9303-11 §9.7.1 unchanged: that
+rule selects SHA-1 for Triple-DES and AES-128, and it is correct where it lives.
+The two are decoupled. Deriving the SIGNING digest from it would let an object
+identifier read out of `EF.CardAccess` — the untrusted peer — choose what a
+qualified signing key signs.
 
 ## What it does not do
 
@@ -88,6 +78,18 @@ read out of `EF.CardAccess` — the untrusted peer. Key derivation still follows
 - No USB CCID. CoreNFC is the only card transport iOS offers, and removability
   and length limits are advertised through `CardTransportCapabilities` rather
   than assumed.
+
+## Where to go next
+
+Five documents, one question each.
+
+| Document | Answers |
+|---|---|
+| [`docs/POSITIONING.md`](docs/POSITIONING.md) | what this is, what else exists, and why none of it does this |
+| [`docs/CARD-PROFILE.md`](docs/CARD-PROFILE.md) | how to write the profile your card needs, field by field |
+| [`docs/HOST-NFC-SESSION.md`](docs/HOST-NFC-SESSION.md) | how to own the reader session, with a complete compiled host |
+| [`docs/ENGINEERING-DECISIONS.md`](docs/ENGINEERING-DECISIONS.md) | why the surprising parts are shaped the way they are |
+| [`docs/API-NAMES.md`](docs/API-NAMES.md) | the public surface, as a contract binding both platforms |
 
 ## Installation
 

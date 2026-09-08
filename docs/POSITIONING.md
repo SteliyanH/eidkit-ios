@@ -15,6 +15,13 @@ of this library.
 
 That is the whole idea, and it is what distinguishes EIDKit from everything below.
 
+**Where to go next.** [`README.md`](../README.md) gets you running.
+[`CARD-PROFILE.md`](CARD-PROFILE.md) is how you write the profile.
+[`HOST-NFC-SESSION.md`](HOST-NFC-SESSION.md) is how you own the reader session.
+[`ENGINEERING-DECISIONS.md`](ENGINEERING-DECISIONS.md) is why the surprising
+parts are shaped the way they are. [`API-NAMES.md`](API-NAMES.md) is the
+cross-platform contract.
+
 ---
 
 ## What else exists, and why none of it does this
@@ -84,7 +91,9 @@ application on iOS, where it links statically. Read it; do not link it.
 Every library above encodes one card — or one document standard — in its source. EIDKit encodes
 none. The consuming project keeps its own specification in its own repository and hands it over at
 initialisation; there is no default, no bundled fallback, and no discovery. The template profile in
-`Sources/EIDKit/Resources` is empty: it validates structurally and describes nothing.
+`Sources/EIDKit/Resources` is a complete worked example in which **every value is invented** — it is
+the thing to copy, not the thing to run, and it names itself `template` so a host can refuse it at
+start-up.
 
 Two consequences worth stating separately. A card change is a data edit in the application rather
 than a library release. And a project whose card specification is confidential can keep it entirely
@@ -141,26 +150,35 @@ timeout.
 
 ### 4. Two platforms that are translations of each other
 
-This project exists because two hand-maintained implementations of the same protocol drifted apart.
-Eleven divergences were catalogued before work started — differing chunk sizes, differing error
-handling, a hardcoded key type on one side, a feature present on one platform and missing on the
-other. The extraction found a twelfth that nobody had catalogued, and it was the most serious of
-them.
+This project exists because two hand-maintained implementations of the same protocol drifted apart:
+differing chunk sizes, differing error handling, a hardcoded key type on one side, a feature present
+on one platform and missing on the other — and, most seriously, a response-integrity check that one
+platform performed and the other only appeared to.
 
-`docs/API-NAMES.md` records every public type and method name as a binding contract for the second
-platform. Divergence is meant to become a build failure rather than a field bug.
+[`API-NAMES.md`](API-NAMES.md) records every public type and method name as a binding contract for
+both platforms, and names every place they deliberately differ. Divergence is meant to become a
+build failure rather than a field bug. The shared artefacts go further: the JSON Schema, the
+template profile, [`CARD-PROFILE.md`](CARD-PROFILE.md) and the specification corpus are
+byte-identical across the two repositories and pinned by SHA-256, so an edit on one side alone
+fails the other side's build and names the file.
 
 ### 5. The cryptography is proven against specifications, not against hope
 
-- Known-answer vectors from the relevant technical guidelines and from RFC 4493 for CMAC.
+- Known-answer vectors from ICAO Doc 9303, BSI TR-03110, RFC 4493, NIST SP 800-38A and SP 800-38B —
+  **none of them produced by the code under test**, and each trusted only where two independent
+  sources agree.
+- The published PACE worked example replayed end to end through the real ceremony, so the ORDER the
+  data objects are exchanged in is pinned and not only the arithmetic.
 - PACE Generic Mapping recomputed independently from the specification, not merely round-tripped.
-- A byte-parity harness captured from the pre-migration implementation *before* any migration, so
-  every substituted cryptographic primitive must reproduce the earlier bytes exactly.
+
+What that evidence does NOT establish is written down beside it, in
+[`ENGINEERING-DECISIONS.md`](ENGINEERING-DECISIONS.md) §12: the groups with no published anchor, the
+citations that are flagged rather than asserted, and the fact that none of it is card proof.
 
 Where behaviour intentionally changed, the divergence is documented rather than absorbed. **No count
 is written here**, because a number in prose beside a list that grows is a defect with a delay on
-it: the divergences are enumerated in `docs/API-NAMES.md`, each beside the reasoning that produced
-it, and that list is the count. The changes that a caller can SEE — PACE-CAM refused instead of
+it: the divergences are enumerated in [`API-NAMES.md`](API-NAMES.md), each beside the reasoning that
+produced it, and that list is the count. The changes that a caller can SEE — PACE-CAM refused instead of
 downgraded, the signing digest taken out of the card's hands, `recordTranscripts` removed from
 `EIDReader`, and a profile whose `establishSession` writes refused at load — are each written up
 there and summarised in "What this is not" below.
@@ -221,16 +239,16 @@ Designing automatic card detection against a sample size of one would be guesswo
 room for it as an additive change later.
 
 **Some deprecated OpenSSL calls are retained.** Where a modern replacement exists it was migrated and
-proven byte-identical. Where none fits — most importantly the elliptic-curve point arithmetic that
-Generic Mapping requires, for which no higher-level API exists — the older call is kept, and each
-retention names the API considered and why it was rejected. Note that the OpenSSL distribution used
-here emits no deprecation warnings at all, so the compiler will not help you audit this.
+proven byte-identical. Where none fits — the elliptic-curve key handling around the mapped generator
+that PACE Generic Mapping requires, for which OpenSSL 3 offers no equivalent — the older call is
+kept, and each retention names the API considered and the measured wrong output it produced.
+`tools/openssl-deprecation-allowlist.txt` is the manifest and a gate holds the code to it; do not
+try to audit this from compiler warnings, which appear only when a file is actually recompiled. The
+argument is in [`ENGINEERING-DECISIONS.md`](ENGINEERING-DECISIONS.md) §1.
 
-**The second platform exists and is not yet published.** `eidkit-android` is written — both modules,
-the same public surface, the same shared schema, template profile and profile document held
-byte-identical and pinned by SHA-256 on both sides — and neither repository has been pushed. This
-line used to read "the second platform does not exist yet", which was true when it was written.
-Neither library has met a real card, and that is the limitation that still stands.
+**Nothing is published yet.** `eidkit-android` is written — both modules, the same public surface,
+the same shared artefacts held byte-identical and pinned by SHA-256 on both sides — and neither
+repository has been pushed, tagged or released. Neither library has met a real card.
 
 ---
 
