@@ -284,6 +284,42 @@ public final class EIDReader: Sendable {
     /// Runs an operation the profile defines but this library has no named
     /// method for. The extension point for cards that do more than these four.
     ///
+    /// ## THE CONTEXT IS `inout` HERE AND THE TWIN'S `run` RETURNS ONE — NOT A DRIFT, AND NOT TO BE "FIXED"
+    ///
+    /// This repository mirrors the twin name for name, so a future reader WILL
+    /// meet a Kotlin `run` that takes a `context` parameter and RETURNS an
+    /// `OperationContext` beside this `inout`, and will reach for the tidy-up.
+    /// Read this first.
+    ///
+    /// **WHAT IS MIRRORED IS THE GUARANTEE, AND IT IS IDENTICAL ON BOTH
+    /// PLATFORMS:** the interpreter never writes into an object the host can
+    /// observe, so a host reading its own context WHILE `run` is suspended
+    /// cannot see a partial state. That is impossible by CONSTRUCTION on both
+    /// sides rather than requested in prose on either. The shapes differ
+    /// because the idioms differ, and each side uses the one its language
+    /// actually enforces:
+    ///
+    ///  * **SWIFT — this declaration.** `OperationContext` is a `Sendable`
+    ///    VALUE. `inout` gives this call exclusive access to the caller's
+    ///    variable for its whole duration, CHECKED BY THE COMPILER: a
+    ///    concurrent access does not compile, and when the call returns the
+    ///    caller's own variable holds the results. A return value would add
+    ///    nothing the exclusivity rule does not already give.
+    ///  * **KOTLIN — the twin.** `OperationContext` is a mutable CLASS and the
+    ///    JVM has no exclusivity checking, so a parameter there is a shared
+    ///    reference, and the twin's `run` used to write into the HOST'S OWN
+    ///    OBJECT — a genuine data race while `run` was suspended, with no
+    ///    annotation in the language that could name it. The twin therefore
+    ///    SNAPSHOTS the context it is given — provenance map and kept-answer
+    ///    ledger included, so its runtime signing refusals keep working — runs
+    ///    against the copy, and returns it. The caller's object is never
+    ///    written.
+    ///
+    /// Giving Swift a return it does not need, or Kotlin an `inout` it does
+    /// not have, would delete the property both shapes exist to provide.
+    /// Recorded in §1.1 and §6 of `docs/API-NAMES.md` on both platforms, and
+    /// on both `run` declarations, for exactly that reason.
+    ///
     /// - Parameter beforeWriting: the same seam every named convenience carries.
     ///   It is offered here so that a profile-defined operation this library has
     ///   never heard of gets the check on the same terms as the ones it has —

@@ -412,6 +412,29 @@ host that wants the iOS guarantee on Android takes a `snapshot()`-shaped copy of
 its own; the library's `snapshot()` is internal because a check observes rather
 than takes.
 
+*And the one place the difference reaches a SIGNATURE.* `EIDReader.run` takes
+`context: inout OperationContext` here and RETURNS an `OperationContext` on
+Android, and **that divergence is DELIBERATE — the shapes must not be
+reconciled.** This contract mirrors name for name, so a future reader will meet
+the pair and reach for the tidy-up; what is mirrored is the GUARANTEE, and it is
+identical on both platforms: the interpreter never leaves a host-visible object
+in a partial state, so a concurrent read of one is impossible. Each language
+spells that with the mechanism it actually enforces. Here `OperationContext` is
+a `Sendable` VALUE and `inout` gives the call exclusive access to the caller's
+variable for its whole duration, CHECKED BY THE COMPILER — a concurrent access
+does not compile, and the variable holds the results when `run` returns, so a
+return value would add nothing exclusivity does not already give. On Android
+`OperationContext` is a mutable CLASS and the JVM has no exclusivity checking,
+so a `context` parameter is a shared reference; `run` there used to write into
+the host's own object, which was a genuine data race while `run` was suspended,
+and it now snapshots the context, runs against the copy — provenance map and
+kept-answer ledger included — and returns it. **Matching the shapes would break
+one side or the other**: giving Android this signature's write-into-the-argument
+reintroduces the race Kotlin cannot annotate; giving this platform a return it
+does not need trades a compiler-checked property for a convention. Recorded on
+both `run` declarations, in the twin's §1.1 and §6, and in `war-council.yaml`
+on both sides.
+
 Both platforms are pinned by a test that crosses a boundary:
 `CardConnectionTests.testAHostSessionObjectCanHoldAnOperationContext` and
 `testAnOperationContextCrossesIntoTheWorkTaskAndTheHostKeepsItsOwn` on iOS,
@@ -1583,8 +1606,17 @@ EIDReader(profile:connection:)
     changePin(oldPin:newPin:can:beforeWriting:)
     unblockCard(puk:newPin:can:beforeWriting:)
     readCertificateChain(pin:can:beforeWriting:) -> CertificateChain
-    run(operationNamed:context:beforeWriting:)
+    run(operationNamed:context:beforeWriting:)      // context: inout
 ```
+
+**`run` TAKES ITS CONTEXT `inout` HERE AND RETURNS ONE ON ANDROID, AND THAT IS
+THE ONE SIGNATURE IN THIS LIST THAT MUST NOT BE MADE TO MATCH.** The guarantee
+is the mirrored thing and is identical — the interpreter never writes into an
+object the host can observe mid-operation — and each platform spells it with
+the mechanism its language enforces: `inout` exclusivity on a `Sendable` value
+here, a snapshot-and-return on a mutable class there. §1.1's `OperationContext`
+entry carries the whole argument, including why reconciling the shapes would
+reintroduce a data race on Kotlin.
 
 **`recordTranscripts` IS GONE FROM THE INITIALISER ON BOTH PLATFORMS, AND ITS
 REMOVAL IS A FIX RATHER THAN A TIDY-UP.** It switched a `RecordingWrapper` into
