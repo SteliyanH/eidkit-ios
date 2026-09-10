@@ -273,7 +273,7 @@ the one part of the example whose absence produces no symptom you can debug.
 |---|---|
 | the object itself | keep it alive for the session's lifetime. CoreNFC will not. |
 | more than one tag | record `TransportError.moreThanOneCardFound`, then `invalidate(errorMessage:)` WITHOUT connecting. Zero and two are deliberately the same case. |
-| a tag that is not ISO 7816 | record `TransportError.unsupportedCard`, then invalidate. Refusing before connecting is what makes "unsupported card" a refusal rather than a failed exchange. |
+| a tag that is not ISO 7816 | record `TransportError.unsupportedCard`, then invalidate. Refusing before connecting is what makes "unsupported card" a refusal rather than a failed exchange. **If this fires on a card you believe is good, check the `select-identifiers` entitlement before you check anything else** — a missing AID arrives here, wearing this error. See "Entitlements". |
 | `connect` reports an error | record `TransportError.connectionLost`, then invalidate. The tag was found but the link did not come up. |
 | the user dismisses the sheet | `didInvalidateWithError` with `readerSessionInvalidationErrorUserCanceled`, reported as `TransportError.cancelled`. **Cancel the task.** Nothing else will; the awaiting operation is blocked on a tag that is gone. |
 | the operation finishes | Report first, then invalidate. Invalidating fires `didInvalidateWithError`, so a host that reports from both places reports twice. |
@@ -321,6 +321,112 @@ report(.failure(pendingFailure ?? Self.reason(forInvalidation: error)))
 user cancellation, and a tag that left the field — and passes anything else
 through UNCHANGED. Inventing a typed case for an error you did not cause is
 guessing, and guessing is what the taxonomy replaces.
+
+## Progress on your own UI — and the two ways to get it
+
+`CardSessionStatus` has exactly two cases: `.establishingSecureChannel` and
+`.running(operation:)`. `EIDReader` hands them to `CardConnection.report(_:)` as
+the operation proceeds. There is no `waitingForCard`, no `connected`, no
+`writingCard`, no `success` and no `failed` — you own the sheet, so you already
+know when you are waiting for a card and when one connected, and the outcome of
+an operation is the value it returns or the error it throws.
+
+How you receive them depends on which of two things you want, and the choice is
+not obvious from the type:
+
+### 1. The snapshot, if you only want them afterwards
+
+`DirectCardConnection.report(_:)` does exactly one thing: it appends to an
+array. Nothing is emitted, nothing is called back, nothing is observable. You
+read the whole list afterwards:
+
+```swift
+let connection = DirectCardConnection(transport: transport)
+let reader = EIDReader(profile: profile, connection: connection)
+let signed = try await reader.signChallenge(challenge: c, pin: pin, keyType: .rsa)
+print(connection.statuses)   // [.establishingSecureChannel, .running(operation: "signChallenge")]
+```
+
+`statuses` is a **snapshot**, oldest first, copied out under the connection's
+lock — so reading it from the main actor while the operation runs on another
+task is safe, and what you get back never mutates underneath you. **That is also
+its limit: it is a copy, so it will not tell you when the next one arrives.**
+Polling it for live progress is the wrong tool; the next section is the right
+one.
+
+### 2. Delegation, if you want progress LIVE
+
+For a progress indicator that updates as the operation proceeds, implement
+`CardConnection` yourself, forward `withTransport` to a `DirectCardConnection`
+you own, and do whatever you like in `report(_:)`:
+
+```swift
+/// Reports progress live and delegates everything else.
+///
+/// `Sendable` and checked: the only stored properties are an immutable
+/// `DirectCardConnection` and an immutable `@Sendable` closure.
+final class ReportingConnection: CardConnection {
+    private let base: DirectCardConnection
+    private let onStatus: @Sendable (CardSessionStatus) -> Void
+
+    init(transport: CardTransport, onStatus: @escaping @Sendable (CardSessionStatus) -> Void) {
+        self.base = DirectCardConnection(transport: transport)
+        self.onStatus = onStatus
+    }
+
+    /// The base's snapshot still works; adding live progress does not give it up.
+    var statuses: [CardSessionStatus] { base.statuses }
+
+    // FORWARDED, NOT REIMPLEMENTED. See the warning below.
+    func withTransport<T>(_ body: (CardTransport) async throws -> T) async throws -> T {
+        try await base.withTransport(body)
+    }
+
+    func report(_ status: CardSessionStatus) {
+        base.report(status)   // keep the snapshot working too
+        onStatus(status)      // and report it live
+    }
+}
+```
+
+This class is compiled and exercised by this package's own suite
+(`Tests/EIDKitTests/CardConnectionTests.swift`), so it cannot rot against the
+API it is written to, and the refusal below is asserted rather than promised.
+
+Used from a view model, the hop to the main actor is yours to make — `report`
+arrives on whichever task runs the operation:
+
+```swift
+let connection = ReportingConnection(transport: transport) { status in
+    Task { @MainActor in viewModel.status = status }
+}
+```
+
+### The one thing delegation must not lose
+
+**Forward `withTransport` to the base. Do not reimplement it.**
+
+`DirectCardConnection.withTransport` refuses a second concurrent call with
+`TransportError.sessionAlreadyInProgress`, and that refusal is not bookkeeping —
+**it is what lets `CardTransport.transceive` decline to be reentrant.** A wrapper
+that "delegates" by calling `body(transport)` directly, holding its own
+transport and never touching the base, looks identical in every test that runs
+one operation at a time and has silently deleted the refusal. Two taps then
+interleave on one card: the secure-messaging send-sequence counter advances in
+an order nobody chose and PIN attempts burn, and it presents as a card fault
+rather than as your bug.
+
+The version above cannot make that mistake, because it does not own a transport
+at all — the base does, and the only route to it is through the base's own
+`withTransport`. **If you write this class differently, keep that property.**
+Anything you add belongs in `report(_:)`, which carries no exclusion and owes
+none.
+
+A second obligation comes with it: `report(_:)` runs on the operation's task, so
+whatever you do in it must be safe there. Hop to the main actor before touching
+a view, and keep the closure `@Sendable` — if you find yourself wanting
+`@unchecked` on this class, the state you are guarding wants to be behind a lock
+or on an actor instead.
 
 ## One operation at a time
 
@@ -372,6 +478,80 @@ also appear in
 `com.apple.developer.nfc.readersession.iso7816.select-identifiers` — CoreNFC
 bakes that list into the binary at build time, so a profile that names an AID
 the entitlement does not list will fail against a card and pass every test.
+
+### What you will actually SEE, which is the part that costs the afternoon
+
+**`TransportError.unsupportedCard`, raised by your own tag-match guard, on a
+card that is perfectly fine.**
+
+CoreNFC decides whether to hand you an ISO 7816 tag by consulting that
+entitlement list. It is not advisory and it is not a filter you can widen at
+run time: if none of the identifiers in the built binary matches the card, the
+tag is still detected and still delivered to `didDetect` — just not as
+`.iso7816`. So this line, from the example above, is the line that fires:
+
+```swift
+guard case let .iso7816(tag) = tags[0] else {
+    return fail(TransportError.unsupportedCard,
+                message: "This card is not supported.")
+}
+```
+
+**That is the same error, from the same line, that a genuinely foreign card
+produces. There is nothing in it to tell the two apart**, and nothing further
+along to help you, because the failure happens BEFORE the connect: no APDU is
+sent, no profile step runs, no library code above the transport is reached. A
+host debugging this will suspect the card, then the profile, then this library
+— in that order, and all three of them are innocent.
+
+### The check, and it is offline
+
+Do not debug this against a card. Read the entitlement out of the BUILT
+application — the source `.entitlements` file is not proof, because the value
+that matters is the one that survived signing:
+
+```
+codesign -d --entitlements :- /path/to/YourApp.app
+```
+
+and compare the identifiers in
+`com.apple.developer.nfc.readersession.iso7816.select-identifiers` against every
+AID your profile's select steps name. Every one must be present, exactly.
+
+Two things that make this specific rather than general advice:
+
+- **It is a build-time list, so a run-time test cannot fail on it and neither
+  can this library's suite.** Every test in this package drives
+  `DirectCardConnection` over a stub transport with no CoreNFC in the picture,
+  which is what makes them fast and portable and is also precisely why they are
+  blind to this. A green suite says nothing about your plist.
+- **The two causes are distinguishable by a fact you already have.** An AID
+  missing from the entitlement fails for that profile and no other, on every
+  card, on every device, deterministically. A genuinely foreign card fails for
+  every profile. If a second profile whose AIDs *are* listed reaches the card on
+  the same build, the card is not the problem.
+
+Changing the list requires a rebuild, and a provisioning profile that grants the
+entitlement. There is no way to add an identifier from the running application.
+
+## Where the library's own arguments live
+
+Two decisions this document depends on are argued in the source rather than
+here, because the people who maintain the claims are the ones who can check
+them. If you go looking for either and do not find it, look there:
+
+- **Why `EIDReader` has no `recordTranscripts:` flag and no transcript
+  accessor**, and why re-adding one is not the fix it looks like:
+  `Sources/EIDKit/Operations/EIDReader.swift`, on `init(profile:connection:)`.
+  The short version is that the recorder sits ABOVE secure messaging, so the
+  flag captured the PIN and the new PIN in the clear while exposing no accessor
+  to read them — it could only cost. A host that genuinely wants a transcript
+  builds `CardSession(profile:transport:recording:)` itself and holds the
+  chain, which is where the recorder is reachable.
+- **Why `NFCCardTransport` carries an `@unchecked Sendable`** and what its three
+  claims are: `Sources/EIDKit/Transport/NFCCardTransport.swift`. The transfer
+  section above says why that assertion is written once there rather than once
+  per host.
 
 ## Testing your host
 

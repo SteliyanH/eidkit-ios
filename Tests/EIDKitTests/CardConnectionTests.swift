@@ -191,6 +191,74 @@ final class CardConnectionTests: XCTestCase {
         #endif
     }
 
+    /// THE DELEGATING WRAPPER `docs/HOST-NFC-SESSION.md` TELLS A HOST TO WRITE,
+    /// COMPILED AND EXERCISED HERE SO THE DOCUMENT CANNOT DRIFT FROM THE API.
+    ///
+    /// `DirectCardConnection.report(_:)` only appends to `statuses`, so a host
+    /// that wants LIVE progress has to implement `CardConnection` itself and
+    /// forward `withTransport`. The demo host worked that out unaided; the
+    /// document now shows it, and this is the copy that has to keep building.
+    ///
+    /// **WHAT IT ACTUALLY ASSERTS IS THAT DELEGATION DID NOT DELETE THE
+    /// REFUSAL.** A wrapper that "delegates" by holding its own transport and
+    /// calling `body(transport)` directly passes every test that runs one
+    /// operation at a time, and has silently dropped
+    /// `sessionAlreadyInProgress` — which is the refusal that lets
+    /// `CardTransport.transceive` decline to be reentrant. Two taps then
+    /// interleave on one card and it presents as a card fault. Forwarding to
+    /// the base is what makes the property survive, and this is what says so.
+    func testADelegatingConnectionKeepsTheRefusal() async throws {
+        let observed = StatusLog()
+        let connection = ReportingConnection(transport: ScriptedCardTransport(script: []),
+                                             onStatus: { observed.append($0) })
+        let entered = AsyncGate()
+        let gate = AsyncGate()
+
+        let first = Task { () -> Int in
+            try await connection.withTransport { _ in
+                entered.open()
+                await gate.wait()
+                return 7
+            }
+        }
+        let started = await entered.wait(timeout: .seconds(5))
+        XCTAssertTrue(started, "the first body never started")
+
+        do {
+            _ = try await connection.withTransport { _ -> Int in
+                XCTFail("the second body must not run")
+                return 0
+            }
+            XCTFail("a wrapper that forwards withTransport must still refuse overlap")
+        } catch let error as TransportError {
+            XCTAssertEqual(error, .sessionAlreadyInProgress)
+        }
+
+        gate.open()
+        let value = try await first.value
+        XCTAssertEqual(value, 7)
+    }
+
+    /// Reporting through the wrapper reaches BOTH destinations.
+    ///
+    /// The live callback is the reason the class exists; the base's snapshot
+    /// must keep working anyway, because a host that adds live progress has not
+    /// asked to give up the after-the-fact list.
+    func testADelegatingConnectionReportsLiveAndKeepsTheSnapshot() {
+        let observed = StatusLog()
+        let connection = ReportingConnection(transport: ScriptedCardTransport(script: []),
+                                             onStatus: { observed.append($0) })
+        connection.report(.establishingSecureChannel)
+        connection.report(.running(operation: "anOperationTheLibraryHasNeverHeardOf"))
+
+        let expected: [CardSessionStatus] = [
+            .establishingSecureChannel,
+            .running(operation: "anOperationTheLibraryHasNeverHeardOf")
+        ]
+        XCTAssertEqual(observed.entries, expected)
+        XCTAssertEqual(connection.statuses, expected)
+    }
+
     func testTheSlotIsReleasedAfterTheOperationCompletes() async throws {
         let connection = makeConnection()
         let first = try await connection.withTransport { _ in 1 }
@@ -225,6 +293,44 @@ final class CardConnectionTests: XCTestCase {
 
 /// Fails to compile if `T` is not `Sendable`. Has no runtime meaning.
 private func requireSendable<T: Sendable>(_: T.Type) {}
+
+/// THE WRAPPER FROM `docs/HOST-NFC-SESSION.md`, COPIED VERBATIM.
+///
+/// It is here so the documented pattern is compiled by this suite and cannot
+/// rot against the API it is written to. `Sendable` and CHECKED: the only
+/// stored properties are an immutable `DirectCardConnection` and an immutable
+/// `@Sendable` closure, so there is no `@unchecked` here either.
+///
+/// `withTransport` FORWARDS. That single line is the whole reason the refusal
+/// survives delegation, and `testADelegatingConnectionKeepsTheRefusal` is what
+/// will notice if somebody "simplifies" it into holding its own transport.
+private final class ReportingConnection: CardConnection {
+    private let base: DirectCardConnection
+    private let onStatus: @Sendable (CardSessionStatus) -> Void
+
+    init(transport: CardTransport, onStatus: @escaping @Sendable (CardSessionStatus) -> Void) {
+        self.base = DirectCardConnection(transport: transport)
+        self.onStatus = onStatus
+    }
+
+    var statuses: [CardSessionStatus] { base.statuses }
+
+    func withTransport<T>(_ body: (CardTransport) async throws -> T) async throws -> T {
+        try await base.withTransport(body)
+    }
+
+    func report(_ status: CardSessionStatus) {
+        base.report(status)
+        onStatus(status)
+    }
+}
+
+/// Collects what the live callback was handed, from whichever task delivered it.
+private final class StatusLog: Sendable {
+    private let storage = OSAllocatedUnfairLock(initialState: [CardSessionStatus]())
+    func append(_ status: CardSessionStatus) { storage.withLock { $0.append(status) } }
+    var entries: [CardSessionStatus] { storage.withLock { $0 } }
+}
 
 /// Stands in for the host's own session object — the class the host document's
 /// `SignChallengeSession` is.
