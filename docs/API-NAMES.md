@@ -415,7 +415,8 @@ than takes.
 Both platforms are pinned by a test that crosses a boundary:
 `CardConnectionTests.testAHostSessionObjectCanHoldAnOperationContext` and
 `testAnOperationContextCrossesIntoTheWorkTaskAndTheHostKeepsItsOwn` on iOS,
-`OperationContextThreadingTest` on Android.
+`ThreadSafetyContractTest` on Android — `anOperationContextBuiltOnOneThreadIsFullyVisibleOnAnother` and
+`aContextSeededOnOneDispatcherCarriesItsOutputsBack`.
 
 **`CardSession`, `StepInterpreter`, `PACEHandler`, `SecureMessaging`: NOT
 publishable, deliberately, on both platforms.** Each is constructed inside a
