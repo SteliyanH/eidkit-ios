@@ -160,17 +160,12 @@ jobs:
         id: sim
         run: |
           set -o pipefail
-          NAME=$(xcrun simctl list devices available --json | python3 -c '
-import json, re, sys
-devices = json.load(sys.stdin)["devices"]
-names = {d["name"] for rt in devices for d in devices[rt]
-         if d.get("isAvailable") and d["name"].startswith("iPhone")}
-def key(n):
-    m = re.search(r"(\d+)", n)
-    return (int(m.group(1)) if m else 0, len(n), n)
-print(sorted(names, key=key)[-1] if names else "")')
+          NAME=$(xcrun simctl list devices available \
+            | grep -oE '^[[:space:]]+iPhone [0-9][^(]*' \
+            | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' \
+            | sort -Vu | tail -1)
           if [ -z "$NAME" ]; then
-            echo "::error::no available iPhone simulator on this runner"
+            echo "::error::no available numbered iPhone simulator on this runner"
             xcrun simctl list devices available
             exit 1
           fi
@@ -244,17 +239,12 @@ print(sorted(names, key=key)[-1] if names else "")')
         id: sim
         run: |
           set -o pipefail
-          NAME=$(xcrun simctl list devices available --json | python3 -c '
-import json, re, sys
-devices = json.load(sys.stdin)["devices"]
-names = {d["name"] for rt in devices for d in devices[rt]
-         if d.get("isAvailable") and d["name"].startswith("iPhone")}
-def key(n):
-    m = re.search(r"(\d+)", n)
-    return (int(m.group(1)) if m else 0, len(n), n)
-print(sorted(names, key=key)[-1] if names else "")')
+          NAME=$(xcrun simctl list devices available \
+            | grep -oE '^[[:space:]]+iPhone [0-9][^(]*' \
+            | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' \
+            | sort -Vu | tail -1)
           if [ -z "$NAME" ]; then
-            echo "::error::no available iPhone simulator on this runner"
+            echo "::error::no available numbered iPhone simulator on this runner"
             xcrun simctl list devices available
             exit 1
           fi
