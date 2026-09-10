@@ -23,6 +23,20 @@ writing `establishSession`).
 > per type, including the two types that carry an assertion the compiler cannot
 > check and the four types that deliberately do NOT carry the guarantee.
 >
+> **CONTRACT ADDITION, 2026-09-10 — §1.1.** `OperationContext` joins them.
+> Reported by the FIRST HOST EVER WRITTEN AGAINST THIS LIBRARY, which is the
+> first evidence `docs/HOST-NFC-SESSION.md` is a document somebody actually
+> followed. A host seeds the context on the main actor — the challenge and the
+> PIN come off a text field — and the operation reads it in the work task, so it
+> makes the same crossing the transport and the connection do and it did not
+> carry the same guarantee. On iOS it is now `Sendable`, CHECKED and not
+> asserted, because all six stored properties are value types that already
+> conformed. On Android it is a mutable class and cannot claim the same thing;
+> §1.1 states what it CAN claim there, which is narrower and is written out in
+> the terms a host can act on. **This is the first entry in this contract that
+> is not a transport or a connection**, and it is here because the boundary a
+> value crosses is the host's, not the library's.
+>
 > Why, briefly: `NFCTagReaderSession` cannot be constructed on a simulator, so
 > the seam could execute fakes but never the real path. Four consecutive
 > independent reviews each found a blocking defect in the component behind it,
@@ -364,6 +378,45 @@ Stopping the chain one layer below it would have left the host with the same
 error at a different line, which is the whole reason the transport contract had
 to be a contract.
 
+**`OperationContext`. Publishable on iOS with nothing asserted; publishable on
+Android UNDER A CONDITION THE HOST MUST MEET, and the two are not the same
+sentence.** This is the one type in this section whose guarantee genuinely
+differs between the platforms, and writing one sentence for both would have been
+a lie on one of them.
+
+*iOS.* `Sendable`, and CHECKED. All six stored properties are value types that
+already carried the conformance on their own declarations —
+`[String: RuntimeValue]`, `[String: ValueProvenance]`, `[ValueProvenance]`,
+`ValueProvenance?`, `CardKeyType`, `SigningDigest` — so the conformance is
+additive, non-breaking and asserts nothing. **There is no `@unchecked` and there
+must never be one**: adding a stored property that does not conform must fail
+the build rather than be waved through, which is exactly the unsound assertion
+this project has removed twice. Because it is a value, a crossing is a COPY: the
+host keeps its own and the far side gets another, and neither observes the
+other's writes.
+
+*Android.* It is a MUTABLE CLASS there — `storage`, `origins` and `answers` are
+mutable collections and `currentStepAttribution` is a `var`, none of them
+guarded — so it cannot claim what the iOS twin claims and must not pretend to.
+What it CAN claim, and what the KDoc on the type now says in these words:
+**safe to HAND OFF, never safe to SHARE.** Constructing it on one thread and
+using it on another is safe provided the hand-off carries a happens-before edge,
+which every ordinary one does — starting a coroutine, `withContext`, a
+`launch`/`await`, submitting to an executor, `Thread.start()`. Two threads
+touching one instance CONCURRENTLY is not safe and no edge fixes it. That is not
+a defect, because it is exactly how the library itself uses the type — one
+interpreter, one coroutine, inside one `withTransport` body — but it WAS
+undocumented, and the KDoc previously said "NOT publishable", which is stricter
+than the truth and would have sent a host to build a lock it does not need. A
+host that wants the iOS guarantee on Android takes a `snapshot()`-shaped copy of
+its own; the library's `snapshot()` is internal because a check observes rather
+than takes.
+
+Both platforms are pinned by a test that crosses a boundary:
+`CardConnectionTests.testAHostSessionObjectCanHoldAnOperationContext` and
+`testAnOperationContextCrossesIntoTheWorkTaskAndTheHostKeepsItsOwn` on iOS,
+`OperationContextThreadingTest` on Android.
+
 **`CardSession`, `StepInterpreter`, `PACEHandler`, `SecureMessaging`: NOT
 publishable, deliberately, on both platforms.** Each is constructed inside a
 `withTransport` body, used by one interpreter on one task, and destroyed when
@@ -389,7 +442,10 @@ Two assertions in the shipped iOS library and no more:
 Everything else is compiler-checked, including all four pure decorators, both
 stateful wrappers, `DirectCardConnection`, `EIDReader` and the test doubles.
 `Tests/EIDKitTests/CardConnectionTests.swift` pins the list, so removing a
-conformance breaks the build and names the type.
+conformance breaks the build and names the type. `OperationContext` is on that
+list too, and the file additionally holds the two crossings a host makes with
+it, because a generic constraint proves a conformance EXISTS and only a crossing
+proves it is USABLE.
 
 **THE THIRD IS ON ANDROID ONLY, AND IT WAS RAISED FOR REVIEW BEFORE IT WAS
 TAKEN.** `UsbCCIDBulkLink` holds a `UsbDeviceConnection`, which has no
@@ -932,6 +988,10 @@ taxonomy exists to delete.
 | `RuntimeValue` | enum / sealed class |
 | `NativeOperation` | typealias / fun interface |
 | `PreWriteCheck` | typealias / fun interface |
+
+`OperationContext` carries a THREAD-SAFETY guarantee, and the two platforms'
+guarantees are different: `Sendable` and checked on iOS, hand-off-but-never-share
+on Android, where it is a mutable class. §1.1 states both.
 
 `CardProfile` members: `schemaVersion`, `profileVersion`, `cardIdentifier`,
 `cardName`, `files`, `fileGroups`, `credentials`, `keys`, `statusWords`,

@@ -86,6 +86,79 @@ final class CardConnectionTests: XCTestCase {
         XCTAssertEqual(value, 42)
     }
 
+    /// A HOST'S OWN SESSION OBJECT HOLDS THE CONTEXT IT WAS GIVEN, AND UNTIL
+    /// `OperationContext` CONFORMED TO `Sendable` IT COULD NOT.
+    ///
+    /// This is the shape the first host written against this library actually
+    /// hit. Everything on the documented path is `Sendable` — `EIDReader`,
+    /// `CardConnection`, `CardTransport` — so a host's session class is
+    /// `Sendable` too, and a `Sendable` class may not store a non-`Sendable`
+    /// property. The diagnostic was
+    ///
+    ///     stored property 'context' of 'Sendable'-conforming class
+    ///     'HostSession' has non-Sendable type 'OperationContext'
+    ///
+    /// and there was nothing the host could do about it that was not an
+    /// assertion the library should have made for them.
+    ///
+    /// **THE `Task` CAPTURE ON ITS OWN WAS NEVER THE FAILING CASE, AND SAYING
+    /// SO MATTERS.** A context built as a local and handed straight to
+    /// `Task { }` compiled even without the conformance, because Swift's region
+    /// analysis could prove that particular value disconnected. That is not a
+    /// guarantee: it is an inference about one function body, it varies with
+    /// the toolchain, and this project has already paid once for resting on it
+    /// — `CardConnection` and `CardTransport` were bare `AnyObject` and the
+    /// capture that Xcode 26.6 accepted, 26.3 rejected. The conformance is the
+    /// property; the inference is weather.
+    func testAHostSessionObjectCanHoldAnOperationContext() async throws {
+        let session = HostSession(context: {
+            var context = OperationContext(keyType: .rsa,
+                                           values: [ContextKey.challenge: .text("hello")])
+            context[ContextKey.pin] = .text("secret")
+            return context
+        }())
+
+        // Read out of the session from another domain, which is what the work
+        // task does.
+        let readBack = await Task {
+            (session.context[ContextKey.challenge]?.textValue,
+             session.context[ContextKey.pin]?.textValue,
+             session.context.provenance(of: ContextKey.challenge),
+             session.context.keyType,
+             session.context.signingDigest)
+        }.value
+
+        XCTAssertEqual(readBack.0, "hello")
+        XCTAssertEqual(readBack.1, "secret")
+        // PROVENANCE CROSSES TOO, and is asserted on the far side. A context
+        // whose values survived the hop but whose stamps did not would satisfy
+        // a compiler and defeat every check `ValueProvenance` exists for.
+        XCTAssertEqual(readBack.2, .callerSupplied(ContextKey.challenge))
+        XCTAssertEqual(readBack.3, .rsa)
+        XCTAssertEqual(readBack.4, .default)
+    }
+
+    /// The crossing the host document describes, written out: seeded on the
+    /// main actor, read in the work task, and STILL THE HOST'S afterwards.
+    ///
+    /// The values a caller seeds — the challenge, the PIN, the new PIN — come
+    /// from a text field, which is main-actor state; the operation runs in the
+    /// task the tag-detection callback starts. The context is a value, so the
+    /// host keeps its own copy and the far side gets another: the last two
+    /// assertions are what say the crossing is a COPY and not a hand-over.
+    @MainActor
+    func testAnOperationContextCrossesIntoTheWorkTaskAndTheHostKeepsItsOwn() async throws {
+        var context = OperationContext(keyType: .ec,
+                                       values: [ContextKey.challenge: .text("hello")])
+        let crossed = context
+        let seen = await Task { crossed[ContextKey.challenge]?.textValue }.value
+        XCTAssertEqual(seen, "hello")
+
+        context[ContextKey.certificate] = .bytes([1, 2, 3])
+        XCTAssertEqual(context[ContextKey.certificate]?.bytesValue, [1, 2, 3])
+        XCTAssertNil(crossed[ContextKey.certificate])
+    }
+
     /// Pins the Sendable contract to the types that owe it.
     ///
     /// Nothing here executes anything interesting; the point is that removing
@@ -99,6 +172,13 @@ final class CardConnectionTests: XCTestCase {
         requireSendable((any CardTransportWrapper).self)
         requireSendable(DirectCardConnection.self)
         requireSendable(EIDReader.self)
+        // A VALUE RATHER THAN A CONNECTION, AND ON THIS LIST FOR THE SAME
+        // REASON EVERYTHING ELSE IS: a host seeds it in one domain and the
+        // operation reads it in another. Every stored property is a value type
+        // that already conformed, so this line is CHECKED by the compiler and
+        // asserts nothing. Removing the conformance fails this build and names
+        // the type.
+        requireSendable(OperationContext.self)
         requireSendable(SecureMessagingWrapper.self)
         requireSendable(RecordingWrapper.self)
         requireSendable(ReplayTransport.self)
@@ -145,6 +225,18 @@ final class CardConnectionTests: XCTestCase {
 
 /// Fails to compile if `T` is not `Sendable`. Has no runtime meaning.
 private func requireSendable<T: Sendable>(_: T.Type) {}
+
+/// Stands in for the host's own session object — the class the host document's
+/// `SignChallengeSession` is.
+///
+/// `Sendable` and `final`, holding only immutable sendable state, so the
+/// conformance is checked. It is here to make the `OperationContext` property
+/// legal or not legal at COMPILE time: this declaration is what failed before
+/// the conformance landed, and it is the smallest form of what a host writes.
+private final class HostSession: Sendable {
+    let context: OperationContext
+    init(context: OperationContext) { self.context = context }
+}
 
 /// Holds a body open until the test releases it.
 ///

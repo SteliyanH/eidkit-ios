@@ -44,7 +44,40 @@ public enum RuntimeValue: Hashable, Sendable {
 /// Inputs are placed here before the operation runs; outputs are read out of it
 /// afterwards. There is no scoping, no mutation of profile data, and no way for
 /// a step to define a new kind of value.
-public struct OperationContext {
+///
+/// ## `Sendable`, AND IT IS CHECKED RATHER THAN ASSERTED
+///
+/// A host seeds this in one isolation domain and the operation reads it in
+/// another, on the ONLY path this library documents. The challenge, the PIN and
+/// the new PIN come off a text field, which is main-actor state; the operation
+/// runs in the task the host's tag-detection callback starts. That is the same
+/// crossing `CardConnection`, `CardTransport` and `EIDReader` make, and it is
+/// why they carry the same conformance — see `docs/API-NAMES.md` §1.1.
+///
+/// WITHOUT IT, A HOST'S OWN SESSION OBJECT COULD NOT HOLD ONE. Everything else
+/// on the documented path is `Sendable`, so the host's session class is too,
+/// and a `Sendable` class may not store a non-`Sendable` property. The host got
+/// `stored property 'context' … has non-Sendable type 'OperationContext'` and
+/// no repair available to them that was not an assertion this library should
+/// have made once, here, on its own behalf. The first host written against this
+/// library hit exactly that.
+///
+/// **NOTHING IS ASSERTED TO GET HERE, AND THAT IS THE POINT.** All six stored
+/// properties are value types that already conform, each with the conformance
+/// written on its own declaration and therefore already checked:
+/// `[String: RuntimeValue]`, `[String: ValueProvenance]`, `[ValueProvenance]`,
+/// `ValueProvenance?`, `CardKeyType`, `SigningDigest`. There is no
+/// `@unchecked` here and there must never be one: this project has removed an
+/// unsound `@unchecked` twice, and on both occasions the marker was standing in
+/// for a property the type did not have. Add a stored property that does not
+/// conform and this declaration stops compiling, which is the correct outcome.
+///
+/// It is a VALUE, so a crossing is a COPY. The host keeps its own; the far side
+/// gets another; neither observes the other's writes. `CardSession`,
+/// `StepInterpreter`, `PACEHandler` and `SecureMessaging` are deliberately NOT
+/// publishable and this does not change that — a context is the DATA that flows
+/// through an operation, not the machinery that runs one.
+public struct OperationContext: Sendable {
     public private(set) var values: [String: RuntimeValue] = [:]
 
     /// WHERE EACH VALUE CAME FROM, KEYED BY THE SAME NAME AND HELD BESIDE IT
