@@ -143,11 +143,44 @@ jobs:
       # discovered suite from one where a whole test runner silently never
       # ran (see tools/verify-test-counts.sh and the note above war-council
       # .yaml's `tests` gate).
+      # THE DEVICE NAME IS DISCOVERED, NOT PINNED, AND THAT IS A FIX RATHER
+      # THAN A TIDY-UP. This workflow pinned 'iPhone 17 Pro' in both testing
+      # jobs. On 2026-09-10 the `tests` job found one and the `tsan` job did
+      # not — same commit, same workflow, differently provisioned runners —
+      # and the gate reported `xcodebuild: error: Unable to find a device
+      # matching the provided destination specifier`. A red gate that means
+      # "the runner lacked a simulator" is indistinguishable at a glance from
+      # one that means "there is a data race", which is the worst property a
+      # sanitizer gate can have.
+      #
+      # It FAILS if no iPhone simulator exists rather than falling back to
+      # some other platform: a gate that quietly tests something else is the
+      # failure this repository keeps finding.
+      - name: Pick an available iPhone simulator
+        id: sim
+        run: |
+          set -o pipefail
+          NAME=$(xcrun simctl list devices available --json | python3 -c '
+import json, re, sys
+devices = json.load(sys.stdin)["devices"]
+names = {d["name"] for rt in devices for d in devices[rt]
+         if d.get("isAvailable") and d["name"].startswith("iPhone")}
+def key(n):
+    m = re.search(r"(\d+)", n)
+    return (int(m.group(1)) if m else 0, len(n), n)
+print(sorted(names, key=key)[-1] if names else "")')
+          if [ -z "$NAME" ]; then
+            echo "::error::no available iPhone simulator on this runner"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "Using simulator: $NAME"
       - name: xcodebuild test
         run: |
           set -o pipefail
           xcodebuild test -scheme EIDKit \
-            -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+            -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.name }}" \
             CODE_SIGNING_ALLOWED=NO | tee xcodebuild-test.log
       - name: Verify both test-runner counts (XCTest + Swift Testing)
         run: tools/verify-test-counts.sh xcodebuild-test.log
@@ -194,11 +227,44 @@ jobs:
       # code alone. TSan changes runtime behaviour (instrumentation, timing);
       # it must not be exempt from the same discovery check the tests gate
       # gets, or a TSan-only discovery regression would go unnoticed here.
+      # THE DEVICE NAME IS DISCOVERED, NOT PINNED, AND THAT IS A FIX RATHER
+      # THAN A TIDY-UP. This workflow pinned 'iPhone 17 Pro' in both testing
+      # jobs. On 2026-09-10 the `tests` job found one and the `tsan` job did
+      # not — same commit, same workflow, differently provisioned runners —
+      # and the gate reported `xcodebuild: error: Unable to find a device
+      # matching the provided destination specifier`. A red gate that means
+      # "the runner lacked a simulator" is indistinguishable at a glance from
+      # one that means "there is a data race", which is the worst property a
+      # sanitizer gate can have.
+      #
+      # It FAILS if no iPhone simulator exists rather than falling back to
+      # some other platform: a gate that quietly tests something else is the
+      # failure this repository keeps finding.
+      - name: Pick an available iPhone simulator
+        id: sim
+        run: |
+          set -o pipefail
+          NAME=$(xcrun simctl list devices available --json | python3 -c '
+import json, re, sys
+devices = json.load(sys.stdin)["devices"]
+names = {d["name"] for rt in devices for d in devices[rt]
+         if d.get("isAvailable") and d["name"].startswith("iPhone")}
+def key(n):
+    m = re.search(r"(\d+)", n)
+    return (int(m.group(1)) if m else 0, len(n), n)
+print(sorted(names, key=key)[-1] if names else "")')
+          if [ -z "$NAME" ]; then
+            echo "::error::no available iPhone simulator on this runner"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "Using simulator: $NAME"
       - name: xcodebuild test with Thread Sanitizer
         run: |
           set -o pipefail
           xcodebuild test -scheme EIDKit \
-            -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+            -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.name }}" \
             -enableThreadSanitizer YES \
             CODE_SIGNING_ALLOWED=NO | tee xcodebuild-tsan.log
       - name: Verify both test-runner counts (XCTest + Swift Testing)
