@@ -170,8 +170,12 @@ jobs:
   # was confirmed to make THIS toolchain's TSan report
   # "WARNING: ThreadSanitizer: data race" — so a clean run below is a result,
   # not a no-op sanitizer producing silence by construction. Re-verified
-  # 2026-09-08: all 391 tests (337 Swift Testing + 54 XCTest) passed with
-  # zero races reported. (This comment previously claimed 236 tests — 184
+  # 2026-09-10: all 395 tests (337 Swift Testing + 58 XCTest) passed with
+  # zero races reported. The four new XCTest cases are the OperationContext
+  # crossings and the delegating-connection pair; the sanitizer's presence was
+  # re-confirmed the way the note below prescribes — 38 `sanitiz` hits in the
+  # TSan log against 0 in the same run without the flag. (Previously 391 =
+  # 337 + 54, on 2026-09-08.) (This comment previously claimed 236 tests — 184
   # Swift Testing + 52 XCTest — numbers that were stale on the day they were
   # typed; war-council.yaml's tsan gate note carries the measured history.)
   tsan:

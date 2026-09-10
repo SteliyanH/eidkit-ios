@@ -718,6 +718,24 @@ user's language. `report(_:)` may arrive on the card session's executor, so a
 host implementation that touches UI must hop; `DirectCardConnection` only
 records the statuses it was given.
 
+**AND THE HOST HAS TO BE TOLD HOW, WHICH IT WAS NOT.** `report(_:)` only
+appends, so `statuses` is an AFTER-THE-FACT SNAPSHOT and there is no way to
+observe one arriving. A host that wants LIVE progress must implement
+`CardConnection` itself and DELEGATE `withTransport` to a `DirectCardConnection`
+it owns. The first host written against this library worked that pattern out
+unaided because neither document named it; both now carry it, with the wrapper
+written out (`docs/HOST-NFC-SESSION.md`, "Progress on your own UI").
+
+**The delegation carries one obligation and it is not obvious: forward
+`withTransport`, do not reimplement it.** A wrapper that holds its own transport
+and calls `body(transport)` directly has deleted the `sessionAlreadyInProgress`
+refusal — the refusal that lets `CardTransport.transceive` decline to be
+reentrant (§1.1) — and nothing that runs one operation at a time will notice.
+Both platforms compile the documented wrapper in their own suites and both
+assert that the refusal survives delegation:
+`CardConnectionTests.testADelegatingConnectionKeepsTheRefusal` here,
+`ThreadSafetyContractTest.aDelegatingConnectionKeepsTheRefusal` on Android.
+
 ### 2.2 `CardSessionStatus` is two cases — MIRROR THE SUBTRACTION
 
 `establishingSecureChannel` and `running(operation:)`. Those are the two the
