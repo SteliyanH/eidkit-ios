@@ -62,8 +62,10 @@ set -uo pipefail
 # this script printed a clean bill of health. That is the failure a floor exists
 # to catch, and "raise them WITH the suite" is the instruction three paragraphs
 # above. Raised in the same pass that added the tests.
-XCTEST_FLOOR=46
-SWIFT_TESTING_FLOOR=272
+# Re-measured to the bar in the pass that added the warning-status suite; both
+# runners' floors moved, from the two summary lines that run printed.
+XCTEST_FLOOR=49
+SWIFT_TESTING_FLOOR=291
 
 LOG="${1:-}"
 if [[ -z "$LOG" ]]; then
