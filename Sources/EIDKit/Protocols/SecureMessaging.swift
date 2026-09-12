@@ -411,16 +411,35 @@ public final class SecureMessaging {
     ///
     /// Once secure messaging is established there is no such thing as a valid
     /// unauthenticated response. A protected response that cannot be verified is
-    /// a card that has already failed, not a success to pass upward.
+    /// a card that has already failed, not a success to pass upward. THE STATUS
+    /// RETURNED IS THE AUTHENTICATED DO'99' — the shape guard below says why.
     public func unprotect(rapdu: ResponseAPDU) throws(CardError) -> ResponseAPDU {
         ssc = incrementedCounter()
 
+        let body = rapdu.rawEncoding // the data field plus the two outer status octets
+        let outerStatusWordOctets = 2 // and those two are the trailer
+
         // A secure messaging error is reported in the clear, outside the
         // channel; pass it straight up rather than trying to verify it.
-        guard rapdu.statusWord.isSuccess else {
+        //
+        // "IN THE CLEAR" IS A SHAPE, NOT A STATUS WORD, AND THE STATUS WORD
+        // IS THE TEST THIS GUARD USED TO APPLY. spec-cite ISO/IEC 7816-4 5.1.3
+        // — 62xx and 63xx are WARNINGS from a COMPLETED process (6282, end of
+        // file before Ne octets; 63Cx, x retries left), and many cards MIRROR
+        // the authenticated DO'99' status into the outer, unauthenticated
+        // trailer. Requiring success outside routed fully verifiable responses
+        // AROUND their own verification — the first real card this library met
+        // (2026-09-12, through a host) lost its mirrored-warning signature to
+        // exactly that, and no profile statusWords mapping of a warning ever
+        // took effect on a verified value until this guard changed.
+        // spec-cite ICAO Doc 9303 part 11 9.8.5.2 — the data objects live in
+        // the response data field: an EMPTY data field, and that alone, is the
+        // cleartext secure messaging error (spec-cite ISO/IEC 7816-4 5.1.3 —
+        // 6987, 6988), and a response carrying ANYTHING is verified below,
+        // whatever its trailer says: a status word can never bypass the checksum.
+        if body.count == outerStatusWordOctets && !rapdu.statusWord.isSuccess {
             return rapdu
         }
-        let body = rapdu.rawEncoding
 
         // DO'87' — present when the response returns data.
         var do87: [UInt8] = []
@@ -445,10 +464,10 @@ public final class SecureMessaging {
             offset += valueLength
         }
 
-        // DO'99' — MANDATORY. Past the status-word guard above, secure
-        // messaging is established and the card reported success, so the
-        // response must carry both DO'99' and DO'8E'. The guard leaves at least
-        // one octet beyond DO'99' for the DO'8E' tag.
+        // DO'99' — MANDATORY. Past the shape guard above, the response carries
+        // a data field, so it is protected and must carry both DO'99' and
+        // DO'8E'. The guard leaves at least one octet beyond DO'99' for the
+        // DO'8E' tag.
         guard body.count >= offset + 5 else {
             Logger.secureMessaging.error("protected response is too short to carry DO'99' and DO'8E'")
             throw CardError.secureMessagingDataObjectMalformed(tag: 0x99)
@@ -499,12 +518,9 @@ public final class SecureMessaging {
         // distinguishes them, so length is checked.
         //
         // The comparison is against `body.count - 2`: `body` is the data field
-        // FOLLOWED BY the two status octets (`ResponseAPDU.rawEncoding`), and
-        // those two are the outer, unauthenticated status word — the one the
-        // guard at the top of this method has already required to be success.
-        // The status the caller receives is DO'99''s, which is inside the
-        // checksum.
-        let outerStatusWordOctets = 2
+        // FOLLOWED BY the two status octets (`ResponseAPDU.rawEncoding`) — the
+        // outer, unauthenticated status word, OUTSIDE the checksum's coverage.
+        // The caller receives DO'99''s status; see the note at the return.
         guard offset + 2 + declaredLength == body.count - outerStatusWordOctets else {
             Logger.secureMessaging.error("data follows DO'8E' in a protected response")
             throw CardError.secureMessagingDataObjectMalformed(tag: 0x8E)
@@ -541,6 +557,13 @@ public final class SecureMessaging {
             }
             data = try unpad(plaintext)
         }
+        // THE STATUS RETURNED IS THE AUTHENTICATED DO'99'. A DISAGREEING
+        // OUTER TRAILER IS DELIBERATELY NOT A REFUSAL: it sits outside
+        // DO'8E''s coverage, so refusing on a mismatch would hand two
+        // rewritable, unauthenticated octets a veto over a fully verified
+        // response. No clause binds the two — spec-cite ICAO Doc 9303 part 11
+        // 9.8.5.2 puts the status in DO'99', not the trailer — and once the
+        // checksum verifies, the trailer is not read at all.
         return ResponseAPDU(data: data, sw1: sw1, sw2: sw2)
     }
 
