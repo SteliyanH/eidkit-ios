@@ -219,8 +219,12 @@ could be reported as a success the card never gave: PIN changed, card unblocked.
 A correct checksum check that some code path jumps over is not a check.
 
 The genuine "no status object" case is unaffected: a secure-messaging error
-arrives in the clear and is handled before any of this, by the status-word guard
-at the top of the function.
+arrives in the clear — with no data objects at all — and is handled before any
+of this, by the shape guard at the top of the function. That guard used to test
+the status word instead of the shape, and the first real card this library met
+proved the difference: a warning status word over a body of data objects is a
+protected response, mirrored trailer and all, and is verified like any other.
+The guard's own comment carries the account.
 
 **The checksum data object is exactly eight octets**, per ISO 7816-4 and ICAO
 9303, and a full untruncated CMAC is rejected for its length even though its
