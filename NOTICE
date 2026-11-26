@@ -188,8 +188,7 @@ a COMPLETE WORKED EXAMPLE in which every value is invented, explained field by
 field in docs/CARD-PROFILE.md and byte-identical to the Kotlin twin's copy. It
 names itself — its `card.id` is the literal string `template` — so a host can
 refuse it at start-up in one line, which is the property that replaced the
-inertness of the empty file. war-council.yaml records the trade and how to
-reverse it.
+inertness of the empty file. docs/CARD-PROFILE.md records the trade.
 
 THE PREVIOUS VERSION OF THIS PARAGRAPH WAS FALSE, AND SAYING SO IS PART OF THE
 RECORD. It asserted that no card-specific identifier, key reference or status

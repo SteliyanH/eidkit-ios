@@ -33,7 +33,7 @@ import Foundation
 ///
 /// IT IS EVIDENCE PRECISELY BECAUSE IT IS THE OTHER DIRECTION. A test that used
 /// `SecureMessaging` to check `SecureMessaging` would be the
-/// symmetric-agreement shape war-council.yaml names — two implementations
+/// symmetric-agreement shape — two implementations
 /// computing the same wrong answer and agreeing. This recomputes the checksum
 /// from the clause and REFUSES a command whose checksum does not verify, so a
 /// terminal that authenticated the wrong octets, or advanced its counter at the

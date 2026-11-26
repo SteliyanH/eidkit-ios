@@ -21,8 +21,7 @@
 //  each on a path this library does not currently reach and each answering a
 //  clause the transplanted code contradicted. They are listed at
 //  `assembleProtectedCommand`, `encodedExpectedLength` and
-//  `expectedResponseLength`, at the code that implements them, and summarised
-//  in .war-council/architecture/phase-two-crypto-reimplementation.md.
+//  `expectedResponseLength`, at the code that implements them.
 //
 //  THE SECURITY PROPERTIES ESTABLISHED BEFORE THIS REWRITE ARE PRESERVED
 //  DELIBERATELY AND MUST NOT BE TRADED FOR TIDINESS:

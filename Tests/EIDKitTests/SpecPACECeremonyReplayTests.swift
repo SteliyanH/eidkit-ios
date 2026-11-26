@@ -6,7 +6,7 @@
 //  worked example — and the Generic Mapping properties that go with it.
 //
 //  THIS FILE CLOSES THE GAP THE SPECIFICATION CORPUS NAMED AS ITS LARGEST.
-//  Quoting .war-council/architecture/spec-known-answer-corpus.md:
+//  Quoting the corpus's own design note, which is not published:
 //
 //      THE ONE REAL GAP: there is no end-to-end replay of the PACE ceremony.
 //      `doPACE` generates a random ephemeral key, so a published transcript

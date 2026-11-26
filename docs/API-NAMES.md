@@ -432,8 +432,7 @@ kept-answer ledger included — and returns it. **Matching the shapes would brea
 one side or the other**: giving Android this signature's write-into-the-argument
 reintroduces the race Kotlin cannot annotate; giving this platform a return it
 does not need trades a compiler-checked property for a convention. Recorded on
-both `run` declarations, in the twin's §1.1 and §6, and in `war-council.yaml`
-on both sides.
+both `run` declarations and in the twin's §1.1 and §6.
 
 Both platforms are pinned by a test that crosses a boundary:
 `CardConnectionTests.testAHostSessionObjectCanHoldAnOperationContext` and
@@ -2037,7 +2036,7 @@ Anything not on this list must exist on both platforms with the same name.
 implementation of the shared protocol, over `IsoDep`), a BouncyCastle-backed
 equivalent of `OpenSSLUtils`, and `CardProfileLoader.load(stream:)`.
 
-USB CCID readers are Android-only. Per `war-council.yaml` that is modelled as a
+USB CCID readers are Android-only. That is modelled as a
 capability the transport advertises — `CardTransportCapabilities.isRemovable`
 and the length fields — and never as an assumption made by a layer above.
 

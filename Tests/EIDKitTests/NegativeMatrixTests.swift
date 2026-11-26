@@ -15,7 +15,7 @@ import os
 /// the card does not cooperate. Every assertion below is against a TYPED
 /// error — never a string, and nothing here may crash or force-unwrap.
 ///
-/// All APDU bytes are synthetic (war-council.yaml forbids anything else): the
+/// All APDU bytes are synthetic (nothing else may be committed here): the
 /// status words used are generic ISO 7816-4 ones, and every file/key/AID byte
 /// is invented for this test alone.
 @Suite

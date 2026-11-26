@@ -12,9 +12,9 @@
 # If test discovery breaks for one runner — a scheme misconfiguration, a
 # target membership change, a Swift Testing macro that stops expanding — its
 # line simply does not appear, the OTHER runner's tests still pass, and
-# xcodebuild exits 0. war-council.yaml documents this exact failure mode: "A
-# future migration that empties the XCTest half will make the first line
-# read 'Executed 0 tests' while everything still passes." A missing line is
+# xcodebuild exits 0. The same failure mode, stated once: a future migration
+# that empties the XCTest half will make the first line read 'Executed 0
+# tests' while everything still passes. A missing line is
 # just as silent as a "0" line, and neither may read as success.
 #
 # This script is read by BOTH the `tests` and `tsan` CI jobs

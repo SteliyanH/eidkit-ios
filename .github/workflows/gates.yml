@@ -1,10 +1,10 @@
 #
-# gates.yml — CI, running the SAME gates war-council.yaml defines, in the
+# gates.yml — CI, running the SAME gates a contributor runs locally, in the
 # SAME order: constants -> analyze -> build -> deprecations -> tests -> tsan.
 #
 # This workflow is deliberately NOT a divergent set of checks. Each job below
-# runs the literal command war-council.yaml names for that gate. If a gate
-# command in war-council.yaml changes, this file must change with it.
+# runs the literal local command for that gate. If a gate's command changes,
+# this file must change with it.
 #
 # No push, no tag, no release, no publish step exists here or ever should:
 # this workflow only builds and tests.
@@ -25,10 +25,10 @@ concurrency:
 
 jobs:
   # ── Gate 1: constants ───────────────────────────────────────────────────
-  # MUST run before anything else (war-council.yaml: "FIRST, ahead of
-  # everything"). Needs the FULL commit history, not the default shallow
-  # clone, or the git-log-p history sweep silently checks nothing — exactly
-  # the "gate that passes while checking nothing" failure the law warns about.
+  # MUST run before anything else: FIRST, ahead of everything. Needs the FULL
+  # commit history, not the default shallow clone, or the git-log-p history
+  # sweep silently checks nothing — exactly the "gate that passes while
+  # checking nothing" failure this gate exists to prevent.
   #
   # ON BOTH RUNNERS, AND THE MATRIX IS THE LESSON OF 2026-09-08. This job ran
   # only on macos-15, where BSD awk truncated the commit-message history
@@ -84,7 +84,7 @@ jobs:
         with:
           xcode-version: '^26.0'
       # No Package.resolved is committed (it is gitignored on purpose — see
-      # .gitignore and war-council.yaml). This build genuinely re-resolves
+      # .gitignore). This build genuinely re-resolves
       # OpenSSL-Package and swift-asn1 to the latest version satisfying the
       # declared ranges, every run.
       - name: xcodebuild build
@@ -119,12 +119,12 @@ jobs:
         run: tools/no-deprecated-openssl.sh
 
   # ── Gate 5: tests ───────────────────────────────────────────────────────
-  # war-council.yaml pins the local destination to
+  # The local tests gate pins its destination to
   # 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.0'. A GitHub-hosted
   # runner's simulator runtimes will not necessarily include exactly OS 26.0,
   # so the OS pin is dropped here and xcodebuild is left to resolve the
   # newest installed runtime for that device name. This is a deliberate,
-  # narrow divergence from the law's literal destination string, driven by
+  # narrow divergence from the local literal destination string, driven by
   # runner availability rather than a choice to test something different —
   # the command, scheme and device name are otherwise identical.
   tests:
@@ -141,8 +141,7 @@ jobs:
       # Piped through `tee` so the raw console output survives to be parsed
       # below — xcodebuild's own exit code alone cannot tell a fully
       # discovered suite from one where a whole test runner silently never
-      # ran (see tools/verify-test-counts.sh and the note above war-council
-      # .yaml's `tests` gate).
+      # ran (see tools/verify-test-counts.sh).
       # THE DEVICE NAME IS DISCOVERED, NOT PINNED, AND THAT IS A FIX RATHER
       # THAN A TIDY-UP. This workflow pinned 'iPhone 17 Pro' in both testing
       # jobs. On 2026-09-10 the `tests` job found one and the `tsan` job did
@@ -205,7 +204,7 @@ jobs:
   # TSan log against 0 in the same run without the flag. (Previously 391 =
   # 337 + 54, on 2026-09-08.) (This comment previously claimed 236 tests — 184
   # Swift Testing + 52 XCTest — numbers that were stale on the day they were
-  # typed; war-council.yaml's tsan gate note carries the measured history.)
+  # typed.)
   tsan:
     name: tsan
     needs: tests

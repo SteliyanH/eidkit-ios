@@ -49,7 +49,7 @@
 //
 //  ## NOT A RECORDING, AND IT CANNOT BECOME ONE
 //
-//  war-council.yaml forbids a transcript captured from a real card, because a
+//  A transcript captured from a real card is forbidden here, because a
 //  recording encodes exactly the identifiers the constants gate forbids. NO
 //  FILE IDENTIFIER, KEY REFERENCE OR STATUS WORD IS WRITTEN IN THIS FILE. The
 //  files this card serves are keyed by identifiers read out of the profile
