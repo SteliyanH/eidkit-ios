@@ -122,7 +122,6 @@ keyReferenceBinding|Tests/EIDKitTests/InterpreterTests.swift|E2EC|A history-only
 
 # ── Prose ─────────────────────────────────────────────────────────────────
 keyReferenceBinding|docs/API-NAMES.md|EC|Two hex-looking characters inside the wire name "ec" on a line whose text is "It carries no byte value." The manifest is asserting the absence this rule is looking for.
-keyReferenceBinding|war-council.yaml|DF|The convention that forbids card constants, which has to say the words "DF paths" and "key refs" in order to forbid them. A rule about values, carrying none.
 
 # ── History-only, in earlier versions of this gate's own files ────────────
 # These four are reported against ADDED LINES in commits that predate the
@@ -134,7 +133,7 @@ guardByteRun|tools/lib/scan.pl|1000|The numeric literal `1_000` in a comment abo
 guardByteRun|tools/lib/scan.pl|6F5E|The INVENTED status word from the engine's own test rule set, quoted in a comment as the example of a constant spread across named arguments. It is listed in tools/scanner-tests/rules.test as invented and belongs to no card.
 keyReferenceBinding|tools/no-card-constants.sh|04|The numeral 4 out of the heading "RULE 4", on the line that introduces the signing-key-reference rule in an earlier version of this script. The values that heading introduced were removed by the history purge; the rule NUMBER is what is left.
 keyReferenceBinding|tools/no-card-constants.sh|05|The numeral 5 out of the heading "RULE 5", introducing the PACE-password-reference rule in the same earlier version. Same reason.
-# ── docs/architecture/, rescued from .war-council on 2026-09-08 ──────────────
+# ── docs/architecture/, added on 2026-09-08 ──────────────────────────────
 # Five prose runs the shape rule reads as byte data. Every one is either English
 # prose listing small integers, or OpenSSL console output captured verbatim from
 # a debugging session. None is card knowledge, and none can be reworded away:
@@ -212,6 +211,6 @@ keyReferenceBinding|docs/POSITIONING.md|01EF|The same sentence; the run extends 
 # message. A bare COMMIT_MSG path would exempt every commit message forever;
 # the parser rejects it as malformed.
 
-proseByteRun|COMMIT_MSG@33bedbb5:3|000506|The bracketed KDoc indices `[0] … [5] … [6]` quoted from the Android twin's own gate report, in the message explaining why that KDoc was reworded into words. Array positions in documentation being discussed, reassembled by the rolling window into a "run" no card ever used.
-keyReferenceBinding|COMMIT_MSG@3bb52180:4|2739|The single numeral 39 — a FIXTURE COUNT, "a 39-fixture corpus" — read twice, as decimal (0x27) and as bare hex (0x39), on a line that carries the words "key reference" only because the message quotes the README's claim that the repository carries none. A count of test files, not a value.
-proseByteRun|COMMIT_MSG@43d55689:24|000104|The measured malformed DO'8E' checksum lengths "0, 1, 4" in the security-defect message for the secure-messaging fix — a list of the truncation lengths that crashed the old code. DO'8E' is the ISO 7816-4 checksum data object; the numerals are test-case lengths, not card material.
+proseByteRun|COMMIT_MSG@03324b8e:3|000506|The bracketed KDoc indices `[0] … [5] … [6]` quoted from the Android twin's own gate report, in the message explaining why that KDoc was reworded into words. Array positions in documentation being discussed, reassembled by the rolling window into a "run" no card ever used.
+keyReferenceBinding|COMMIT_MSG@241cbe3c:4|2739|The single numeral 39 — a FIXTURE COUNT, "a 39-fixture corpus" — read twice, as decimal (0x27) and as bare hex (0x39), on a line that carries the words "key reference" only because the message quotes the README's claim that the repository carries none. A count of test files, not a value.
+proseByteRun|COMMIT_MSG@7789d718:24|000104|The measured malformed DO'8E' checksum lengths "0, 1, 4" in the security-defect message for the secure-messaging fix — a list of the truncation lengths that crashed the old code. DO'8E' is the ISO 7816-4 checksum data object; the numerals are test-case lengths, not card material.

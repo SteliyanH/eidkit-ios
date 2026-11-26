@@ -146,7 +146,7 @@ run  guardByteRun  3  decimal           ^tools/
 # names, and a gate that fires on those is a gate people route around.
 # Measured at zero findings over this repository's prose and all 57 of its
 # commit messages, which makes it free.
-run  proseByteRun  3  prefixed,decimal  ^(COMMIT_MSG|docs/.*|.*\.md|war-council\.yaml|NOTICE)$
+run  proseByteRun  3  prefixed,decimal  ^(COMMIT_MSG|docs/.*|.*\.md|NOTICE)$
 
 # ── Lines that bind a card reference to a byte ────────────────────────────
 # EVERY PATH AND EVERY ORIGIN — these are per-line, so a diff line carries
