@@ -11,8 +11,8 @@ import CryptoTokenKit
 
 /// How much of a file to ask for in one READ BINARY, and how to back off.
 ///
-/// spec-cite ISO/IEC 7816-4 5.1 short-length limits; these are TRANSPORT chunk sizes recorded in EIDREADER_LIBRARY_ARCHITECTURE.md 2.4, not card data.
-/// Architecture §2.4 item 2: iOS asked for 0xE7 bytes and degraded to 0xA0 when
+/// spec-cite ISO/IEC 7816-4 5.1 short-length limits; these are TRANSPORT chunk sizes, not card data.
+/// The two predecessors disagreed here: iOS asked for 0xE7 bytes and degraded to 0xA0 when
 /// a card complained; Android asked for 256 and had no fallback at all, so it
 /// failed where iOS recovered. The policy lives here, once, driven by what the
 /// transport advertises.
@@ -24,7 +24,7 @@ public struct ChunkedReadPolicy: Sendable {
 
     /// 0xE7 rather than 256: not every card answers an arbitrary-length read,
     /// and 0xE7 is the value the source implementation found reliable in the
-    /// spec-cite ISO/IEC 7816-4 5.1 short-length limits; these are TRANSPORT chunk sizes recorded in EIDREADER_LIBRARY_ARCHITECTURE.md 2.4, not card data.
+    /// spec-cite ISO/IEC 7816-4 5.1 short-length limits; these are TRANSPORT chunk sizes, not card data.
     /// field. 0xA0 is its fallback.
     public init(chunkSize: Int = 0xE7, degradedChunkSize: Int = 0xA0) {
         self.chunkSize = chunkSize

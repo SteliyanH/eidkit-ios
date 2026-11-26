@@ -11,8 +11,8 @@ import OSLog
 /// Handles `6C xx` by resending the command with the length the card asked for.
 ///
 /// ISO 7816-4 §5.3.4 prescribes this retry. Neither source implementation did
-/// it — both decoded the status word into a sentence and threw (architecture
-/// §2.4 item 5). A command that already carries no Le field, or that arrived
+/// it — both decoded the status word into a sentence and threw.
+/// A command that already carries no Le field, or that arrived
 /// pre-encoded from secure messaging, is passed through untouched.
 public final class WrongLengthRetryWrapper: CardTransportWrapper {
     public let base: CardTransport

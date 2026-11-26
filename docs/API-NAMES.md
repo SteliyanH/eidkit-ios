@@ -159,7 +159,7 @@ name, and the ones a translator is most likely to get wrong:
 | `StatusWord` | struct / data class | `sw1`, `sw2`, `value`, `isSuccess`, `hasMoreDataAvailable`, `indicatesWrongLength`, `hexString`. |
 | `NFCCardTransport` | class | **iOS only.** Carries the one unavoidable unchecked thread-safety assertion — §1.1. |
 
-**Divergence 1 — the transceive signature.** The architecture document sketches
+**Divergence 1 — the transceive signature.** The first design sketch had
 `transceive(ByteArray) -> ByteArray`, and Android's existing `IEIDDevice` has
 that shape. EIDKit's is `transceive(CommandAPDU) -> ResponseAPDU`.
 
@@ -600,8 +600,8 @@ from this manifest and from the library. Android must not implement them.
 delegate and its cancellation. On Android it is `IsoDep` or the CCID handle,
 obtained through `NfcAdapter.ReaderCallback` or the USB permission flow, in an
 `Activity` the application owns. This is what the predecessor Android
-application always did, and the architecture document calls that abstraction —
-`IEIDDevice.transceiveData`, one method — genuinely good. Session ownership was
+application always did, and that abstraction —
+`IEIDDevice.transceiveData`, one method — is genuinely good. Session ownership was
 added by the iOS extraction and is now given back.
 
 The mirrored surface is three names, and it is the whole of it:
@@ -2060,7 +2060,7 @@ decode with BouncyCastle's ASN.1 layer and must NOT grow an equivalent.
 ### The recorded platform differences, and this list is the count
 
 1. `transceive(CommandAPDU) -> ResponseAPDU` rather than the byte-array
-   signature the architecture document sketched (§1).
+   signature first sketched for this library (§1).
 2. `CardProfileLoader.load(contentsOf:)` becomes `load(stream:)` (§4).
 3. `PACEInfo` keeps `getX()` accessors rather than becoming properties (§5).
 4. Typed throws has no Kotlin equivalent, so Android expresses the domain map in

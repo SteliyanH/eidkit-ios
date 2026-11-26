@@ -11,7 +11,7 @@ import OSLog
 /// Handles `61 xx` by issuing GET RESPONSE until the card stops asking.
 ///
 /// Both platforms implemented this loop inline in their send methods; this is
-/// the one place it now lives (architecture §2.4 item 6).
+/// the one place it now lives.
 public final class GetResponseWrapper: CardTransportWrapper {
     public let base: CardTransport
 

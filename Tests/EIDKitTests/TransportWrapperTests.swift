@@ -48,7 +48,7 @@ struct TransportWrapperTests {
         #expect(response.data == [0xAB])
         #expect(raw.sent.count == 2)
         #expect(raw.sent[1].le == 0x40)
-        // Neither source implementation did this; both threw. Architecture §2.4 item 5.
+        // Neither source implementation did this; both threw.
     }
 
     @Test

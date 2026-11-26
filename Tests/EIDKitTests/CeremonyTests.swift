@@ -128,7 +128,7 @@ struct CeremonyTests {
     ///
     /// Two PACE runs, the second travelling inside the first one's secure
     /// channel, then the steps of the signing operation — all of them protected.
-    /// `EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 1: that chaining lived in
+    /// Before this library existed, that chaining lived in
     /// three Android view models and inside `EIDReader.startReading` on iOS. It
     /// is declared once, in one profile, and this is it running.
     @Test
@@ -182,7 +182,7 @@ struct CeremonyTests {
 
         // ── THE SIGNED VALUE IS THE DIGEST THE CALLER CHOSE ───────────────
         //
-        // §2.4 row 4: the rule had two homes across the two platforms. The
+        // The rule had two homes across the two platforms. The
         // PERFORM SECURITY OPERATION's data field is recomputed here
         // independently rather than read back out of the library, so a native
         // operation that hashed with the wrong digest — or hashed the wrong
