@@ -529,8 +529,11 @@ its ciphertext are pinned separately.
 [`POSITIONING.md`](POSITIONING.md) lists these for someone deciding whether to
 adopt the library. The engineering reason for each, in one line:
 
-* **No real card has touched this code.** Every test is synthetic. This is the
-  limit that matters most and no amount of green CI moves it.
+* **One real card, and the fix it forced is not yet re-proven.** Every test is
+  synthetic. The one real card this library has met found a defect the whole
+  suite missed (§7, the shape guard in `unprotect`); the fix has not yet
+  been run against a card. This is the limit that matters most and no amount of
+  green CI moves it.
 * **Finite-field PACE.** The key exchange is elliptic-curve only. TR-03110 makes
   Brainpool curves the default for eID and every target card offers them;
   carrying a second key-agreement path no card exercises would be untested code

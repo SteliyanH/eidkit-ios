@@ -189,10 +189,12 @@ there and summarised in "What this is not" below.
 
 A positioning document that only lists strengths is worth nothing. In plain terms:
 
-**No real card has ever touched this code.** Every test is synthetic. The cryptographic primitives
-are checked against published vectors and against the previous implementation's bytes, which is
-meaningful, but it is not the same as a successful session with physical hardware. Treat this as
-unproven until that happens.
+**One real card has met this code, and it found a defect.** Every test is synthetic. The
+cryptographic primitives are checked against published vectors and against the previous
+implementation's bytes, which is meaningful, but the first real card still found what the suite
+missed: secure messaging passed warning-status responses up without verifying them. That is fixed
+and covered by tests, but the fixed build has not yet completed a session with physical hardware.
+Treat this as unproven until it does.
 
 **Finite-field PACE is out of scope.** The key-exchange step is elliptic-curve only, and that is a
 decision rather than a gap. BSI TR-03110 makes Brainpool elliptic curves the default for eID, every
@@ -246,9 +248,9 @@ kept, and each retention names the API considered and the measured wrong output 
 try to audit this from compiler warnings, which appear only when a file is actually recompiled. The
 argument is in [`ENGINEERING-DECISIONS.md`](ENGINEERING-DECISIONS.md) §1.
 
-**Nothing is published yet.** `eidkit-android` is written — both modules, the same public surface,
-the same shared artefacts held byte-identical and pinned by SHA-256 on both sides — and neither
-repository has been pushed, tagged or released. Neither library has met a real card.
+**Nothing is released yet.** `eidkit-android` is written — both modules, the same public surface,
+the same shared artefacts held byte-identical and pinned by SHA-256 on both sides — and both
+repositories are pushed, but neither is tagged or released. Neither has a card-proven build.
 
 ---
 
