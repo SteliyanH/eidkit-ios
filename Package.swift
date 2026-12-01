@@ -10,8 +10,9 @@ import PackageDescription
 
 let package = Package(
     name: "EIDKit",
-    // iOS 16.4 is the floor inherited from the source application. Not raised:
-    // nothing in this library requires a newer API.
+    // iOS 16 / macOS 13: the floor OSAllocatedUnfairLock needs, and nothing in
+    // this library requires a newer API. (The source application targeted
+    // 16.4; the library never needed the difference.)
     platforms: [
         .iOS(.v16),
         .macOS(.v13)

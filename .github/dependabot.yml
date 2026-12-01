@@ -1,0 +1,16 @@
+# Keeps the commit-pinned actions in .github/workflows current, and the Swift
+# package ranges honest. Security updates are on separately, in the repository
+# settings, and are not limited by this schedule.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: swift
+    directory: /
+    schedule:
+      interval: monthly

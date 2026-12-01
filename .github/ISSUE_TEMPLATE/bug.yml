@@ -1,0 +1,46 @@
+name: Bug report
+description: Something in EIDKit behaves wrongly.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Use invented values only.** Never paste a real card's traffic, profile,
+        PIN, PUK or CAN, not even redacted. Describe the shape instead, for example
+        "a protected response whose DO'99' carries a warning". If this could be a
+        security problem, stop and use the private report link instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: Ideally a synthesised test or a minimal profile with invented values.
+      render: swift
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Error or output
+      description: The error EIDKit returned or threw. Remove anything that came off a card.
+      render: text
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: EIDKit commit or version, Xcode version, iOS version, device model, reader (built-in NFC)
+    validations:
+      required: true
+  - type: checkboxes
+    id: no-card-data
+    attributes:
+      label: No card data
+      options:
+        - label: Nothing in this issue came off a real card.
+          required: true

@@ -1,0 +1,23 @@
+name: Question or proposal
+description: Ask how something works, or propose a change before writing it.
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Use invented values only.** Never paste a real card's traffic, profile,
+        PIN, PUK or CAN, not even redacted.
+  - type: textarea
+    id: question
+    attributes:
+      label: Question or proposal
+      description: For a proposal, say what you want to change and why. A change to PACE, secure messaging, the profile format or a public type name lands on both platforms.
+    validations:
+      required: true
+  - type: checkboxes
+    id: no-card-data
+    attributes:
+      label: No card data
+      options:
+        - label: Nothing in this issue came off a real card.
+          required: true

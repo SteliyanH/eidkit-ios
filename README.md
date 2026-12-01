@@ -107,7 +107,10 @@ Five documents, one question each.
 .package(url: "https://github.com/SteliyanH/eidkit-ios.git", from: "0.1.0")
 ```
 
-iOS 16.4 or later. Pulls **OpenSSL** (binary, for Brainpool curves) and
+No version is tagged yet, so until `0.1.0` exists that line does not resolve.
+Use `branch: "main"` in its place, and expect the API to move.
+
+iOS 16 or later. Pulls **OpenSSL** (binary, for Brainpool curves) and
 **swift-asn1**. That is the whole runtime dependency surface.
 
 swift-certificates is a **test-only** dependency and is not linked into the
