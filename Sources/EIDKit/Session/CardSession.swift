@@ -256,11 +256,18 @@ public final class CardSession {
     }
 
     /// READ BINARY for the whole file in a single extended-length command.
+    ///
+    /// A card that answers a whole-file read pads the response out to the
+    /// length that was asked for. When the file is one BER object, as a
+    /// certificate is, it is cut at the length the object declares, so an
+    /// object that ends in a zero octet keeps it. Anything else has its
+    /// trailing zero octets trimmed, which is all that can be done without a
+    /// length.
     public func readBinaryWholeFile() async throws -> [UInt8] {
         // spec-cite ISO/IEC 7816-4 11.2.3 READ BINARY — the command header, from the standard.
         let command = try CommandAPDU(rawEncoding: [0x00, 0xB0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
         let response = try await transmit(command)
-        return response.data.trimEnd()
+        return leadingEncodedObject(response.data) ?? response.data.trimEnd()
     }
 
     /// Backs the read chunk size off one step. Returns false when exhausted.

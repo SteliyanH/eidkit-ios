@@ -172,6 +172,38 @@ extension Array where Element == UInt8 {
     }
 }
 
+/// The single BER object `data` starts with, cut at the length it declares,
+/// when nothing but zero octets follows it; nil when `data` is not shaped that
+/// way. Mirrors `leadingEncodedObject` on the Android twin.
+///
+/// WHY A WHOLE-FILE READ ASKS THIS FIRST. A card pads a whole-file READ BINARY
+/// with zeroes, and `trimEnd` takes them off, but it cannot tell padding from
+/// the file's own last octets. A certificate whose signature happens to end in
+/// a zero — about one in 256 — came back shorter than the card stored it and
+/// no longer parsed. An object that says how long it is needs no guessing.
+///
+/// A leading zero octet is never an object here: tag zero is BER's
+/// end-of-contents marker, and an all-zero answer is an empty file. Nor is an
+/// object with no content: a file holding the single octet `X` would otherwise
+/// read as "tag X, length zero" and keep a padding octet as its length.
+func leadingEncodedObject(_ data: [UInt8]) -> [UInt8]? {
+    guard let first = data.first, first != 0x00 else { return nil }
+    // spec-cite ISO/IEC 8825-1 (BER) 8.1.2.4 — a first octet whose low five
+    // bits are all set begins a high-tag-number form, continued while bit 8 of
+    // each following octet is set.
+    var index = 1
+    if first & 0x1F == 0x1F {
+        while index < data.count, data[index] & 0x80 != 0 { index += 1 }
+        index += 1
+    }
+    guard index < data.count, let (length, lengthFieldSize) = try? asn1Length(data[index...]), length > 0 else {
+        return nil
+    }
+    let end = index + lengthFieldSize + length
+    guard end <= data.count, data[end...].allSatisfy({ $0 == 0x00 }) else { return nil }
+    return Array(data[..<end])
+}
+
 // MARK: - BER-TLV length
 
 /// Decodes a BER length field, returning the decoded length and the number of
