@@ -155,6 +155,20 @@ public struct CardCertificate: Hashable, Sendable {
         self.publicKeyAlgorithm = fields.publicKeyAlgorithm
     }
 
+    /// The length, in octets, of a signature made with the key this
+    /// certificate carries, or nil when that key is not a `keyType` key.
+    ///
+    /// RSA: the modulus, rounded up to whole octets. EC: twice the curve
+    /// order, rounded up — the plain `r || s` form a card returns from
+    /// PERFORM SECURITY OPERATION. Both are the key's own size, so a card
+    /// generation that moves to a larger key needs no profile change.
+    ///
+    /// - Throws: `CardError.malformedCertificate` when the certificate or its
+    ///   public key cannot be read.
+    static func signatureLength(derEncoded der: [UInt8], keyType: CardKeyType) throws(CardError) -> Int? {
+        try OpenSSLCertificateReader.signatureLength(derEncoded: der, keyType: keyType)
+    }
+
     /// Parses a PEM-encoded certificate.
     ///
     /// - Throws: `CardError.malformedCertificate` when the document is not a

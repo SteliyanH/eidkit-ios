@@ -51,8 +51,13 @@ public struct ProfileCredential: Hashable, Sendable {
 public struct ProfileKeySlot: Hashable, Sendable {
     /// The card's key reference byte.
     public let reference: UInt8
-    /// The expected signature length in bytes.
-    public let signatureLength: Int
+    /// The expected signature length in bytes, or nil when the profile wrote
+    /// `"auto"`: the length is then read, at the step that uses it, from the
+    /// public key of the certificate the operation has already read into
+    /// `certificate` — the modulus for RSA, twice the curve order for EC. A
+    /// fixed number is a guess about the card's key size, and a wrong guess
+    /// fails signing; the certificate is the card's own statement.
+    public let signatureLength: Int?
 }
 
 /// A named key, with a slot per supported key type.

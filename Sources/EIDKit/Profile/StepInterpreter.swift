@@ -577,7 +577,10 @@ public final class StepInterpreter {
             }
             switch parts[2] {
             case "ref": return .bytes([slot.reference])
-            case "signatureLength": return .integer(slot.signatureLength)
+            case "signatureLength":
+                let length = try slot.signatureLength
+                    ?? Self.automaticSignatureLength(keyName: parts[1], context: context)
+                return .integer(length)
             default: throw ProfileError.unresolvedVariable(name)
             }
         case "credentials":

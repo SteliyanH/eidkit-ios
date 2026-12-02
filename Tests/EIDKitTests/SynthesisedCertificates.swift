@@ -27,6 +27,23 @@ import OpenSSL
 /// Builds certificates for the parity and hostile-input tests.
 enum SynthesisedCertificates {
 
+    /// The signature length of `holderCertificate()`'s RSA-2048 key, in octets.
+    static let holderSignatureOctets = 256
+
+    /// An RSA certificate for a simulated card to serve as the holder's, so
+    /// that `"signatureLength": "auto"` has a public key to read.
+    ///
+    /// NEVER ONE THAT ENDS IN A ZERO OCTET. A whole-file READ BINARY trims
+    /// trailing zeroes, so a certificate whose signature happened to end in one
+    /// would come back shorter than it went in, about one run in 256.
+    static func holderCertificate() -> [UInt8] {
+        while true {
+            if let der = certificate(subject: [.init("CN", "Invented Holder")]), der.last != 0 {
+                return der
+            }
+        }
+    }
+
     /// One distinguished name attribute: an OpenSSL type name or dotted OID,
     /// and its value.
     struct Attribute {

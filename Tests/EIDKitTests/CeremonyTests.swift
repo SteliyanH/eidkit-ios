@@ -145,7 +145,8 @@ struct CeremonyTests {
 
         // ── The results, under the names the contract gives them ──────────
         let slot = try #require(try profile.key(named: "signing").slot(for: .rsa))
-        #expect(signed.signature == Self.signatureOf(slot.signatureLength),
+        let signatureLength = try #require(slot.signatureLength, "the fixture's slot is fixed, not auto")
+        #expect(signed.signature == Self.signatureOf(signatureLength),
                 "the signature the card produced")
         #expect(signed.certificate == holderCertificate, "the holder's certificate")
         #expect(signed.certificateChain.count == 2,
@@ -198,7 +199,7 @@ struct CeremonyTests {
                                                  dataElements: [Data(challenge.utf8)])
         let pso = try #require(exchanges.last, "the ceremony sent nothing")
         #expect(pso.plain.data == expectedHash, "the hashed challenge reached the card")
-        #expect(pso.plain.le == slot.signatureLength,
+        #expect(pso.plain.le == signatureLength,
                 "and it asked for a signature of the profile's length")
 
         let info = try #require(try cardAccess().paceInfo)

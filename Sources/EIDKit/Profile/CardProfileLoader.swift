@@ -241,6 +241,9 @@ public enum CardProfileLoader {
         }
     }
 
+    /// The word a key slot writes for "read the length off the certificate".
+    private static let automaticSignatureLength = "auto"
+
     private static func parseKeys(_ cursor: JSONCursor) throws(ProfileError) -> [String: ProfileKey] {
         try cursor.mapObject { (name: String, entry: JSONCursor) throws(ProfileError) -> ProfileKey in
             try entry.requireOnly(Set(CardKeyType.allCases.map(\.rawValue)))
@@ -249,10 +252,20 @@ public enum CardProfileLoader {
                 guard let slot = try entry.optionalCursor(keyType.rawValue) else { continue }
                 try slot.requireOnly(["ref", "signatureLength"])
                 let reference = try slot.cursor("ref").hexByte()
-                let signatureLength = try slot.cursor("signatureLength").int()
-                guard signatureLength > 0 else {
-                    throw ProfileError.invalidValue(path: "\(slot.path).signatureLength",
-                                                    reason: "must be positive")
+                let length = try slot.cursor("signatureLength")
+                let signatureLength: Int?
+                if length.isString {
+                    guard try length.string() == automaticSignatureLength else {
+                        throw ProfileError.invalidValue(path: length.path,
+                                                        reason: "must be a positive integer or \"auto\"")
+                    }
+                    signatureLength = nil
+                } else {
+                    let fixed = try length.int()
+                    guard fixed > 0 else {
+                        throw ProfileError.invalidValue(path: length.path, reason: "must be positive")
+                    }
+                    signatureLength = fixed
                 }
                 slots[keyType] = ProfileKeySlot(reference: reference, signatureLength: signatureLength)
             }

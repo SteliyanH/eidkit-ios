@@ -403,7 +403,8 @@ struct RuntimeProvenanceTests {
         #expect(sent == (try ourDigest(of: challenge)),
                 "the card was sent this library's digest of the caller's challenge")
         let slot = try #require(try profile.key(named: "signing").slot(for: .rsa))
-        #expect(signed.signature == Self.answer(ofLength: slot.signatureLength),
+        let signatureLength = try #require(slot.signatureLength, "the fixture's slot is fixed, not auto")
+        #expect(signed.signature == Self.answer(ofLength: signatureLength),
                 "and the caller got back exactly what the card answered")
         #expect(signed.certificate == holderFile,
                 "with the certificate the card actually served")

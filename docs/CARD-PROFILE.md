@@ -217,8 +217,18 @@ three credentials `can`, `pin` and `puk`: it is the naming that works.
 ### `keys` — required, may be empty
 
 Named key slots. Each entry may declare an `rsa` slot, an `ec` slot, or both, and
-each slot carries a reference, one byte, and an expected signature length in
-bytes.
+each slot carries a reference, one byte, and an expected signature length.
+
+**Write `"signatureLength": "auto"` unless you have a reason not to.** The length
+is then read, at the step that uses it, from the public key of the certificate
+the operation has already read into `certificate`: the modulus for RSA, twice
+the curve order for EC. A number is a guess about the card's key size, and a
+wrong guess fails signing — on the first real card this library met, the profile
+asked for more octets than the card's key produces, and the card answered with a
+warning instead of a signature. `"auto"` refuses, rather than
+guesses, when no certificate has been read yet or when its key is not the type
+the caller asked to sign with. A fixed positive integer still works, for a card
+whose operation signs before it reads a certificate.
 
 **Which slot is used is chosen by the CALLER, through the `keyType` argument, and
 never by the library.** Both predecessor implementations put the reference byte

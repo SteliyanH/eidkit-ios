@@ -24,8 +24,8 @@
   },
   "keys": {
     "signing": {
-      "rsa": { "ref": "E1", "signatureLength": 512 },
-      "ec": { "ref": "E2", "signatureLength": 256 }
+      "rsa": { "ref": "E1", "signatureLength": "auto" },
+      "ec": { "ref": "E2", "signatureLength": "auto" }
     }
   },
   "statusWords": {

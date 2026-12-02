@@ -40,7 +40,9 @@ struct TemplateProfileTests {
     /// nine-character value.
     private let resetPassword = "unblock1"
 
-    private let holderFile = syntheticFileContents(size: 210)
+    // A real certificate, because the template's key slots say "auto": the
+    // signature length is read off this file's public key.
+    private let holderFile = SynthesisedCertificates.holderCertificate()
     private let issuerFileOne = syntheticFileContents(size: 160)
     private let issuerFileTwo = syntheticFileContents(size: 130)
 
@@ -179,7 +181,8 @@ struct TemplateProfileTests {
                                                     keyType: .rsa)
 
         let slot = try #require(try example.key(named: "signing").slot(for: .rsa))
-        #expect(signed.signature.count == slot.signatureLength)
+        #expect(slot.signatureLength == nil, "the template reads its signature length off the certificate")
+        #expect(signed.signature.count == SynthesisedCertificates.holderSignatureOctets)
         #expect(signed.certificate == holderFile)
         #expect(signed.certificateChain == [issuerFileOne, issuerFileTwo],
                 "the chain is a SEQUENCE, in the order the file group lists it")

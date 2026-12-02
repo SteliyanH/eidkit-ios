@@ -128,6 +128,36 @@ enum OpenSSLCertificateReader {
         // `rethrows`, and a `rethrows` call erases a typed error back to
         // `any Error`. The closure reports failure as nil and the throw happens
         // outside it.
+        let certificate = try parse(der)
+        defer { X509_free(certificate) }
+        return try fields(of: certificate)
+    }
+
+    /// The signature length of the certificate's public key, or nil when the
+    /// key is not a `keyType` key. See `CardCertificate.signatureLength`.
+    ///
+    /// `EVP_PKEY_get_bits` is the modulus length for RSA and the ORDER length
+    /// for EC, which is the size each half of an ECDSA signature takes.
+    static func signatureLength(derEncoded der: [UInt8], keyType: CardKeyType) throws(CardError) -> Int? {
+        guard !der.isEmpty else { throw CardError.malformedCertificate }
+        let certificate = try parse(der)
+        defer { X509_free(certificate) }
+        guard let key = X509_get0_pubkey(certificate) else { throw CardError.malformedCertificate }
+        let bits = Int(EVP_PKEY_get_bits(key))
+        guard bits > 0 else { throw CardError.malformedCertificate }
+        let octets = (bits + 7) / 8
+        let base = EVP_PKEY_get_base_id(key)
+        switch keyType {
+        case .rsa:
+            return base == EVP_PKEY_RSA || base == EVP_PKEY_RSA_PSS ? octets : nil
+        case .ec:
+            return base == EVP_PKEY_EC ? 2 * octets : nil
+        }
+    }
+
+    /// Decodes exactly one certificate that fills `der`; see `fields(derEncoded:)`
+    /// for why the cursor must land at the end.
+    private static func parse(_ der: [UInt8]) throws(CardError) -> OpaquePointer {
         let parsed: OpaquePointer? = der.withUnsafeBufferPointer { buffer -> OpaquePointer? in
             guard let start = buffer.baseAddress else { return nil }
             var cursor: UnsafePointer<UInt8>? = start
@@ -139,8 +169,7 @@ enum OpenSSLCertificateReader {
             return parsed
         }
         guard let certificate = parsed else { throw CardError.malformedCertificate }
-        defer { X509_free(certificate) }
-        return try fields(of: certificate)
+        return certificate
     }
 
     // MARK: - Private

@@ -177,9 +177,11 @@
           "examples": ["E1"]
         },
         "signatureLength": {
-          "description": "Expected signature length in bytes.",
-          "type": "integer",
-          "minimum": 1
+          "description": "Expected signature length in bytes, or \"auto\" to read it from the public key of the certificate the operation has already read into 'certificate': the modulus for RSA, twice the curve order for EC. Prefer \"auto\": a fixed number is a guess about the card's key size, and a wrong guess fails signing.",
+          "oneOf": [
+            { "type": "integer", "minimum": 1 },
+            { "const": "auto" }
+          ]
         }
       }
     },

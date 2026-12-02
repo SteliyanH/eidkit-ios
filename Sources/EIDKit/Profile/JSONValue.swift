@@ -158,6 +158,10 @@ struct JSONCursor {
         return string
     }
 
+    /// True when the value is a string, for the few fields that accept a word
+    /// OR a number.
+    var isString: Bool { value.stringValue != nil }
+
     func int() throws(ProfileError) -> Int {
         guard let int = value.intValue else {
             throw ProfileError.wrongType(path: path, expected: "an integer")
