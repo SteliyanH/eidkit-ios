@@ -161,6 +161,10 @@ do {
 } catch CardError.wrongPin(let attemptsLeft) {
     // Typed, with the retry counter intact. Never match on an error's text.
     showRetryCounter(attemptsLeft)
+} catch CardError.pinSuspended {
+    // One attempt left, and the card will not spend it until the CAN has
+    // been proved. No PIN was sent. Ask for the CAN and run it again.
+    askForCan()
 } catch CardError.authenticationMethodBlocked {
     showBlocked()
 }

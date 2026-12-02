@@ -491,6 +491,91 @@ struct NegativeMatrixTests {
 
 }
 
+// MARK: - MSE:Set AT and the password's retry counter
+
+/// Mirrors `CardSessionTest`'s retry-counter cases on the Android twin.
+@Suite("MSE:Set AT reads a retry counter as a warning")
+struct RetryCounterOnMSESetATTests {
+
+    /// The status word a card answers MSE:Set AT with when `attemptsLeft`
+    /// attempts remain: the ISO retry-counter pattern with the counter filled
+    /// in, found through the table rather than written down.
+    private func retryCounter(_ attemptsLeft: Int) throws -> ResponseAPDU {
+        let entry = try #require(StatusWordTable.isoDefaults.first { $0.1 == .known(.wrongPin) })
+        let counter = String(attemptsLeft, radix: 16, uppercase: true)
+        let value = try #require(UInt16(entry.0.replacingOccurrences(of: "?", with: counter), radix: 16))
+        return ResponseAPDU(data: [], sw1: UInt8(value >> 8), sw2: UInt8(value & 0xFF))
+    }
+
+    private func announce(
+        answering answer: ResponseAPDU
+    ) async throws -> (Result<Void, CardError>, ScriptedCardTransport) {
+        let raw = ScriptedCardTransport(script: [.init(response: answer)])
+        let profile = try Fixtures.profile(Fixtures.exampleCard)
+        let session = CardSession(profile: profile,
+                                  chain: CardTransportChain(raw: raw, recording: false, logging: false))
+        // Any of the fictional profile's invented references: the scripted card
+        // answers by script, so which one is announced does not matter.
+        let reference = try #require(profile.credentials.values.first).keyReference
+        do {
+            _ = try await session.setAuthenticationTemplate(oid: SecurityInfo.idPACEDHGMAESCBCCMAC128,
+                                                                keyReference: reference,
+                                                                domainId: 0)
+            return (.success(()), raw)
+        } catch let error as CardError {
+            return (.failure(error), raw)
+        }
+    }
+
+    /// WATCHED TO FAIL BEFORE THE FIX: the warning was read as `wrongPin(2)`
+    /// and PACE stopped, so after one mistyped PIN this library would never try
+    /// the PIN again. A counter on MSE:Set AT is a warning; nothing has been
+    /// verified.
+    @Test
+    func aRetryCounterWarningLetsPACEContinue() async throws {
+        let (result, raw) = try await announce(answering: try retryCounter(2))
+        #expect(throws: Never.self) { try result.get() }
+        #expect(raw.isScriptExhausted)
+    }
+
+    /// WATCHED TO FAIL BEFORE THE FIX: one attempt left was reported as
+    /// `wrongPin(1)` although no PIN had been sent. It is a suspended PIN, which
+    /// the CAN resumes, and it stops here so the last attempt is never spent.
+    @Test
+    func oneAttemptLeftIsASuspendedPin() async throws {
+        let (result, raw) = try await announce(answering: try retryCounter(1))
+        guard case .failure(.pinSuspended) = result else {
+            Issue.record("expected pinSuspended, got \(result)")
+            return
+        }
+        #expect(raw.sent.count == 1, "nothing after the announcement reached the card")
+    }
+
+    @Test
+    func noAttemptLeftIsABlockedMethod() async throws {
+        let (result, raw) = try await announce(answering: try retryCounter(0))
+        guard case .failure(.authenticationMethodBlocked) = result else {
+            Issue.record("expected authenticationMethodBlocked, got \(result)")
+            return
+        }
+        #expect(raw.sent.count == 1, "nothing after the announcement reached the card")
+    }
+
+    /// A counter still means a wrong PIN where a PIN WAS checked: VERIFY.
+    @Test
+    func aRetryCounterOutsideMSESetATIsStillAWrongPin() async throws {
+        let raw = ScriptedCardTransport(script: [.init(response: try retryCounter(2))])
+        let session = CardSession(profile: try Fixtures.profile(Fixtures.exampleCard),
+                                  chain: CardTransportChain(raw: raw, recording: false, logging: false))
+        do {
+            _ = try await session.transmit(CommandAPDU(cla: 0, ins: 0, p1: 0, p2: 0, data: [], le: nil))
+            Issue.record("expected wrongPin")
+        } catch CardError.wrongPin(let attemptsLeft) {
+            #expect(attemptsLeft == 2)
+        }
+    }
+}
+
 private extension ContextKey {
     static let userPinKey = "userPin"
 }

@@ -871,7 +871,7 @@ major version.
 
 `wrongPin(attemptsLeft:)` · `authenticationMethodBlocked` ·
 `conditionsOfUseNotSatisfied` · `securityStatusNotSatisfied` · `fileNotFound` ·
-`verificationFailed` · `profileDefined(name:statusWord:)` ·
+`verificationFailed` · `pinSuspended` · `profileDefined(name:statusWord:)` ·
 `unexpectedStatusWord(_:)` · `malformedResponse(reason:)` ·
 `cannotDecodeASN1Length` · `invalidASN1Value(expectedTag:)` ·
 `malformedCertificate` · `secureMessagingDataObjectMalformed(tag:)` ·

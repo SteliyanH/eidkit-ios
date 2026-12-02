@@ -371,8 +371,48 @@ extension CardSession: PACEChannel {
                                   p2: 0xA4,
                                   data: body,
                                   le: nil)
-        return try await transmit(command)
+        // THE RETRY COUNTER IS A WARNING HERE, NOT A FAILURE. MSE:Set AT
+        // announces which password PACE will use, and a card answers it with
+        // that password's remaining attempts when they are fewer than the
+        // initial count. Nothing has been verified yet, so it cannot mean the
+        // password was wrong. Treating it as `wrongPin` meant that after ONE
+        // mistyped PIN this library refused to try the PIN again at all, and
+        // when one attempt was left it told the holder their PIN was wrong when
+        // the card had not been asked.
+        //
+        // spec-cite BSI TR-03110 part 3 §B.11.1 — MSE:Set AT for PACE may
+        // answer with the password's retry counter.
+        // spec-cite ISO 7816-4 §5.1.3, table 6 — SW1 63 with SW2 CX is a
+        // warning carrying a counter X.
+        let response = try await transmit(command, accepting: [Self.retryCounterWarning])
+        if Self.retryCounterWarning.matches(response.statusWord) {
+            let attemptsLeft = Int(response.statusWord.sw2 & 0x0F)
+            switch attemptsLeft {
+            case 0:
+                // No attempt left: nothing PACE could do would succeed.
+                throw CardError.authenticationMethodBlocked
+            case 1:
+                // One attempt left: the PIN is suspended until PACE with the
+                // CAN has succeeded. A suspended password is not tried, so the
+                // last attempt is never spent from here.
+                throw CardError.pinSuspended
+            default:
+                Logger.pace.debug("PACE: the card reports \(attemptsLeft) attempts left; continuing")
+            }
+        }
+        return response
     }
+
+    /// A status word carrying a retry counter.
+    ///
+    /// spec-cite ISO 7816-4 §5.1.3, table 6 — SW1 63 with SW2 CX: a warning,
+    /// the counter in the low nibble.
+    private static let retryCounterWarning: StatusWordPattern = {
+        guard let pattern = StatusWordPattern("63C?") else {
+            preconditionFailure("the retry-counter pattern is malformed")
+        }
+        return pattern
+    }()
 
     /// GENERAL AUTHENTICATE, ISO 7816-4 §7.5.5, with TR-03110's 0x7C container.
     ///

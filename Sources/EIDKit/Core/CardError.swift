@@ -39,6 +39,18 @@ public enum CardError: Error, Hashable, Sendable {
     /// spec-cite ISO/IEC 7816-4 table 6 — generic interindustry status words, not any card's reinterpretation of one.
     /// `63 00` — verification failed with no retry counter.
     case verificationFailed
+    /// The card answered the start of PACE with the PIN by saying the PIN is
+    /// SUSPENDED: one attempt is left, and the card will not spend it until the
+    /// holder has proved possession of the card with the CAN.
+    ///
+    /// NO PIN WAS SENT. This is raised from MSE:Set AT, before any password
+    /// reaches the card, so it costs nothing. Supply the CAN as well and run the
+    /// operation again: a profile that establishes PACE with the CAN before the
+    /// PIN resumes the PIN, and a successful PIN then resets the counter.
+    ///
+    /// It is NOT `wrongPin`. Reporting it as one told the holder their PIN was
+    /// wrong when the card had not been asked.
+    case pinSuspended
 
     /// A status word the loaded card profile assigns a card-specific meaning to.
     ///
@@ -119,6 +131,8 @@ extension CardError: LocalizedError {
             return "Incorrect PIN. Attempts remaining: \(attemptsLeft)."
         case .authenticationMethodBlocked:
             return "The credential is blocked."
+        case .pinSuspended:
+            return "The PIN is suspended. Supply the CAN and try again."
         case .conditionsOfUseNotSatisfied:
             return "Conditions of use not satisfied."
         case .securityStatusNotSatisfied:
