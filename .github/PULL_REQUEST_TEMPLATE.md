@@ -1,5 +1,5 @@
 <!--
-Thanks for contributing. See CONTRIBUTING.md. Pull requests go into `main`.
+Thanks for contributing. See CONTRIBUTING.md. Pull requests go into `develop`.
 Never include a real card's traffic, profile, PIN, PUK or CAN here.
 -->
 

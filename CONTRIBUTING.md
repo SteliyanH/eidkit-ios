@@ -78,7 +78,8 @@ other.
   now true: `fix(profile)!: a reference name with an empty dotted component is
   refused at load`.
 - The body says why. If a test was watched to fail before the fix, say so.
-- Keep a pull request to one change. Pull requests go into `main`.
+- Keep a pull request to one change. Pull requests go into `develop`. `main`
+  moves only by a release pull request from `develop`, once CI is green.
 - New behaviour comes with tests. A fix comes with a test that fails without it.
 
 ## Licence

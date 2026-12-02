@@ -6,8 +6,9 @@ pass as genuine. Reports are very welcome.
 
 ## Supported versions
 
-EIDKit is pre-release and has no tagged version yet. Fixes go into `main`. Once
-releases exist, fixes go into the latest one.
+EIDKit is pre-release and has no tagged version yet. Fixes go into `develop`
+and reach `main` with the next release. Once releases exist, fixes go into the
+latest one.
 
 ## Reporting a vulnerability
 
