@@ -28,7 +28,7 @@ let package = Package(
         // OpenSSL: the BINARY distribution, not the multi-gigabyte source repo.
         // Required for Brainpool curves — CryptoKit has NIST curves only, and
         // BSI TR-03110 makes Brainpool the default for PACE domain parameters.
-        .package(url: "https://github.com/krzyzanowskim/OpenSSL-Package.git", from: "3.1.0"),
+        .package(url: "https://github.com/krzyzanowskim/OpenSSL-Package.git", from: "4.1.1000"),
         // swift-asn1 earns its place: PEM encoding of DER certificate bytes read
         // off the card, and the decoding of EF.CardAccess — which used to be
         // done by scraping the text OpenSSL's `ASN1_parse_dump` prints for
